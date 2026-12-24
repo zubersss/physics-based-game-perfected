@@ -1,5 +1,5 @@
 import { Stage, Pacer } from './engine/stage.js';
-import { buildEmptyValley, followSun, PLOT } from './world/emptyValley.js';
+import { buildValley } from './world/valley.js';
 import { Thumbs, Walker } from './input/thumbs.js';
 import { SpeedTest } from './speedtest/tests.js';
 import { Panel } from './speedtest/panel.js';
@@ -16,18 +16,18 @@ async function keepAwake() {
 
 async function boot() {
   const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' });
-  const { sun } = buildEmptyValley(stage);
-  const walker = new Walker(stage.camera, PLOT / 2 - 1);
+  const valley = await buildValley(stage);
+  const walker = new Walker(stage.camera, 118, { home: valley.home, height: valley.land.height });
   const thumbs = new Thumbs($('view'), $('stick'));
-  followSun(sun, stage.camera.position);
+  valley.update(0, true);
 
   const pacer = new Pacer(stage, (dt) => {
     walker.update(dt, thumbs.read());
-    followSun(sun, stage.camera.position);
+    valley.update(dt);
     stage.drawFrame({ dt });
   });
   const test = new SpeedTest(stage, walker);
-  const panel = new Panel({ test, pacer, keepAwake, resume: () => { followSun(sun, stage.camera.position); pacer.start(); } });
+  const panel = new Panel({ test, pacer, keepAwake, resume: () => { valley.update(0, true); pacer.start(); } });
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();
@@ -36,7 +36,7 @@ async function boot() {
   $('start-note').remove();
   $('enter').hidden = false;
   $('enter').onclick = async () => { await goFullScreen(); document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; };
-  globalThis.__magus = { stage, walker, test, panel, pacer };
+  globalThis.__magus = { valley, stage, walker, test, panel, pacer };
   globalThis.__magusReady?.();
 }
 

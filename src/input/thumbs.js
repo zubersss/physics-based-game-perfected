@@ -75,16 +75,20 @@ export class Thumbs {
   }
 }
 
-// First-person walk for the empty plot. Stage 3 replaces it with the magus.
+// First-person walk over the valley floor. Stage 3 replaces it with the magus.
 export class Walker {
-  constructor(camera, limit) {
-    this.camera = camera; this.limit = limit;
+  constructor(camera, limit, { home, height }) {
+    this.camera = camera; this.limit = limit; this.start = home; this.height = height; this.ground = 0;
     this.yaw = 0; this.pitch = 0.02; this.tYaw = 0; this.tPitch = 0.02;
     this.vx = 0; this.vz = 0; this.stride = 0;
     camera.rotation.order = 'YXZ';
     this.home();
   }
-  home() { this.camera.position.set(0, 1.7, 60); this.yaw = this.tYaw = 0; this.pitch = this.tPitch = 0.02; this.apply(0); }
+  home() {
+    const h = this.start;
+    this.camera.position.set(h.x, h.y, h.z); this.ground = h.y - 1.62;
+    this.yaw = this.tYaw = h.yaw; this.pitch = this.tPitch = h.pitch; this.vx = this.vz = 0; this.apply(0);
+  }
   update(dt, input) {
     this.tYaw -= input.look.x * 0.0042;
     this.tPitch = Math.max(-1.1, Math.min(1.1, this.tPitch - input.look.y * 0.0036));
@@ -101,11 +105,12 @@ export class Walker {
     const p = this.camera.position, m = this.limit;
     p.x = Math.max(-m, Math.min(m, p.x + this.vx * dt));
     p.z = Math.max(-m, Math.min(m, p.z + this.vz * dt));
+    this.ground += (Math.max(this.height(p.x, p.z), -0.35) - this.ground) * (1 - Math.exp(-dt * 12));
     this.apply(Math.hypot(this.vx, this.vz) * dt);
   }
   apply(dist) {
     this.stride += dist * 2.1;
-    this.camera.position.y = 1.7 + Math.sin(this.stride * 2) * 0.018;
+    this.camera.position.y = this.ground + 1.62 + Math.sin(this.stride * 2) * 0.018;
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     this.camera.updateMatrixWorld();
   }

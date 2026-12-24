@@ -1,0 +1,117 @@
+"""Packs every scan into the valley's few shared textures and compresses them (KTX2, UASTC).
+
+Usage: textures.py <path to the ktx program> <leaves|plants|far|wood|rock|ground>
+Colour sheets are sRGB. Detail sheets hold normal x, normal y and one more thing (roughness or shade).
+"""
+import subprocess, tempfile
+from blend import *
+from PIL import Image
+from scipy import ndimage
+
+KTX, WHAT = sys.argv[1], sys.argv[2]
+PH, AC = f"{RAW}/polyhaven", f"{RAW}/ambientcg"
+
+
+def read(path, size=None, grey=False):
+    if path.endswith(".exr"):
+        im = load(path, False); w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px)
+        a = px.reshape(h, w, 4)[::-1, :, :3]; a = Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
+    else: a = Image.open(path).convert("RGB") if Image.open(path).mode != "I;16" else Image.fromarray((np.asarray(Image.open(path)) >> 8).astype(np.uint8)).convert("RGB")
+    if size: a = a.resize(size if isinstance(size, tuple) else (size, size), Image.LANCZOS)
+    a = np.asarray(a, np.float32) / 255
+    return a[..., 0] if grey else a
+
+
+lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - .055)
+half = lambda a: (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
+
+
+def spread_colour(c, a):
+    """Fill the see-through parts with the nearest leaf's colour, so edges never pick up black."""
+    i = ndimage.distance_transform_edt(a < .5, return_distances=False, return_indices=True)
+    return c[tuple(i)]
+
+
+def mips(c, a=None, colour=True, cells=None, cut=.5):
+    """All mip levels. With a cut-out, each level keeps the same share of leaf in every cell."""
+    c = lin(c) if colour else c; out = []
+    if a is not None:
+        gx, gy = cells; H, W = a.shape; want = [[(a[y * H // gy:(y + 1) * H // gy, x * W // gx:(x + 1) * W // gx] > cut).mean() for x in range(gx)] for y in range(gy)]
+    while True:
+        if a is not None:
+            al = a.copy(); H, W = al.shape
+            if H >= gy * 2 and W >= gx * 2 and out:
+                for y in range(gy):
+                    for x in range(gx):
+                        s = np.s_[y * H // gy:(y + 1) * H // gy, x * W // gx:(x + 1) * W // gx]
+                        t = np.quantile(al[s], 1 - want[y][x]) if want[y][x] > 0 else 1
+                        al[s] = np.clip(al[s] * cut / max(t, 1e-3), 0, 1)
+            px = np.dstack([srgb(c) if colour else c, al])
+        else: px = srgb(c) if colour else c
+        out.append((np.clip(px, 0, 1) * 255 + .5).astype(np.uint8))
+        if min(c.shape[:2]) <= 4: return out
+        if a is not None:
+            w = np.maximum(a, 1e-3)[..., None]; c = half(c * w) / half(w); a = half(a)
+        else: c = half(c)
+
+
+def write(name, layers, colour, lam=1.0):
+    """layers: a list with the mip chain of each layer."""
+    ch = layers[0][0].shape[2]; n = len(layers[0]); fmt = ("R8G8B8" + ("A8" if ch == 4 else "")) + ("_SRGB" if colour else "_UNORM")
+    dst = f"{OUT}/{name}.ktx2"
+    with tempfile.TemporaryDirectory() as t:
+        fs = []
+        for l in range(n):
+            for k, L in enumerate(layers): p = f"{t}/{l}_{k}.png"; Image.fromarray(L[l]).save(p); fs.append(p)
+        subprocess.run([KTX, "create", "--format", fmt, "--assign-tf", "srgb" if colour else "linear", "--levels", str(n), *(["--layers", str(len(layers))] if len(layers) > 1 else []),
+                        "--encode", "uastc", "--uastc-quality", "1", "--uastc-rdo", "--uastc-rdo-l", str(lam), "--zstd", "19", *fs, dst], check=True)
+    print(name, layers[0][0].shape, "x", len(layers), f"{os.path.getsize(dst) / 1e6:.2f} MB")
+
+
+def atlas(kind, n, cols, w, h):
+    rows = n // cols; C, A = np.zeros((rows * h, cols * w, 3), np.float32), np.zeros((rows * h, cols * w), np.float32); D = np.full_like(C, .5)
+    for i in range(n):
+        s = np.s_[(i // cols) * h:(i // cols + 1) * h, (i % cols) * w:(i % cols + 1) * w]
+        rgba = np.asarray(Image.open(f"{WORK}/{kind}{i}_colour.png").convert("RGBA"), np.float32) / 255; a = rgba[..., 3]
+        nn = np.asarray(Image.open(f"{WORK}/{kind}{i}_normal.png").convert("RGB"), np.float32) / 255
+        ao = np.asarray(Image.open(f"{WORK}/{kind}{i}_ao.png").convert("RGB"), np.float32)[..., 0] / 255
+        C[s] = spread_colour(rgba[..., :3], a); A[s] = a; D[s] = spread_colour(np.dstack([nn[..., :2], ao]), a)
+    return mips(C, A, True, (cols, rows)), mips(D, None, False)
+
+
+if WHAT == "leaves":
+    c, d = atlas("twig", 8, 4, 512, 512); write("leaves_c", [c], True); write("leaves_n", [d], False, 1.5)
+elif WHAT == "plants":
+    c, d = atlas("plant", 8, 2, 1024, 512); write("plants_c", [c], True); write("plants_n", [d], False, 2)
+elif WHAT == "far":
+    c, d = atlas("far", 32, 8, 256, 256); write("far_c", [c], True); write("far_n", [d], False, 1.5)
+elif WHAT == "wood":
+    t = lambda s, f: f"{PH}/{s}/textures/{f}"
+    sets = [("tree_small_02", "tree_small_02_diff_2k.jpg", "tree_small_02_nor_gl_2k.exr", "tree_small_02_rough_2k.exr"),
+            ("tree_small_02", "tree_small_02_branch_diff_2k.png", "tree_small_02_branch_nor_gl_2k.png", "tree_small_02_branch_rough_2k.png"),
+            ("jacaranda_tree", "jacaranda_tree_trunk_diff_2k.png", "jacaranda_tree_trunk_nor_gl_2k.png", "jacaranda_tree_trunk_rough_2k.png"),
+            ("jacaranda_tree", "jacaranda_tree_branches_diff_2k.png", "jacaranda_tree_branches_nor_gl_2k.png", "jacaranda_tree_branches_rough_2k.png"),
+            ("searsia_lucida", "searsia_lucida_diff_2k.jpg", "searsia_lucida_nor_gl_2k.exr", "searsia_lucida_rough_2k.exr")]
+    C = [mips(read(t(s, c), 1024)) for s, c, _, _ in sets]
+    D = [mips(np.dstack([read(t(s, n), 1024)[..., :2], read(t(s, r), 1024, True)]), None, False) for s, _, n, r in sets]
+    m = f"{AC}/Moss002/Moss002_2K-JPG_"
+    C.append(mips(read(m + "Color.jpg", 1024))); D.append(mips(np.dstack([read(m + "NormalGL.jpg", 1024)[..., :2], read(m + "Roughness.jpg", 1024, True)]), None, False))
+    write("wood_c", C, True); write("wood_n", D, False, 1.5)
+elif WHAT == "rock":
+    f = lambda s, k: next(p for p in [f"{PH}/{s}/textures/{s}_{k}_2k.{e}" for e in ("jpg", "png", "exr")] if os.path.exists(p))
+    S = ["rock_moss_set_01", "rock_moss_set_02"]
+    write("rock_c", [mips(read(f(s, "diff"), 2048)) for s in S], True)
+    write("rock_n", [mips(np.dstack([read(f(s, "nor_gl"), 1024)[..., :2], read(f(s, "rough"), 1024, True)]), None, False) for s in S], False, 1.5)
+elif WHAT == "ground":
+    g = f"{AC}/Grass004/Grass004_2K-JPG_"
+    norm = lambda h: np.clip((h - np.percentile(h, 1)) / (np.percentile(h, 99) - np.percentile(h, 1)), 0, 1)
+    sets = [(g + "Color.jpg", g + "NormalGL.jpg", g + "Displacement.jpg", g + "Roughness.jpg", None)]
+    for s in ("leaves_forest_ground", "brown_mud_leaves_01", "ganges_river_pebbles"): sets.append((*[f"{PH}/{s}/{x}" for x in ("c.jpg", "n.png", "d.png", "a.jpg")], 1))
+    C, D = [], []
+    for c, n, h, r, arm in sets:
+        n = next(p for p in (n, n[:-3] + "jpg") if os.path.exists(p)); h = next(p for p in (h, h[:-3] + "jpg") if os.path.exists(p))
+        rough = read(r, 1024)[..., 1 if arm else 0]
+        cc = mips(read(c, 1024)); hh = mips(np.repeat(norm(read(h, 1024, True))[..., None], 3, 2), None, False)
+        C.append([np.dstack([a, b[..., 0]]) for a, b in zip(cc, hh)]); D.append(mips(np.dstack([read(n, 1024)[..., :2], rough]), None, False))
+    write("ground_c", C, True); write("ground_n", D, False, 1.5)

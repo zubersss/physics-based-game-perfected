@@ -1,6 +1,7 @@
 // Opens the built page in Chromium with a software graphics chip and checks
 // that it works. It proves the page runs; it says nothing about phone speed.
-//   npm run build && node tools/check.mjs <scene|quick|heat|webgl> [output folder]
+//   npm run build && node tools/check.mjs <scene|quick|heat|webgl|shot> [output folder]
+//   shot takes: [name] [WxH] [frames] [script to run first]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -19,7 +20,7 @@ const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#we
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
-const page = await browser.newPage({ viewport: { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
+const page = await browser.newPage({ viewport: mode === 'shot' ? { width: +(process.argv[5] ?? '915x412').split('x')[0], height: +(process.argv[5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
 page.setDefaultTimeout(8000);
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
@@ -58,7 +59,12 @@ const still = async (name, frames = 14) => {
   await page.screenshot({ path: join(out, name + '.png'), timeout: 20_000 });
   console.log(at(), name, took, 'ms a frame here (software)');
 };
-if (mode === 'eval') {
+if (mode === 'shot') {
+  await page.evaluate(() => { __magus.pacer.stop(); document.getElementById('start').remove(); document.getElementById('turn')?.remove(); });
+  if (process.argv[7]) console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[7], 'utf8'))));
+  await still(process.argv[4] ?? 'shot', +(process.argv[6] ?? 10));
+  console.log(JSON.stringify(await page.evaluate(() => { const i = __magus.stage.renderer.info.render; return { draws: i.drawCalls, triangles: i.triangles, grass: __magus.valley.grass.mesh.geometry.instanceCount }; })));
+} else if (mode === 'eval') {
   await page.evaluate(() => __magus.pacer.stop());
   console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[4], 'utf8')), null, 1));
   await page.screenshot({ path: join(out, (process.argv[5] ?? 'eval') + '.png'), timeout: 20_000, fullPage: true });

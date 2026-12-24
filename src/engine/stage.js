@@ -6,6 +6,11 @@ import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 
+// The packed colour buffer has no alpha channel, so three.js would leave alpha
+// out of every shader, and see-through surfaces need it to blend.
+const outputType = THREE.NodeBuilder.prototype.getOutputType;
+THREE.NodeBuilder.prototype.getOutputType = function (i) { const t = outputType.call(this, i); return t === 'vec3' ? 'vec4' : t; };
+
 export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
 
 // The most pixels the finished picture may have. Counting pixels, not lines,
@@ -18,11 +23,12 @@ export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(48, 2, 0.1, 4000);
+    this.camera = new THREE.PerspectiveCamera(38.3, 2, 0.12, 1600);
     this.renderScale = 0.7;   // share of output lines actually drawn; TAAU rebuilds the rest
     this.shafts = false;
     this.pipelines = new Map();
     this.grain = uniform(0);
+    this.exposure = uniform(0.55);
   }
 
   async init({ forceWebGL = false } = {}) {
@@ -37,8 +43,7 @@ export class Stage {
     });
     r.frameAutoUpdate = false;       // this file decides when a frame starts
     r.info.autoReset = true;
-    r.toneMapping = THREE.AgXToneMapping;
-    r.toneMappingExposure = 0.4;
+    r.toneMapping = THREE.NoToneMapping;      // the film curve is part of the finish, below
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     await r.init();
@@ -130,13 +135,16 @@ export class Stage {
     glow.setResolutionScale?.(0.25);
     rgb = rgb.add(glow.rgb);
 
-    // Film finish: cool shadows, warm lights, soft corner falloff.
-    rgb = rgb.div(0.36).max(1e-4).pow(1.22).mul(0.36);            // contrast around middle grey
+    // Film finish: cool shadows, warm lights, a curve that keeps strong autumn
+    // colour strong (the stock ones bleach it), soft corner falloff.
+    rgb = rgb.mul(this.exposure);
+    rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb);
-    rgb = mix(vec3(l), rgb, 1.22).max(0);
+    rgb = mix(vec3(l), rgb, 1.12).max(0);
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
+    rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();
-    rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.34).oneMinus());
+    rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.2).oneMinus());
     const n = hash(screenCoordinate.x.add(screenCoordinate.y.mul(1931)).add(this.grain)).sub(0.5);
     rgb = rgb.mul(float(1).add(n.mul(0.03)));
 
