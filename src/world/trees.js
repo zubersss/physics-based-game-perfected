@@ -5,75 +5,72 @@ import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal,
 } from 'three/tsl';
 import { surface, bump, flip, day, placed, airLight } from './light.js';
+import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch } from './crowd.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
-const SHARE = [0.68, 0.42, 0.27, 0.18], GROW = [0.9, 1.1, 1.36, 1.65];
 // gold, orange, red, green
 const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
+const fr = new THREE.Frustum(), pv = new THREE.Matrix4();
+
 export function buildTrees(stage, V) {
   const { leaves_c, leaves_n, wood_c, wood_n, far_c, far_n } = V.tex, info = V.layout.info;
-  const world = (v) => normalize(modelWorldMatrix.mul(vec4(v, 0)).xyz);
+  const world = turned, inWorld = place;
 
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
   const uv = varying(attribute('uv', 'vec2')), n4 = attribute('norm', 'vec4'), N0 = varying(world(n4.xyz)), shade = varying(n4.w), layer = int(varying(float(attribute('layer', 'uvec4').x)).add(0.5));
   const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(0.9)).depth(int(5));
   // Up close the scan's own bark is too coarse for a big trunk, so a tiling
   // bark is laid over it from the side and the front.
-  const pl = varying(positionGeometry.mul(userData('size', 'float')).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
+  const pl = varying(positionGeometry.mul(row.live.x).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
   const bz = pl.zy.mul(vec2(1, -1)), bx = pl.xy.mul(vec2(1, -1)), six = int(6);
   const tile = mix(texture(wood_c, bx).depth(six).bias(-0.5), texture(wood_c, bz).depth(six).bias(-0.5), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
-  const Nw = normalize(N0), foot = userData('foot', 'float'), up = positionWorld.y.sub(foot);
-  const mossy = smoothstep(0.36, 0.72, Nw.y.mul(0.45).add(smoothstep(3.6, 0.4, up).mul(0.55)).add(rel.x.sub(0.5).mul(0.5)).add(dot(Nw, day.toSun).mul(-0.12)));
-  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.22, 1.10, 1.02)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
-  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(world(vec3(sideOn.oneMinus(), 0, sideOn)).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz) });
-  const wide = userData('wide', 'float');
-  woodMat.positionNode = placed(positionGeometry.add(n4.xyz.mul(wide.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));
+  const Nw = normalize(N0), foot = varying(row.hue.w), up = positionWorld.y.sub(foot);
+  // Moss climbs from the foot, thickest where rain runs and in the bark's furrows.
+  const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(varying(row.live.w))).depth(six).x;
+  const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
+  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.34, 1.14, 0.98)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
+  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
+  woodMat.positionNode = placed(inWorld(woodShape()));
 
   // --- leaves: each card is a twig picture; its shape follows the crown ---
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4');
   // A card seen edge-on is a smear, so it shrinks away as it turns.
-  const at = modelWorldMatrix.mul(vec4(card.xyz, 1)).xyz, facing = abs(dot(world(face.xyz), normalize(cameraPosition.sub(at))));
-  const size = card.w.mul(userData('grow', 'float')).mul(smoothstep(0.05, 0.42, facing)), q = positionGeometry.xy, side = cross(grow.xyz, face.xyz);
-  const second = step(round.w, userData('mix', 'float')), col = mix(userData('a', 'float'), userData('b', 'float'), second), row = step(0.5, face.w);
-  const luv = varying(vec2(col.add(0.5).add(q.x).div(4), row.add(1).sub(q.y).div(2)));
+  const at = inWorld(card.xyz), facing = abs(dot(world(face.xyz), normalize(cameraPosition.sub(at))));
+  const size = card.w.mul(row.live.y).mul(smoothstep(0.05, 0.42, facing)), q = positionGeometry.xy, side = cross(grow.xyz, face.xyz);
+  const second = step(round.w, row.leafy.z), col = mix(row.leafy.x, row.leafy.y, second), line = step(0.5, face.w);
+  const luv = varying(vec2(col.add(0.5).add(q.x).div(4), line.add(1).sub(q.y).div(2)));
   const leaf = texture(leaves_c, luv).bias(-0.7), lrel = texture(leaves_n, luv);
   const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(world(face.xyz)));
   const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(smoothstep(0.03, 0.30, grow.w));
-  const tint = userData('tint', 'vec3').mul(dab.mul(0.42).add(0.79));
+  const tint = varying(row.hue.xyz).mul(dab.mul(0.42).add(0.79));
   const lc = leaf.rgb.mul(tint);
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), air: airLight(modelWorldMatrix.mul(vec4(card.xyz, 1)).xyz) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
-  leafMat.positionNode = placed(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size))));
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  leafMat.positionNode = placed(inWorld(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size)))));
 
-  const quad = new THREE.BufferAttribute(new Float32Array([-0.36, 0, 0, 0.36, 0, 0, 0.36, 1, 0, -0.36, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
-  const kinds = {};
-  for (const k of ['maple', 'spread', 'shrub', 'shrub2']) {
-    const I = info[k], centre = new THREE.Vector3(0, I.height * 0.55, 0), radius = Math.hypot(I.reach, I.height * 0.5) * 1.05;
-    const inst = ['card', 'grow', 'face', 'round'].map((a) => [a, V.attr(`${k}.${a}`, THREE.InstancedBufferAttribute)]);
-    kinds[k] = [0, 1, 2, 3].map((L) => {
-      const wood = V.shape(`${k}${L}`); wood.boundingSphere = new THREE.Sphere(centre.clone(), radius);
-      const leaves = new THREE.InstancedBufferGeometry(); leaves.setAttribute('position', quad); leaves.setIndex(quadIndex);
-      for (const [a, b] of inst) leaves.setAttribute(a, b);
-      leaves.instanceCount = Math.round(I.cards * SHARE[L]); leaves.boundingSphere = new THREE.Sphere(centre.clone(), radius);
-      return { wood, leaves };
-    });
+  // Trees near the eye: one list for each kind and detail. The mirror has its
+  // own, plainer ones, for the few trees whose picture would not do.
+  const { scene } = stage, crown = crowns(V), lists = {};
+  for (const k of KINDS) {
+    const bare = [0, 1, 2, 3].map((L) => { const g = V.shape(`${k}${L}`); return { attributes: g.attributes, index: g.index }; });
+    const set = (L, layer, room) => [new Batch(scene, bare[L], woodMat, { layer, room, name: 'wood' }), new Batch(scene, crown[k], leafMat, { layer, room, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L], name: 'leaves' })];
+    lists[k] = { eye: [0, 1, 2, 3].map((L) => set(L, 0, 64)), mirror: set(2, 2, 16) };
   }
+  const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
 
-  const group = new THREE.Group(); group.name = 'trees'; stage.scene.add(group);
   const plants = [...V.layout.trees, ...V.layout.shrubs].map((t, i) => {
     const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((i + 1) * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
     const base = TINT[t.a], b = 0.86 + r(1) * 0.3, tint = new THREE.Vector3(base[0] * b, base[1] * b * (0.92 + r(2) * 0.16), base[2] * b);
-    const data = { a: t.a, b: t.b, mix: t.mix, tint, grow: 1, foot: t.y, size: t.scale, wide: (t.wide - 1) * 0.11 };
-    const mesh = (mat, leaf) => { const o = new THREE.Mesh(kinds[t.kind][3][leaf ? 'leaves' : 'wood'], mat); o.matrixAutoUpdate = false; o.matrix.copy(m); o.matrixWorld.copy(m); o.receiveShadow = true; o.layers.enable(2); Object.assign(o.userData, data); group.add(o); return o; };
-    return { t, tint, matrix: m, wood: mesh(woodMat), leaves: mesh(leafMat, true), picture: t.kind === 'maple' || t.kind === 'spread', level: -1 };
+    const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
+    return { t, tint, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, phase: r(3) * 6.283, push: new THREE.Vector3() };
   });
 
   // --- pictures: every tree past FAR, and the woods on the hills -----------
   const far = V.array('far'), nf = far.length / 6, count = nf + V.layout.trees.length;
-  const quadFar = new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3);
+  const quadFar = new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
   const list = () => {
     const data = new Float32Array(count * 12), buffer = new THREE.InstancedInterleavedBuffer(data, 12), g = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', quadFar); g.setIndex(quadIndex);
@@ -105,20 +102,29 @@ export function buildTrees(stage, V) {
   show(mirrored.g, 'mirrored trees', 2);                    // the stream mirrors pictures of all but the nearest trees
 
   return {
-    group, pictures, plants, eye,
+    pictures, plants, eye, crown, near: every.map((b) => b.mesh),
+    // Which trees are near enough to be real, and how finely. Runs when the eye
+    // has moved a step or so.
     pick(x, z) {
       seen.start(); mirrored.start();
       for (const p of plants) {
-        const { t } = p, d = Math.hypot(t.x - x, t.z - z), st = STEPS[t.kind], near = d < (p.picture ? FAR : 40), mirror = d < (p.picture ? 13 : 9);
-        p.wood.visible = p.leaves.visible = near;
-        for (const o of [p.wood, p.leaves]) mirror ? o.layers.enable(2) : o.layers.disable(2);
-        if (p.picture && !near) seen.tree(p);
-        if (p.picture && !mirror) mirrored.tree(p);
-        if (!near) continue;
-        let L = st.findIndex((s) => d < s); if (L < 0) L = 3;
-        if (L !== p.level) { p.level = L; const g = kinds[t.kind][L]; p.wood.geometry = g.wood; p.leaves.geometry = g.leaves; p.leaves.userData.grow = GROW[L]; }
+        const { t } = p, d = Math.hypot(t.x - x, t.z - z), st = STEPS[t.kind];
+        p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9);
+        if (p.picture && !p.near) seen.tree(p);
+        if (p.picture && !p.mirror) mirrored.tree(p);
+        const L = st.findIndex((s) => d < s); p.level = L < 0 ? 3 : L;
       }
       seen.done(); mirrored.done();
+    },
+    // Lists the near trees in view. Runs every frame: a few dozen rows.
+    show(camera) {
+      fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+      for (const b of every) b.start();
+      for (const p of plants) {
+        if (p.near && fr.intersectsSphere(p.ball)) for (const b of lists[p.t.kind].eye[p.level]) b.add(p);
+        if (p.mirror) for (const b of lists[p.t.kind].mirror) b.add(p);
+      }
+      for (const b of every) b.done();
     },
   };
 }

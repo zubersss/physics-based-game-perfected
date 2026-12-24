@@ -2,14 +2,24 @@
 // so that only the blades stand clear, and the leaves that have come down.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, positionGeometry, vec2, vec3, vec4, float, normalize, mix, clamp, varying, sin, cos, cross, smoothstep, fract, floor, step } from 'three/tsl';
+import { uniformArray, int, select } from 'three/tsl';
 import { surface, flip, placed, airLight } from './light.js';
 import { Scatter } from './scatter.js';
 
+// For each plant: how high it reaches, then its left and right limits at four
+// heights from foot to tip.
+const TRIM = [
+  [0.68, [-0.5, 0.5], [-0.5, 0.5], [-0.41, 0.5], [-0.28, 0.13]], [0.95, [-0.5, 0.5], [-0.5, 0.5], [-0.28, 0.2], [-0.19, 0.13]],
+  [0.83, [-0.5, 0.5], [-0.47, 0.49], [-0.38, 0.4], [-0.18, 0.17]], [0.97, [-0.5, 0.5], [-0.5, 0.5], [-0.5, 0.45], [-0.36, 0.19]],
+  [0.52, [-0.45, 0.5], [-0.48, 0.5], [-0.43, 0.44], [-0.29, 0.3]], [0.74, [-0.5, 0.5], [-0.43, 0.5], [-0.4, 0.31], [-0.06, 0.12]],
+  [0.5, [-0.5, 0.47], [-0.47, 0.43], [-0.38, 0.41], [-0.39, 0.31]], [0.5, [-0.47, 0.44], [-0.46, 0.44], [-0.2, 0.39], [-0.08, 0.22]],
+];
+
 export function buildGrass(stage, V, land) {
-  const field = new Scatter({ reach: 78, most: 26000, height: land.height, make(r, x0, z0, size, out) {
+  const field = new Scatter({ rows: 3, reach: 78, most: 26000, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 380; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), d = r(), e = r();
-      const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03) continue;
+      const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || land.worn(x, z) > 0.12 + b * b * 0.5) continue;
       const litter = land.litter(x, z), meadow = land.meadow(x, z), shade = land.canopy(x, z);
       if (d < litter * 1.05) continue;                                  // leaf litter keeps the grass thin
       const lush = Math.min(1, edge / 6) * 0.35 + 0.65;
@@ -20,18 +30,24 @@ export function buildGrass(stage, V, land) {
       out.push(x, land.height(x, z) - s * (kind < 4 ? 0.13 : kind === 7 ? 0.02 : 0.05), z, a * 50, s, kind, e, Math.min(1, Math.max(0, meadow * 1.1 - 0.05 - shade * 0.25)));
     }
   } });
-  const A = attribute('at', 'vec4'), K = attribute('kind', 'vec4'), q = positionGeometry.xy, c = cos(A.w), s = sin(A.w), size = K.x, cell = K.y;
+  // Each card is cut close around its plant (measured from the pictures), so
+  // little time goes on drawing empty air.
+  const cut = uniformArray(TRIM.flatMap(([top, ...rows]) => rows.map(([l, r], i) => new THREE.Vector4(l, r, 0.12 + (top - 0.12) * i / 3, 0))), 'vec4');
+  const A = attribute('at', 'vec4'), K = attribute('kind', 'vec4'), c = cos(A.w), s = sin(A.w), size = K.x, cell = K.y;
+  const edge = cut.element(int(cell).mul(4).add(int(positionGeometry.z))), q = vec2(select(positionGeometry.x.lessThan(0), edge.x, edge.y), edge.z);
   const uv = varying(vec2(cell.mod(2).add(0.5).add(q.x.mul(0.99)).div(2), floor(cell.div(2)).add(1).sub(q.y.mul(0.985).add(0.008)).div(4))), high = varying(q.y);
-  const pic = texture(V.tex.plants_c, uv).bias(-0.7), rel = texture(V.tex.plants_n, uv);
+  const pic = texture(V.tex.plants_c, uv).bias(-0.7);
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
-  const tone = varying(K.w), dab = varying(fract(K.z.mul(13.7)));
-  const tint = mix(mix(vec3(0.62, 0.92, 0.80), vec3(1.08, 1.20, 0.90), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(3.0, 2.15, 0.95), step(0.80, dab.add(tone.mul(0.18)))).mul(dab.mul(0.35).add(0.85));
-  const colour = pic.rgb.mul(tint).mul(mix(0.55, 1.2, smoothstep(0.24, 0.66, high)));
+  const tone = K.w, dab = fract(K.z.mul(13.7));
+  // Cool in the hollows, sunny on the swells, with strokes of dry gold.
+  const tint = varying(mix(mix(vec3(0.66, 0.94, 0.80), vec3(1.10, 1.20, 0.86), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(2.7, 2.0, 0.85), smoothstep(0.62, 1.0, dab.add(tone.mul(0.22))).mul(smoothstep(0.15, 0.6, q.y))).mul(dab.mul(0.35).add(0.85)).mul(mix(0.62, 1.22, smoothstep(0.2, 0.66, q.y))));
+  const colour = pic.rgb.mul(tint);
   const mat = surface({
-    colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
-    through: colour.mul(vec3(1.1, 1.2, 0.6)), ao: rel.z.mul(0.4).add(0.6), open: mix(0.55, 1.0, high), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true,
+    colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35)))), wrap: 0.35,
+    through: colour.mul(vec3(1.1, 1.2, 0.6)), open: varying(mix(0.62, 1.05, q.y)), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true, small: true,
   }, { side: THREE.DoubleSide, alphaTest: 0.5 });
-  mat.positionNode = placed(A.xyz.add(across.mul(q.x.mul(size))).add(vec3(0, 1, 0).add(out.mul(lean)).mul(q.y.mul(size).mul(0.5))));
+  const tall = select(cell.lessThan(4), K.z.mul(0.28).add(0.56), float(0.5));       // grass stands a little taller than the scans, as the paintings have it
+  mat.positionNode = placed(A.xyz.add(across.mul(q.x.mul(size))).add(vec3(0, 1, 0).add(out.mul(lean)).mul(q.y.mul(size).mul(tall))));
   const mesh = new THREE.Mesh(field.geometry, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.name = 'grass';
   stage.scene.add(mesh);
 
@@ -43,7 +59,7 @@ export function buildFallen(stage, V, land) {
   const field = new Scatter({ reach: 46, most: 9000, full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = land.height(x, z) < 0.005;
-      if (a > (wet ? 0.17 + 0.36 * Math.max(0, 1 + edge) : 0.05 + land.litter(x, z) * 0.7 + land.canopy(x, z) * 0.12)) continue;
+      if (a > (wet ? 0.17 + 0.36 * Math.max(0, 1 + edge) : 0.05 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.12)) continue;
       const y = wet ? 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
       out.push(x, y, z, b * 50, 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.25 + d * 0.8, r());
     }
@@ -52,7 +68,7 @@ export function buildFallen(stage, V, land) {
   const X = vec3(c, t.mul(0.6), s.negate()), Y = vec3(s, t, c), n = normalize(varying(cross(Y, X))), lift = q.x.mul(q.x).mul(K.z);
   const uv = varying(vec2(K.y.mod(4).add(0.5).add(q.x.mul(0.98)), floor(K.y.div(4)).add(1).sub(q.y.mul(0.98).add(0.01))).div(4));
   const pic = texture(V.tex.fallen_c, uv).bias(-0.4), colour = pic.rgb.mul(varying(K.w.mul(0.7).add(0.9)));
-  const mat = surface({ colour: vec4(colour, pic.a), normal: flip(n), wrap: 0.3, through: colour.mul(0.7), air: airLight(A.xyz.add(vec3(0, 0.1, 0))), farShade: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const mat = surface({ colour: vec4(colour, pic.a), normal: flip(n), wrap: 0.3, through: colour.mul(0.7), air: airLight(A.xyz.add(vec3(0, 0.1, 0))), farShade: true, small: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   mat.positionNode = placed(A.xyz.add(X.mul(q.x).add(Y.mul(q.y.sub(0.5))).add(vec3(0, lift, 0)).mul(K.x)));
   const mesh = new THREE.Mesh(field.geometry, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'fallen leaves';
   stage.scene.add(mesh);

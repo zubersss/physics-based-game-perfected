@@ -5,6 +5,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 const SHEETS = {
   leaves_c: 'colour', leaves_n: 'data', plants_c: 'colour', plants_n: 'data', fallen_c: 'colour', far_c: 'colour', far_n: 'data', wood_c: 'colour', wood_n: 'data',
   rock_c: 'colour', rock_n: 'data', ground_c: 'colour', ground_n: 'data', sky: 'data', ripples: 'data',
+  build_c: 'colour', build_n: 'data', props_c: 'colour', props_n: 'data', cliff_c: 'colour', cliff_n: 'data',
 };
 const KINDS = { f32: Float32Array, u32: Uint32Array, u16: Uint16Array, i8: Int8Array, u8: Uint8Array, f16: Uint16Array };
 
@@ -25,7 +26,7 @@ export async function loadValley(stage, base = 'valley/') {
   Object.entries(SHEETS).forEach(([name, use], i) => {
     const t = tex[name] = textures[i];
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = /ground|rock|wood/.test(name) ? 4 : 1;
+    t.anisotropy = /ground|rock|wood|build|cliff/.test(name) ? 4 : 1;
     t.colorSpace = use === 'colour' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   });
   tex.sky.wrapT = THREE.ClampToEdgeWrapping;

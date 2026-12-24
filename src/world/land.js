@@ -16,7 +16,7 @@ export function buildLand(stage, V) {
     slope[o] = (-dx * l * 0.5 + 0.5) * 255; slope[o + 1] = (-dz * l * 0.5 + 0.5) * 255; slope[o + 2] = Math.max(0, Math.min(1, (H[j * N + i] + 1.5) / 3)) * 255; slope[o + 3] = 255;
   }
   const map = (data, size, format) => { const t = new THREE.DataTexture(data, size, size, format); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  const slopeMap = map(slope, N, THREE.RGBAFormat), groundMap = map(new Uint8Array(G), 1024, THREE.RGBAFormat);
+  const slopeMap = map(slope, N, THREE.RGBAFormat), groundMap = map(new Uint8Array(G), 1024, THREE.RGBAFormat), W = V.array('worn'), wornMap = map(new Uint8Array(W), 1024, THREE.RedFormat);
   const P = positionWorld, here = P.xz.div(256).add(0.5);
   const { ground_c, ground_n } = V.tex;
 
@@ -30,7 +30,9 @@ export function buildLand(stage, V) {
     const g = texture(groundMap, here).toVar(), edge = g.r.sub(0.5).mul(8), uv = P.xz.sub(flat.mul(P.y).mul(0.6)).div(2.4);
     const pebble = smoothstep(-0.20, 0.16, edge).oneMinus(), mud = smoothstep(-0.15, 0.05, edge).mul(smoothstep(0.15, 0.75, edge).oneMinus()).mul(0.95);
     const litter = g.g.mul(1.5).mul(pebble.oneMinus()), grass = float(0.55).add(g.b.mul(0.25)).mul(pebble.oneMinus());
-    const a = float(grass).toVar(), ia = int(0).toVar(), b = float(litter).toVar(), ib = int(1).toVar();
+    // Trodden earth, with leaves blown into the ruts.
+    const worn = texture(wornMap, here).r.toVar(), swept = texture(ground_c, P.xz.div(9.7)).depth(int(3)).a, trodden = smoothstep(0.25, 0.62, worn.add(swept.sub(0.5).mul(0.35)));
+    const a = float(grass.mul(trodden.oneMinus())).toVar(), ia = int(0).toVar(), b = float(mix(litter, swept.mul(0.9).add(0.12), trodden)).toVar(), ib = int(1).toVar();
     const consider = (w, i) => {
       const w0 = float(w).toVar(), first = w0.greaterThan(a), low = select(first, a, w0).toVar(), lowI = select(first, ia, int(i)).toVar();
       a.assign(select(first, w0, a)); ia.assign(select(first, int(i), ia));
@@ -38,7 +40,7 @@ export function buildLand(stage, V) {
     };
     const swap = b.greaterThan(a), ta = select(swap, b, a).toVar(), ti = select(swap, ib, ia).toVar();
     b.assign(select(swap, a, b)); ib.assign(select(swap, ia, ib)); a.assign(ta); ia.assign(ti);
-    consider(mud, 2); consider(pebble, 3);
+    consider(max(mud, trodden.mul(0.78)), 2); consider(pebble, 3);
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
@@ -67,7 +69,7 @@ export function buildLand(stage, V) {
   const ground = [0, 1, 2, 3].map((c) => mapReader(G, 1024, 4, c));
   return {
     plot, outer, slopeMap, groundMap, height,
-    edge: (x, z) => (ground[0](x, z) / 255 - 0.5) * 8, litter: (x, z) => ground[1](x, z) / 255, meadow: (x, z) => ground[2](x, z) / 255, canopy: (x, z) => ground[3](x, z) / 255,
+    edge: (x, z) => (ground[0](x, z) / 255 - 0.5) * 8, litter: (x, z) => ground[1](x, z) / 255, meadow: (x, z) => ground[2](x, z) / 255, canopy: (x, z) => ground[3](x, z) / 255, worn: (() => { const r = mapReader(W, 1024); return (x, z) => r(x, z) / 255; })(),
   };
 }
 

@@ -1,7 +1,7 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
@@ -20,6 +20,30 @@ export const FULL_SCALE = 0.7, LOW_SCALE = 0.5;
 // own scaler covers the last step to its panel. In full screen on an S23 Ultra
 // this is about 2070 x 965.
 const MAX_OUTPUT_PIXELS = 2_000_000;
+
+// The painter's hand. Each point looks a few pixels along four lines and takes
+// its colour mostly from the lines along which least changes, so tone gathers
+// into short strokes that follow branches, blades and banks, and edges stay
+// clean. Being part of the picture, not laid over it, the strokes move with
+// the world. A slight relief along their edges catches light like thick paint.
+const LINES = [[0.98, 0.2], [0.55, 0.83], [-0.2, 0.98], [-0.83, 0.55]];
+const brushwork = (picture, depth) => Fn(() => {
+  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).rgb.max(0).toVar();
+  const tone = (c) => luminance(c).add(0.02).log2();
+  const away = perspectiveDepthToViewZ(depth.sample(at).r, cameraNear, cameraFar).negate();
+  const reach = mix(0.55, 1, smoothstep(3, 30, away)).mul(screenSize.y.div(880)).mul(STROKE), t0 = tone(here).toVar();
+  const sum = here.mul(0.06).toVar(), all = float(0.06).toVar();
+  for (const [x, y] of LINES) for (const way of [1, -1]) {
+    const step1 = vec2(x, y).mul(px).mul(reach).mul(way), a = picture.sample(at.add(step1)).rgb.max(0).toVar(), b = picture.sample(at.add(step1.mul(2.3))).rgb.max(0).toVar();
+    const ta = tone(a), tb = tone(b), mean = ta.add(tb).add(t0).div(3), spread = ta.sub(mean).pow(2).add(tb.sub(mean).pow(2)).add(t0.sub(mean).pow(2));
+    const w = float(1).div(spread.mul(26).add(0.09).pow(2)).mul(0.01);
+    sum.addAssign(a.add(b).add(here.mul(0.5)).div(2.5).mul(w)); all.addAssign(w);
+  }
+  const painted = sum.div(all).toVar(), lift = vec2(-0.8, 0.9).mul(px).mul(screenSize.y.div(880)).mul(1.4);
+  const relief = tone(picture.sample(at.add(lift)).rgb.max(0)).sub(tone(picture.sample(at.sub(lift)).rgb.max(0)));
+  return painted.mul(float(1).sub(relief.clamp(-1, 1).mul(0.07)));
+})();
+const STROKE = uniform(2.1);
 
 export class Stage {
   constructor(canvas) {
@@ -124,7 +148,7 @@ export class Stage {
     const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
     upscaled.currentFrameWeight = uniform(0.05);
     this.upscaler = upscaled;
-    let rgb = upscaled.rgb.max(0);
+    let rgb = brushwork(upscaled.getTextureNode(), depth);
 
     if (this.shafts) {
       const rays = godrays(depth, this.camera, this.sun);
@@ -204,25 +228,25 @@ export class Stage {
 // "caught up", which would only make a stutter worse.
 const MAX_WAITING = 2;
 
-// A hot phone draws about half as fast again as a cool one. When frames start
-// to come late this draws a little more coarsely, and goes back once there is
-// clear room. The rebuild step hides the difference; the frame rate does not.
+// A hot phone draws about half as fast again as a cool one. When the graphics
+// chip nears its limit this draws a little more coarsely, and goes back once
+// there is clear room. It watches the chip's own working time: frames that come
+// late for other reasons would not come sooner for being drawn coarser.
+const HIGH = 25.5, LOW = 19.5;
 export class Governor {
   constructor(stage) { this.stage = stage; this.reset(); }
-  reset() { this.stage.renderScale = FULL_SCALE; this.gap = 1000 / LIMITS.fps; this.busy = 0; this.last = 0; this.changed = 0; this.patience = 12_000; }
+  reset() { this.stage.renderScale = FULL_SCALE; this.busy = 0; this.changed = 0; this.patience = 12_000; this.raised = false; }
   finished(sent, now, alone) {
-    const gap = now - this.last; this.last = now;
-    if (gap > 250) return;                                  // a pause, not a slow frame
-    this.gap += (gap - this.gap) * 0.06;
-    if (alone) this.busy += (now - sent - this.busy) * 0.06;  // true only when no other frame was queued ahead
+    if (!alone || now - sent > 250) return;                 // queued behind another frame, or a pause
+    this.busy = this.busy ? this.busy + (now - sent - this.busy) * 0.05 : now - sent;
     if (!this.changed) this.changed = now;
-    const period = 1000 / LIMITS.fps, since = now - this.changed, s = this.stage;
-    if (this.gap > period * 1.07 && since > 1500 && s.renderScale > LOW_SCALE) {
+    const since = now - this.changed, s = this.stage;
+    if (this.busy > HIGH && since > 2000 && s.renderScale > LOW_SCALE) {
       if (this.raised) this.patience = Math.min(120_000, this.patience * 2);
       this.move(-0.05, now); this.raised = false;
-    } else if (this.gap < period * 1.03 && this.busy < period * 0.62 && since > this.patience && s.renderScale < FULL_SCALE) { this.move(0.05, now); this.raised = true; }
+    } else if (this.busy < LOW && since > this.patience && s.renderScale < FULL_SCALE) { this.move(0.05, now); this.raised = true; }
   }
-  move(by, now) { const s = this.stage; s.renderScale = Math.min(FULL_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.gap = 1000 / LIMITS.fps; }
+  move(by, now) { const s = this.stage; s.renderScale = Math.min(FULL_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.busy = 0; }
 }
 
 export class Pacer {
@@ -251,8 +275,8 @@ export class Pacer {
       this.last = now;
       const t0 = performance.now();
       this.step(Math.min(gap / 1000, 0.1));
-      const alone = this.waiting++ === 0;
-      this.stage.gpuDone().catch(() => {}).then(() => { const now = performance.now(); this.waiting--; this.governor.finished(t0, now, alone); this.onFinished?.(now); });
+      const alone = this.waiting++ === 0, sent = performance.now();
+      this.stage.gpuDone().catch(() => {}).then(() => { const now = performance.now(); this.waiting--; this.governor.finished(sent, now, alone); this.onFinished?.(now); });
       this.onSent?.(performance.now() - t0);
     };
     this.id = requestAnimationFrame(tick);

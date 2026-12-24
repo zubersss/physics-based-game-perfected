@@ -8,13 +8,15 @@ const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Spher
 
 export class Scatter {
   // make(r, x0, z0, size, out) pushes `stride` numbers a piece; number `scaleAt` is its size.
-  constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11 }) {
+  constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1 }) {
     Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed });
     this.data = new Float32Array(most * stride);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.DynamicDrawUsage);
     this.tiles = new Map(); this.last = [1e9, 0, 9, 9];
     this.geometry = new THREE.InstancedBufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    const pos = [], idx = [];
+    for (let k = 0; k <= rows; k++) { pos.push(-0.5, k / rows, k, 0.5, k / rows, k); if (k) idx.push(k * 2 - 2, k * 2 - 1, k * 2 + 1, k * 2 - 2, k * 2 + 1, k * 2); }
+    this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.geometry.setIndex(idx);
     this.geometry.setAttribute('at', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); this.geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4));
   }
   square(i, j) {

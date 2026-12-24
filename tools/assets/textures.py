@@ -127,3 +127,14 @@ elif WHAT == "ground":
         cc = mips(read(c, 1024)); hh = mips(np.repeat(norm(read(h, 1024, True))[..., None], 3, 2), None, False)
         C.append([np.dstack([a, b[..., 0]]) for a, b in zip(cc, hh)]); D.append(mips(np.dstack([read(n, 1024)[..., :2], rough]), None, False))
     write("ground_c", C, True); write("ground_n", D, False, 1.5)
+elif WHAT == "build":                                             # what the houses and the bridge are made of; see houses.py for the order
+    T = f"{RAW}/polyhaven_tex"; M = lambda s, k: next(p for p in [f"{PH}/{s}/textures/{q}_1k.{e}" for q in (f"{s}_{k}",) for e in ("jpg", "png", "exr")] if os.path.exists(p))
+    scan = lambda n: (f"{T}/{n}/col.jpg", f"{T}/{n}/nor.jpg", f"{T}/{n}/rough.jpg"); pier = lambda n: tuple(M("modular_wooden_pier", f"{n}_{k}") for k in ("diff", "nor_gl", "rough"))
+    r = lambda k: next(p for p in [f"{PH}/rock_moss_set_01/textures/rock_moss_set_01_{k}_2k.{e}" for e in ("jpg", "png", "exr")] if os.path.exists(p))
+    sets = [scan("beam_wall_01"), scan("worn_mossy_plasterwall"), scan("reed_roof_03"), scan("roof_slates_02"), scan("medieval_blocks_02"), pier("planks"), tuple(M("large_castle_door", k) for k in ("diff", "nor_gl", "rough")), (r("diff"), r("nor_gl"), r("rough")), pier("poles")]
+    write("build_c", [mips(read(c, 1024)) for c, _, _ in sets], True); write("build_n", [mips(np.dstack([read(n, 1024)[..., :2], read(q, 1024, True)]), None, False) for _, n, q in sets], False, 2)
+elif WHAT in ("props", "cliff"):
+    first = read
+    read = lambda f, size, grey=False: first(f, size, grey) if f else np.full((size, size), .75, np.float32)      # a few scans carry no roughness
+    I = json.load(open(f"{WORK}/{WHAT}.json")); size = 512 if WHAT == "props" else 2048
+    write(f"{WHAT}_c", [mips(read(i["diff"], size)) for i in I], True, 1.5); write(f"{WHAT}_n", [mips(np.dstack([read(i["nor"], size // (1 if WHAT == "props" else 2))[..., :2], read(i["rough"], size // (1 if WHAT == "props" else 2), True)]), None, False) for i in I], False, 2)

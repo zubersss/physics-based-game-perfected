@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin,
 } from 'three/tsl';
 import { SHADOW_LAYER } from './shadows.js';
 
@@ -48,9 +48,10 @@ export const airLight = (P) => {
   return { up: varying(mix(decode(texture3D(air.up, at).level(0)), day.skyLight.mul(0.8), off)), down: varying(mix(decode(texture3D(air.down, at).level(0)), day.bounce.mul(0.7), off)) };
 };
 // Past the edge of the live shadow the baked one takes over.
-const farShade = () => {
+const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
-  return mix(1, texture(air.sun, onPlot(positionWorld)).r, smoothstep(REACH * 0.86, REACH * 0.98, m));
+  const baked = texture(air.sun, onPlot(positionWorld)), s = mix(1, (corner ? baked.level(0) : baked).r, smoothstep(REACH * 0.86, REACH * 0.98, m));
+  return corner ? varying(s) : s;
 };
 
 export const skyAt = (sheet, dir, level = null) => {
@@ -58,6 +59,15 @@ export const skyAt = (sheet, dir, level = null) => {
   const s = (level === null ? t : t.level(level)).rgb;
   return s.mul(s).mul(PEAK).mul(day.skyGain);
 };
+
+// Two looks into the shadow map where three.js takes five. The pattern turns
+// every frame, and the picture rebuild blends the frames into a soft edge.
+export const flicker = uniform(0);
+const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
+  const turn = interleavedGradientNoise(screenCoordinate.xy.add(flicker.mul(5.588238))).mul(Math.PI * 2), d = vec2(cos(turn), sin(turn)).mul(2.1 / shadow.mapSize.x);
+  const look = (o) => texture(depthTexture, shadowCoord.xy.add(o)).compare(shadowCoord.z);
+  return look(d).add(look(d.mul(-0.62))).mul(0.5);
+});
 
 // Everything far away melts into the same violet air the painting has.
 export const hazeColour = (dir) => {
@@ -75,7 +85,7 @@ export const hazeNode = Fn(() => {
 export class Surface extends THREE.LightingModel {
   constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky
   direct({ lightColor, reflectedLight }) {
-    if (this.o.farShade) lightColor = lightColor.mul(farShade());
+    if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);
@@ -98,6 +108,7 @@ export class Surface extends THREE.LightingModel {
     const base = given ?? (near ? mix(near.down, near.up, up) : mix(day.bounce, day.skyLight, up));
     const light = base.mul(day.fill).mul(given ? 1 : mix(0.62, 1.32, beside)).mul(ao).mul(open);
     context.reflectedLight.indirectDiffuse.addAssign(light.mul(diffuseColor.rgb));
+    if (this.o.glow) context.reflectedLight.indirectSpecular.addAssign(this.o.glow);
     if (gloss && sky) {
       const V = normalize(cameraPosition.sub(positionWorld)), R = V.negate().reflect(normal), f = float(0.04).add(pow(clamp(dot(V, normal)).oneMinus(), 5).mul(0.6));
       context.reflectedLight.indirectSpecular.addAssign(skyAt(sky, normalize(vec3(R.x, max(R.y, 0.05), R.z)), 4).mul(f).mul(gloss).mul(ao).mul(open));
@@ -111,6 +122,8 @@ export function surface(o, props = {}) {
   m.colorNode = o.colour;
   m.normalNode = vec3(0, 0, 1);                  // the real normal goes straight to Surface
   m.setupLightingModel = () => new Surface(o);
+  // Things smaller than a hand need their haze at the corners only.
+  if (o.small) m.setupFog = (builder, out) => { const h = varying(hazeNode()); return vec4(mix(out.rgb, h.rgb, h.a), out.a); };
   Object.assign(m, props);
   return m;
 }
@@ -143,7 +156,7 @@ export function buildLight(stage, sheet) {
   sun.shadow.mapSize.set(2048, 2048);
   const c = sun.shadow.camera;
   c.left = -REACH; c.right = REACH; c.top = REACH; c.bottom = -REACH; c.near = 1; c.far = 260;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.2;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.filterNode = softShadow;
   sun.shadow.autoUpdate = false;                   // nothing moves the shadows yet, so they are drawn only when the box moves
   sun.shadow.camera.layers.set(SHADOW_LAYER);
   scene.add(sun, sun.target);

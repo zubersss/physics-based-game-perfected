@@ -26,10 +26,13 @@ export function buildWater(stage, V, land) {
     const far = length(P.sub(cameraPosition)), calm = float(1).div(far.mul(0.05).add(1));
     const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
     const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.72).add(0.28).toVar();
-    const shift = vec2(tilt.x, tilt.y.mul(2.2)).mul(mix(0.62, 0.35, smoothstep(5, 24, far)));
+    const shift = vec2(tilt.x.mul(1.25), tilt.y.mul(2.4)).mul(mix(0.62, 0.5, smoothstep(5, 24, far)));
     const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.toVar();
-    // As on a painter's palette: deep reflections lifted, bright sky held back.
-    const shine = glass.mul(vec3(1.46, 1.58, 1.78)).div(glass.mul(0.95).add(1));
+    // As on a painter's palette: deep reflections lifted and kept rich, bright
+    // sky held back, and the crests of ripples picking up open sky.
+    const rich = max(mix(vec3(dot(glass, vec3(0.3, 0.5, 0.2))), glass, 1.35), 0);
+    const crest = smoothstep(0.03, 0.10, tilt.x.mul(0.6).add(tilt.y)).mul(0.5);
+    const shine = mix(rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)), vec3(0.52, 0.66, 0.86), crest);
     const bed = groundHeight(P), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
     const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.105, 0.105, 0.078), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
     const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());

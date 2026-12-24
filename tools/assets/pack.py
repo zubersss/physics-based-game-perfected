@@ -36,6 +36,19 @@ for k in ("maple", "spread", "shrub", "shrub2"):
 z = np.load(f"{WORK}/rocks.npz")
 for k in range(13):
     for L in range(4): shape(f"rock{k}_{L}", turn(z[f"r{k}v{L}"]), turn(z[f"r{k}n{L}"]), z[f"r{k}u{L}"], z[f"r{k}f{L}"])
+# Houses, the bridge, things and the cliff. Piece numbers let a house come apart in the vertex shader.
+z = np.load(f"{WORK}/houses.npz"); info["houses"] = []
+for i in range(int(z["n"])):
+    for L in range(4):
+        n = f"house{i}_{L}"; V, N, U = turn(z[f"h{i}v{L}"]), turn(z[f"h{i}n{L}"]), z[f"h{i}u{L}"]
+        put(n + ".p", V, 3, "f32"); put(n + ".n", np.column_stack([snorm(N), snorm(np.clip(z[f"h{i}a{L}"], 0, 1))]), 4, "i8"); put(n + ".u", np.column_stack([U[:, 0], 1 - U[:, 1]]), 2, "f32")
+        put(n + ".w", np.column_stack([z[f"h{i}p{L}"], z[f"h{i}y{L}"]]), 2, "f32"); put(n + ".i", z[f"h{i}f{L}"], 1, "u32" if len(V) > 65535 else "u16")
+    H_ = z[f"h{i}half"]; put(f"house{i}.mid", turn(z[f"h{i}mid"]), 3, "f32"); put(f"house{i}.half", H_[:, [0, 2, 1]], 3, "f32"); put(f"house{i}.stuff", z[f"h{i}stuff"], 1, "u8"); info["houses"].append(dict(pieces=len(H_), size=z["size"][i].tolist()))
+for kind in ("props", "cliff"):
+    z = np.load(f"{WORK}/{kind}.npz"); names = json.load(open(f"{WORK}/{kind}.json")); info[kind] = [dict(name=n["name"], size=n["size"]) for n in names]
+    for k in range(len(names)):
+        for L in range(4): shape(f"{kind}{k}_{L}", turn(z[f"p{k}v{L}"]), turn(z[f"p{k}n{L}"]), z[f"p{k}u{L}"], z[f"p{k}f{L}"])
+z = np.load(f"{WORK}/rocks.npz")
 info["rockLayer"] = [int(z[f"r{k}layer"]) for k in range(13)]
 
 # The plot: a half-metre grid, thinned by Blender where the ground is even.
@@ -61,9 +74,10 @@ put("outer.p", P.reshape(-1, 3), 3, "f32"); put("outer.i", np.array(F), 1, "u16"
 half = lambda m: (m[0::2, 0::2] + m[1::2, 0::2] + m[0::2, 1::2] + m[1::2, 1::2]) / 4
 put("height", half(H), 1, "f16")
 put("ground", np.dstack([np.clip(land["edge"] / 8 + .5, 0, 1), land["litter"], land["meadow"], land["canopy"]]).reshape(-1, 4) * 255 + .5, 4, "u8")
+put("worn", np.clip(land["worn"], 0, 1) * 255 + .5, 1, "u8")
 put("river", np.column_stack([land["path"][::20], land["width"][::20]]), 3, "f32")
 lay = json.load(open(f"{WORK}/layout.json")); r3 = lambda o: {k: round(v, 3) if isinstance(v, float) else v for k, v in o.items()}
-out = dict(index=index, info=info, eye=lay["eye"], **{k: [r3(o) for o in lay[k]] for k in ("trees", "shrubs", "rocks")})
+out = dict(index=index, info=info, eye=lay["eye"], **{k: [r3(o) for o in lay[k]] for k in ("trees", "shrubs", "rocks", "houses", "props", "cliffs")}, hero=lay["hero"], green=lay["green"], ways=lay["ways"])
 # Baked light: square root of light over 6, one set for each time of day.
 enc = lambda a: np.clip(np.sqrt(np.clip(a, 0, 6) / 6), 0, 1) * 255 + .5; rgba = lambda a, w: np.dstack([a.reshape(a.shape[0], -1, 3), w.reshape(a.shape[0], -1, 1)])
 for when in ("day",):

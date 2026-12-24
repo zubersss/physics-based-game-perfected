@@ -52,6 +52,14 @@ n = 256; q = np.linspace(-128, 128, n); gx, gz = np.meshgrid(q, q); V = np.colum
 F = np.column_stack([i[:-1, :-1].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel(), i[:-1, 1:].ravel()])
 earth = matte("earth", (.17, .155, .055)); plot = bpy.data.objects.new("plot", solid("plot", S(V), F, [earth])); sc.collection.objects.link(plot)
 
+# Houses and the cliff throw shade and give back their own warm light.
+q = np.load(f"{WORK}/houses.npz"); c = np.load(f"{WORK}/cliff.npz"); STUFF = [(.20, .15, .10), (.55, .47, .34), (.36, .26, .12), (.30, .27, .23), (.36, .28, .22), (.12, .09, .07), (.12, .07, .05), (.16, .16, .10), (.15, .12, .09), (.5, .35, .1)]
+stuff = [matte(f"b{i}", col) for i, col in enumerate(STUFF)]; granite = matte("granite", (.34, .27, .22))
+for h in lay["houses"]:
+    k = h["plan"]; o = bpy.data.objects.new("house", solid("house", q[f"h{k}v2"], q[f"h{k}f2"], stuff, q[f"h{k}y2"][q[f"h{k}f2"][:, 0]])); o.location = (h["x"], -h["z"], h["y"]); o.rotation_euler = (0, 0, h["yaw"]); sc.collection.objects.link(o)
+for h in lay["cliffs"]:
+    k = h["kind"]; o = bpy.data.objects.new("cliff", solid("cliff", c[f"p{k}v2"], c[f"p{k}f2"], [granite])); o.location = (h["x"], -h["z"], h["y"]); o.scale = [h["scale"]] * 3; o.rotation_euler = (0, 0, h["yaw"]); sc.collection.objects.link(o)
+
 sun = bpy.data.lights.new("sun", "SUN"); sun.angle = math.radians(1.2); so = bpy.data.objects.new("sun", sun); so.rotation_euler = Vector((D["to_sun"][0], -D["to_sun"][2], D["to_sun"][1])).to_track_quat("Z", "Y").to_euler(); sc.collection.objects.link(so)
 sun.color = [c / max(D["sun"]) for c in D["sun"]]; sun.energy = max(D["sun"])
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes["Background"]; bg.inputs[0].default_value = (*D["sky"], 1); bg.inputs[1].default_value = 1
