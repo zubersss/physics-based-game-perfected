@@ -9,12 +9,12 @@ import { SHADOW_LAYER } from './shadows.js';
 // slices so that those behind you cost nothing.
 const HALF = 32, RINGS = 9, SLICES = 8;
 function rings() {
-  const pos = [], slices = Array.from({ length: SLICES }, () => []), side = HALF * 2 + 1;
+  const pos = [], slices = Array.from({ length: SLICES + 1 }, () => []), side = HALF * 2 + 1;
   for (let L = 0; L < RINGS; L++) {
     const from = pos.length / 3; for (let j = -HALF; j <= HALF; j++) for (let i = -HALF; i <= HALF; i++) pos.push(i, L, j);
     for (let j = 0; j < HALF * 2; j++) for (let i = 0; i < HALF * 2; i++) {
       const x = i - HALF + 0.5, z = j - HALF + 0.5; if (L && Math.abs(x) < 14 && Math.abs(z) < 14) continue;
-      const a = from + j * side + i, s = Math.floor(((Math.atan2(x, z) / (2 * Math.PI) + 1) % 1) * SLICES), t = slices[s];
+      const a = from + j * side + i, s = !L && Math.hypot(x, z) < 9 ? SLICES : Math.floor(((Math.atan2(x, z) / (2 * Math.PI) + 1) % 1) * SLICES), t = slices[s];      // the middle is always drawn
       if ((i + j) & 1) t.push(a, a + side, a + 1, a + 1, a + side, a + side + 1); else t.push(a, a + side, a + side + 1, a, a + side + 1, a + 1);
     }
   }
@@ -77,7 +77,7 @@ export function buildLand(stage, V, ground) {
     level: (() => { const W = { d: 0, half: 0, level: 0, drop: 0 }; return (x, z) => ground.atlas.water(x + ground.ox, z + ground.oz, W).level; })(),
     show(camera) {
       camera.getWorldDirection(fwd); const flat = Math.hypot(fwd.x, fwd.z), yaw = Math.atan2(fwd.x, fwd.z), half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) / Math.max(flat, 0.3) + Math.PI / SLICES + 0.12;
-      plots.forEach((o, i) => { const d = Math.abs(((yaw - (i + 0.5) / SLICES * 2 * Math.PI) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); o.visible = d < half || flat < 0.55; });
+      plots.forEach((o, i) => { const d = Math.abs(((yaw - (i + 0.5) / SLICES * 2 * Math.PI) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); o.visible = i === SLICES || d < half || flat < 0.55; });
     },
   };
 }

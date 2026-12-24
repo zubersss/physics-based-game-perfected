@@ -64,8 +64,9 @@ export function buildPlaces(stage, V, ground) {
   const build = (props) => {
     const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(-0.5), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : is(9), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
     const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86);
-    const dust = props ? vec3(1.25) : hue.mul(id.mul(0.22).add(0.89)), base = mix(mix(c.rgb.mul(dust), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
-    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), ao = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22);
+    const ruddy = props ? is(0).mul(0.88) : float(0);                                            // the scanned barrels were painted red
+    const dust = props ? vec3(1.25) : hue.mul(id.mul(0.22).add(0.89)), base = mix(mix(mix(c.rgb.mul(dust), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
+    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, soot.mul(0.25).add(0.66), lime);      // big limewashed panels carry their shade too coarsely to show it in full
     const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
     m.positionNode = shaped(carry(pieces.now), carry(pieces.before)); return m;
   };

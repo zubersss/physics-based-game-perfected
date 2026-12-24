@@ -45,7 +45,7 @@ const still = async (name, frames = 14, live = false) => {
     const t = performance.now();
     stage.pipeline(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
     // Average the frames evenly: a few dozen then look like seconds of live play.
-    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
+    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } else game.valley.flicker.value = (game.valley.flicker.value + 1) % 64; stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
     cw.value = was;
     // Screenshots cannot see a WebGPU canvas in this setup, so the finished
     // picture is read back and laid over the canvas as a plain 2D one.

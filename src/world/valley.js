@@ -30,7 +30,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
   ground.on('tile', (t) => { const { x, z } = stage.camera.position; if (Math.abs(t.x + 64 - x) < 150 && Math.abs(t.z + 64 - z) < 150) { grass.field.forget(); fallen.field.forget(); } });
   let lx = 1e9, lz = 0, tick = 0, calm = 0; const air = [0, 0, 0], spot = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   const it = {
-    light, frustum: fr, land, stones, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, haze: day.haze, onShift: new Set(),
+    light, frustum: fr, land, stones, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, flicker, haze: day.haze, onShift: new Set(),
     // A place on the map, in the scene's metres, and back.
     here: (wx, wz) => ({ x: wx - ground.ox, z: wz - ground.oz }), where: (p) => ({ x: p.x + ground.ox, z: p.z + ground.oz }),
     update(dt, force = false) {
