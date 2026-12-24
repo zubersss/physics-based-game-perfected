@@ -42,8 +42,8 @@ export function buildTrees(stage, V) {
   const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(smoothstep(0.03, 0.30, grow.w));
   const tint = userData('tint', 'vec3').mul(dab.mul(0.42).add(0.79));
   const lc = leaf.rgb.mul(tint);
-  const kind = lc.mul(1.6).add(0.75);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.55).add(0.65).mul(kind), air: airLight(modelWorldMatrix.mul(vec4(card.xyz, 1)).xyz) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), air: airLight(modelWorldMatrix.mul(vec4(card.xyz, 1)).xyz) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   leafMat.positionNode = placed(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size))));
 
   const quad = new THREE.BufferAttribute(new Float32Array([-0.36, 0, 0, 0.36, 0, 0, 0.36, 1, 0, -0.36, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);

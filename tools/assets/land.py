@@ -99,8 +99,8 @@ add("maple", -5.6, 17.0, 2.45, 100, ORANGE, GOLD, .45, .95, 5, 90)
 add("maple", 2.75, 8.8, 2.4, 215, GOLD, GOLD, .2, .9, 7, 80)
 add("maple", 4.35, 10.2, 1.18, 262, GOLD, ORANGE, .3, .8, 6, 275)                    # the low golden spray
 add("maple", 5.4, 11.6, 2.2, 250, GOLD, GOLD, .2)
-add("maple", 5.1, 17.5, 2.5, 20, GOLD, ORANGE, .30)
-add("maple", 8.3, 13.5, 2.4, 300, GOLD, ORANGE, .4)
+add("maple", 5.1, 17.5, 2.5, 20, GOLD, GOLD, .15)
+add("maple", 8.3, 13.5, 2.4, 300, GOLD, ORANGE, .2)
 add("maple", -2.7, 27.5, 1.38, 60, ORANGE, RED, .4)
 add("maple", -1.5, 31.5, 1.36, 200, ORANGE, GOLD, .5)
 add("maple", -.1, 34.0, 1.6, 310, GOLD, ORANGE, .4)
@@ -128,7 +128,7 @@ for _ in range(9000):
     if len(trees) > 620: break
 
 # Shrubs: the red-orange one in the near left corner, one in the right corner, then along the wood's edge.
-for kind, x, d, sc, yaw, c, b in [("shrub", -1.95, 6.2, .74, 200, ORANGE, GOLD), ("shrub2", -2.9, 7.6, .8, 40, ORANGE, RED), ("shrub", 3.1, 6.2, .62, 90, RED, ORANGE), ("shrub2", 4.4, 7.4, .7, 10, ORANGE, RED), ("shrub", -4.2, 9.5, .7, 130, RED, ORANGE)]:
+for kind, x, d, sc, yaw, c, b in [("shrub", -1.95, 6.2, .70, 200, RED, ORANGE), ("shrub2", -2.9, 7.6, .8, 40, ORANGE, RED), ("shrub", 3.1, 6.2, .62, 90, RED, ORANGE), ("shrub2", 4.4, 7.4, .7, 10, ORANGE, RED), ("shrub", -4.2, 9.5, .7, 130, RED, ORANGE)]:
     X_, Z_ = place(x, d); shrubs.append(dict(kind=kind, x=X_, z=Z_, y=H(X_, Z_) - .03, scale=sc, yaw=math.radians(yaw), a=c, b=b, mix=.4, wide=1.0))
 for _ in range(1500):
     t = trees[rng.integers(len(trees))]; a = rng.uniform(0, 6.28); q = rng.uniform(1.0, 3.5); x, z = t["x"] + math.cos(a) * q, t["z"] + math.sin(a) * q

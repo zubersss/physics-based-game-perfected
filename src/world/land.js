@@ -42,7 +42,7 @@ export function buildLand(stage, V) {
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.12, 1.12, 0.80), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar();
     const wet = smoothstep(0.24, 0.02, P.y).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
@@ -110,7 +110,10 @@ export function buildStones(stage, V, land) {
   const group = new THREE.Group(); group.name = 'stones'; stage.scene.add(group);
   for (const cell of cells.values()) {
     cell.x = cell.stones.reduce((a, s) => a + s.x, 0) / cell.stones.length; cell.z = cell.stones.reduce((a, s) => a + s.z, 0) / cell.stones.length;
-    cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.mesh.castShadow = cell.mesh.receiveShadow = true; cell.mesh.layers.enable(2); cell.mesh.layers.enable(SHADOW_LAYER); cell.mesh.matrixAutoUpdate = false; group.add(cell.mesh);
+    cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.mesh.receiveShadow = true;
+    // The mirror and the shadows get a plainer copy; the detail would be lost there.
+    cell.plain = new THREE.Mesh(cell.mesh.geometry, mat); cell.plain.castShadow = cell.plain.receiveShadow = true;
+    for (const m of [cell.mesh, cell.plain]) { m.matrixAutoUpdate = false; group.add(m); }
   }
   return {
     group,
@@ -118,10 +121,9 @@ export function buildStones(stage, V, land) {
       for (const c of cells.values()) {
         const d = Math.max(0, Math.hypot(c.x - x, c.z - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n), lv = L < 0 ? 3 : L;
         c.mesh.visible = d < 95;
-        if (d < 26) c.mesh.layers.enable(2); else c.mesh.layers.disable(2);
-        if (d < 30) c.mesh.layers.enable(SHADOW_LAYER); else c.mesh.layers.disable(SHADOW_LAYER);
+        c.plain.visible = d < 30; c.plain.layers.set(SHADOW_LAYER); if (d < 26) c.plain.layers.enable(2);
         if (c.level === lv || !c.mesh.visible) continue;
-        c.level = lv; c.mesh.geometry = c.levels[lv] ??= build(c, lv);
+        c.level = lv; c.mesh.geometry = c.levels[lv] ??= build(c, lv); const rough = Math.max(2, lv); c.plain.geometry = c.levels[rough] ??= build(c, rough);
       }
     },
   };

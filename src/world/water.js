@@ -25,14 +25,16 @@ export function buildWater(stage, V, land) {
     const r1 = texture(V.tex.ripples, P.xz.mul(0.33).add(flow.mul(0.33))).xy.mul(2).sub(1), r2 = texture(V.tex.ripples, P.zx.mul(0.85).add(flow.mul(0.5))).xy.mul(2).sub(1);
     const far = length(P.sub(cameraPosition)), calm = float(1).div(far.mul(0.05).add(1));
     const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
-    const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.80).add(0.20).toVar();
+    const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.72).add(0.28).toVar();
     const shift = vec2(tilt.x, tilt.y.mul(2.2)).mul(mix(0.62, 0.35, smoothstep(5, 24, far)));
-    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(0.82, 0.92, 1.08));
+    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.toVar();
+    // As on a painter's palette: deep reflections lifted, bright sky held back.
+    const shine = glass.mul(vec3(1.46, 1.58, 1.78)).div(glass.mul(0.95).add(1));
     const bed = groundHeight(P), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
-    const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.085, 0.092, 0.062), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
+    const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.105, 0.105, 0.078), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
     const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());
     const air = hazeNode(), cover = clamp(T.mul(fresnel.oneMinus()).oneMinus());
-    return vec4(mix(glass.mul(fresnel).add(body), air.rgb.mul(cover), air.a), cover);
+    return vec4(mix(shine.mul(fresnel).add(body), air.rgb.mul(cover), air.a), cover);
   })();
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.name = 'water';
   stage.scene.add(mesh);

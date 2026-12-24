@@ -25,7 +25,7 @@ export function buildGrass(stage, V, land) {
   const pic = texture(V.tex.plants_c, uv).bias(-0.7), rel = texture(V.tex.plants_n, uv);
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
   const tone = varying(K.w), dab = varying(fract(K.z.mul(13.7)));
-  const tint = mix(mix(vec3(0.62, 0.92, 0.80), vec3(1.25, 1.35, 0.85), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(3.0, 2.15, 0.95), step(0.80, dab.add(tone.mul(0.18)))).mul(dab.mul(0.35).add(0.85));
+  const tint = mix(mix(vec3(0.62, 0.92, 0.80), vec3(1.08, 1.20, 0.90), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(3.0, 2.15, 0.95), step(0.80, dab.add(tone.mul(0.18)))).mul(dab.mul(0.35).add(0.85));
   const colour = pic.rgb.mul(tint).mul(mix(0.55, 1.2, smoothstep(0.24, 0.66, high)));
   const mat = surface({
     colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
@@ -43,7 +43,7 @@ export function buildFallen(stage, V, land) {
   const field = new Scatter({ reach: 46, most: 9000, full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = land.height(x, z) < 0.005;
-      if (a > (wet ? 0.10 + 0.26 * Math.max(0, 1 + edge) : 0.05 + land.litter(x, z) * 0.7 + land.canopy(x, z) * 0.12)) continue;
+      if (a > (wet ? 0.17 + 0.36 * Math.max(0, 1 + edge) : 0.05 + land.litter(x, z) * 0.7 + land.canopy(x, z) * 0.12)) continue;
       const y = wet ? 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
       out.push(x, y, z, b * 50, 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.25 + d * 0.8, r());
     }
