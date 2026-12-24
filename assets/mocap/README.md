@@ -1,0 +1,1 @@
+Motion capture downloads go here, one `.zip` per pack and one `.fbx` per single clip, names unchanged. They are not committed: Mixamo allows its clips inside a finished game, not as loose files, and this repository is public. The list is in `docs/ASSETS.md`.

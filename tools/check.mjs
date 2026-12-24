@@ -1,0 +1,96 @@
+// Opens the built page in Chromium with a software graphics chip and checks
+// that it works. It proves the page runs; it says nothing about phone speed.
+//   npm run build && node tools/check.mjs <scene|quick|heat|webgl> [output folder]
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+const { chromium } = createRequire('/')('playwright');
+
+const mode = process.argv[2] ?? 'scene', out = process.argv[3] ?? '.cache/check';
+await mkdir(out, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2' };
+const server = createServer(async (q, s) => {
+  const path = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+  try { const f = await readFile(join('dist', path === '/' ? 'index.html' : path)); s.writeHead(200, { 'content-type': types[extname(path || '.html')] ?? 'text/html' }); s.end(f); }
+  catch { s.writeHead(404); s.end(); }
+}).listen(0);
+const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#webgl' : mode === 'eval' ? '#full' : ''}`;
+
+const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
+const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
+const page = await browser.newPage({ viewport: { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
+page.setDefaultTimeout(8000);
+const problems = [];
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
+page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });
+page.on('pageerror', (e) => problems.push(`crash: ${e.message}\n${(e.stack ?? '').slice(0, 500)}`));
+await page.addInitScript(() => { globalThis.__testTimes = { warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, load: 0.02 }; if (location.hash === '#full') globalThis.__testTimes = {}; });
+
+await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
+const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+await page.goto(url);
+await page.waitForFunction(() => globalThis.__magus || /could not/.test(document.getElementById('start-note')?.textContent), null, { timeout: 40_000 }).catch(() => {});
+console.log(at(), 'started:', await page.evaluate(() => globalThis.__magus ? { webgpu: __magus.stage.webgpu, gpu: __magus.stage.adapter?.info?.description, output: __magus.stage.outputSize } : document.getElementById('start-note')?.textContent));
+
+if (!await page.evaluate(() => !!globalThis.__magus)) { console.log(problems.join('\n')); await browser.close(); process.exit(1); }
+
+// Software drawing is far too slow for live play at full size, so pictures are
+// made by stopping the clock and stepping the frames by hand.
+const still = async (name, frames = 14) => {
+  const took = await page.evaluate(async (n) => {
+    const { stage, pacer, walker } = __magus; pacer.stop();
+    const t = performance.now();
+    for (let i = 0; i < n; i++) { stage.drawFrame({ dt: 1 / 30 }); await stage.gpuDone(); }
+    // Screenshots cannot see a WebGPU canvas in this setup, so the finished
+    // picture is read back and laid over the canvas as a plain 2D one.
+    stage.drawFrame({ dt: 1 / 30, toScreen: false });
+    const rt = stage.getOffscreen(), w = rt.width, h = rt.height;
+    const px = await stage.renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h);
+    const flip = !stage.webgpu, rows = px.length / h, img = new ImageData(w, h);
+    for (let y = 0; y < h; y++) img.data.set(px.subarray(y * rows, y * rows + w * 4), (flip ? h - 1 - y : y) * w * 4);
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+    const c = document.getElementById('still') ?? stage.canvas.insertAdjacentElement('afterend', Object.assign(document.createElement('canvas'), { id: 'still' }));
+    c.width = w; c.height = h; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+    c.getContext('2d').putImageData(img, 0, 0);
+    return Math.round((performance.now() - t) / n);
+  }, frames);
+  await page.screenshot({ path: join(out, name + '.png'), timeout: 20_000 });
+  console.log(at(), name, took, 'ms a frame here (software)');
+};
+if (mode === 'eval') {
+  await page.evaluate(() => __magus.pacer.stop());
+  console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[4], 'utf8')), null, 1));
+  await page.screenshot({ path: join(out, (process.argv[5] ?? 'eval') + '.png'), timeout: 20_000, fullPage: true });
+} else if (mode === 'scene') {
+  await page.evaluate(() => __magus.pacer.stop());
+  await still('start', 3);
+  await page.evaluate(() => { document.getElementById('start').remove(); document.getElementById('orb').hidden = false; });
+  await still('scene');
+  // Left thumb forward and right thumb across, for two simulated seconds.
+  const moved = await page.evaluate(() => {
+    const { walker, pacer } = __magus, v = document.getElementById('view');
+    const f = (t, id, x, y) => (t === 'pointerdown' ? v : window).dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+    const from = walker.camera.position.clone(), yaw = walker.yaw;
+    f('pointerdown', 1, 150, 300); f('pointermove', 1, 150, 244);
+    f('pointerdown', 2, 700, 200); f('pointermove', 2, 640, 196);
+    const draw = __magus.stage.drawFrame; __magus.stage.drawFrame = () => {};
+    for (let i = 0; i < 60; i++) pacer.step(1 / 30);
+    __magus.stage.drawFrame = draw;
+    return { metres: walker.camera.position.distanceTo(from).toFixed(2), turned: (walker.yaw - yaw).toFixed(2) };
+  });
+  console.log('two thumbs for 2 s:', JSON.stringify(moved));
+  await still('moving');
+  await page.evaluate(() => { for (const id of [1, 2]) window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' })); document.getElementById('orb').click(); });
+  await page.screenshot({ path: join(out, 'panel.png') });
+} else {
+  const kind = mode === 'heat' ? 'heat' : 'quick';
+  await page.evaluate((n) => { document.getElementById('enter').click(); document.getElementById('orb').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, kind === 'heat' ? 2 : 1);
+  await page.waitForSelector('#panel:not([hidden])', { timeout: 75_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
+  const run = await page.evaluate(() => __magus.panel.results.at(-1) ?? { failed: __magus.panel.failed });
+  if (run.phone) { run.phone.features = run.phone.features?.length; }
+  console.log(at(), JSON.stringify(run));
+  await page.screenshot({ path: join(out, `${mode}.png`) });
+}
+console.log(problems.length ? [...new Set(problems)].slice(0, 12).join('\n') : 'no errors or warnings');
+await browser.close(); server.close();

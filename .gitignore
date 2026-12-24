@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.cache/
+*.blend1
+# Raw downloads stay on this machine: Mixamo's licence does not allow
+# re-publishing its clips as loose files, and this repository is public.
+assets/mocap/*
+!assets/mocap/README.md
+assets/raw/
+# The reference paintings are private to their owner.
+assets/paintings/*
+!assets/paintings/README.md

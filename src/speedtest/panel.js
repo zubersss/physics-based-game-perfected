@@ -1,0 +1,172 @@
+// The one panel: start a test, read the result, hand it over.
+import { LIMITS } from '../engine/stage.js';
+import { Stopped } from './tests.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const ms = (x) => `${x < 10 ? x.toFixed(1) : Math.round(x)} ms`;
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs, text) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+
+export class Panel {
+  constructor({ test, pacer, keepAwake, resume }) {
+    Object.assign(this, { test, pacer, keepAwake, resume });
+    this.results = [];
+    try { this.results = JSON.parse(localStorage.getItem('magus-runs') ?? '[]'); } catch { /* storage may be off */ }
+    $('orb').onclick = () => this.open();
+    $('panel-close').onclick = () => this.close();
+    $('run-stop').onclick = () => this.abort?.abort();
+  }
+
+  open() { $('panel').hidden = false; $('orb').hidden = true; this.draw(); }
+  close() { $('panel').hidden = true; $('orb').hidden = false; }
+
+  draw() {
+    const body = $('panel-body');
+    body.replaceChildren();
+    const pick = (kind, title, note) => {
+      const b = el('button', { className: 'pick' }, el('b', { textContent: title }), el('span', { textContent: note }));
+      b.onclick = () => this.run(kind);
+      return b;
+    };
+    body.append(el('div', { className: 'picks' },
+      pick('quick', 'Quick test', 'About 2 minutes. Finds what your phone can draw.'),
+      pick('heat', 'Heat test', '15 minutes. Finds what it can still draw when hot.')));
+    if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
+    const last = (k) => this.results.findLast((r) => r.kind === k);
+    const q = last('quick'), h = last('heat');
+    if (q || h) body.append(this.handover());
+    if (h) body.append(heatCard(h));
+    if (q) body.append(quickCard(q));
+    if (!q && !h) body.append(el('p', { className: 'hint', textContent: 'Unplug the charger, close other apps and set brightness to about half. Run the quick test first.' }));
+  }
+
+  handover() {
+    const box = el('div', { className: 'handover' });
+    const note = el('span', { textContent: this.saved ? 'Saved. Claude can read it.' : 'Copy the numbers and paste them into the chat.' });
+    const b = el('button', { textContent: 'Copy results' });
+    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k)).filter(Boolean));
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(text()); note.textContent = 'Copied. Paste it into the chat.'; }
+      catch {
+        const t = el('textarea', { id: 'copy-text', readOnly: true, value: text() });
+        box.append(t); t.select();
+        note.textContent = 'Hold the text below and choose Copy.';
+      }
+    };
+    box.append(b, note);
+    return box;
+  }
+
+  async keep(run) {
+    const i = this.results.findIndex((r) => r.at === run.at && r.kind === run.kind);
+    if (i < 0) this.results.push(run); else this.results[i] = run;
+    this.results = this.results.slice(-6);
+    try { localStorage.setItem('magus-runs', JSON.stringify(this.results)); } catch { /* fine */ }
+    try {
+      // When hosted as a Claude page, results also go to its own private store.
+      const db = await Promise.race([globalThis.claude?.use?.('db'), new Promise((r) => setTimeout(r, 8000, null))]);
+      if (!db) return;
+      await db.doc(`runs/${run.kind}-${run.at.replace(/\D/g, '').slice(0, 14)}`).set(JSON.parse(JSON.stringify(run)));
+      this.saved = true;
+    } catch (e) { console.warn('Result not stored:', e?.message ?? e); }
+  }
+
+  async run(kind) {
+    this.failed = null; this.saved = false;
+    $('panel').hidden = true; $('running').hidden = false;
+    this.pacer.stop();
+    this.abort = new AbortController();
+    const awake = await this.keepAwake();
+    const isHeat = kind === 'heat';
+    $('run-note').textContent = isHeat && !awake ? 'Tap the screen every few minutes to keep it awake' : '';
+    const onStep = (name, share, left) => {
+      if (name) $('run-name').textContent = name;
+      if (left != null) { const s = Math.ceil(left / 1000); $('run-name').textContent = `Heat test: ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`; }
+      $('run-fill').style.width = `${(share * 100).toFixed(1)}%`;
+    };
+    try {
+      onStep('Loading textures', 0);
+      const run = await this.test[kind]({ onStep, signal: this.abort.signal, pacer: this.pacer, onSample: (r) => this.keep(structuredClone(r)) });
+      await this.keep(run);
+    } catch (e) {
+      if (!(e instanceof Stopped)) { console.error(e); this.failed = `The test stopped with an error: ${e?.message ?? e}. Please copy this line into the chat.`; }
+    } finally {
+      awake?.release?.();
+      $('running').hidden = true;
+      this.resume();
+      this.open();
+    }
+  }
+}
+
+// --- results ---------------------------------------------------------------
+
+function bars(rows, limit, top) {
+  const box = el('div', { className: 'bars' });
+  box.style.setProperty('--limit', `${limit / top * 100}%`);
+  box.append(el('div', { className: 'bar head' }, el('span'), el('div', { className: 'track' }, el('em', { textContent: `limit ${limit} ms` })), el('span')));
+  for (const [name, value, tip] of rows) {
+    const fill = el('i');
+    fill.style.width = `${Math.min(100, value / top * 100)}%`;
+    box.append(el('div', { className: 'bar', title: tip ?? '' }, el('span', { textContent: name }), el('div', { className: 'track' }, fill), el('b', { textContent: ms(value) + (value > limit ? ', over' : '') })));
+  }
+  return box;
+}
+
+const niceTop = (vals, limit) => { const m = Math.max(limit * 1.25, ...vals); return m > limit * 3 ? limit * 3 : m; };
+
+function quickCard(r) {
+  const card = el('article');
+  const fits = r.full.find((f) => f.ms <= LIMITS.gpuMs);
+  const head = !r.phone.webgpu ? 'WebGPU did not start, so this ran on the older WebGL 2 fallback'
+    : fits ? `The full load fits in ${LIMITS.gpuMs} ms at ${fits.lines} lines`
+    : `The full load does not fit in ${LIMITS.gpuMs} ms yet: ${ms(r.full.at(-1).ms)} at ${r.full.at(-1).lines} lines`;
+  card.append(el('h2', { textContent: head }),
+    el('p', { textContent: `${r.phone.gpu ?? 'Unknown graphics chip'}. Picture ${r.phone.screen.output.join(' × ')}. Textures ${r.phone.textures.format ?? 'failed to load'}.` }));
+  const f = r.full.map((x) => [`Drawn at ${x.lines} lines`, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
+  card.append(el('h3', { textContent: 'Everything at once, one frame' }), bars(f, LIMITS.gpuMs, niceTop(f.map((x) => x[1]), LIMITS.gpuMs)));
+  const c = Object.values(r.cases).filter((x) => x.ms).map((x) => [x.name, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
+  card.append(el('h3', { textContent: 'One thing at a time, one frame' }), bars(c, LIMITS.gpuMs, niceTop(c.map((x) => x[1]), LIMITS.gpuMs)));
+  const b = r.bodies.map((x) => [`${x.count} rigid pieces`, x.ms, `slowest 5%: ${x.worst} ms`]);
+  card.append(el('h3', { textContent: 'Rigid pieces, processor time per frame' }), bars(b, LIMITS.cpuMs, niceTop(b.map((x) => x[1]), LIMITS.cpuMs)));
+  return card;
+}
+
+function heatCard(r) {
+  const card = el('article'), v = r.verdict;
+  const mins = r.samples.at(-1)?.min ?? 0;
+  card.append(el('h2', { textContent: v?.holds ? `Held 30 fps for ${Math.round(mins)} minutes` : `After ${mins.toFixed(0)} minutes: ${v?.fps ?? '?'} fps, ${ms(v?.hot ?? 0)} a frame` }));
+  if (r.finished === false) card.append(el('p', { textContent: 'Stopped early.' }));
+  if (r.hidden) card.append(el('p', { textContent: 'The screen went dark or another app was opened during this run, so treat it as a rough guide.' }));
+  const tile = (l, x) => el('div', {}, el('span', { textContent: l }), el('b', { textContent: x }));
+  card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Safe budget when cool', ms(v.coolBudget))));
+  card.append(el('h3', { textContent: `Cost of one frame at ${r.lines} lines, by minute` }), heatChart(r));
+  return card;
+}
+
+function heatChart(r) {
+  const W = 640, H = 190, L = 40, R = 92, T = 12, B = 26;
+  const P = r.probes, top = Math.ceil(Math.max(LIMITS.gpuMs * 1.25, ...P.map((p) => p.ms)) / 10) * 10, end = Math.max(1, P.at(-1).min);
+  const x = (m) => L + m / end * (W - L - R), y = (v) => H - B - v / top * (H - T - B);
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'line', role: 'img', 'aria-label': `Frame cost went from ${P[0].ms} to ${P.at(-1).ms} milliseconds` });
+  for (let v = 0; v <= top; v += 10) s.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }), svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, v));
+  const stepMin = end > 6 ? 5 : 1;
+  for (let m = 0; m <= end + 0.01; m += stepMin) s.append(svg('text', { x: x(m), y: H - 6, 'text-anchor': 'middle' }, m === 0 ? '0 min' : m));
+  s.append(svg('line', { x1: L, x2: W - R, y1: y(LIMITS.gpuMs), y2: y(LIMITS.gpuMs), class: 'limit' }), svg('text', { x: W - R + 8, y: y(LIMITS.gpuMs) + 4 }, `limit ${LIMITS.gpuMs} ms`));
+  s.append(svg('path', { d: P.map((p, i) => `${i ? 'L' : 'M'}${x(p.min).toFixed(1)} ${y(p.ms).toFixed(1)}`).join(''), class: 'data' }));
+  const last = P.at(-1);
+  s.append(svg('circle', { cx: x(last.min), cy: y(last.ms), r: 5, class: 'dot' }));
+  if (Math.abs(y(last.ms) - y(LIMITS.gpuMs)) > 14) s.append(svg('text', { x: x(last.min) + 11, y: y(last.ms) + 4, class: 'end' }, ms(last.ms)));
+  // Tap or hover anywhere on the chart to read the nearest minute.
+  const tip = svg('text', { x: L + 6, y: T + 6, class: 'end' }, ''), rule = svg('line', { y1: T, y2: H - B, class: 'rule', visibility: 'hidden' });
+  s.append(rule, tip);
+  s.addEventListener('pointermove', (e) => {
+    const b = s.getBoundingClientRect(), m = ((e.clientX - b.left) / b.width * W - L) / (W - L - R) * end;
+    const p = P.reduce((a, q) => Math.abs(q.min - m) < Math.abs(a.min - m) ? q : a);
+    rule.setAttribute('x1', x(p.min)); rule.setAttribute('x2', x(p.min)); rule.setAttribute('visibility', 'visible');
+    tip.textContent = `minute ${p.min.toFixed(0)}: ${ms(p.ms)}`;
+  });
+  s.addEventListener('pointerleave', () => { rule.setAttribute('visibility', 'hidden'); tip.textContent = ''; });
+  return s;
+}

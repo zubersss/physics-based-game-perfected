@@ -1,0 +1,218 @@
+// The stage: renderer, camera, the picture pipeline and frame pacing.
+// Everything the game draws, including the speed test, goes through here.
+import * as THREE from 'three/webgpu';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate } from 'three/tsl';
+import { taau } from 'three/addons/tsl/display/TAAUNode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+
+export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
+
+// The picture is never output taller than this; the phone's own screen scaler
+// covers the last step on a 1440-line panel.
+const MAX_OUTPUT_LINES = 1080;
+
+export class Stage {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(48, 2, 0.1, 4000);
+    this.renderScale = 0.7;   // share of output lines actually drawn; TAAU rebuilds the rest
+    this.shafts = false;
+    this.pipelines = new Map();
+    this.grain = uniform(0);
+  }
+
+  async init({ forceWebGL = false } = {}) {
+    const adapter = !forceWebGL && navigator.gpu
+      ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null)
+      : null;
+    this.adapter = adapter;
+    const device = adapter ? await this.openDevice(adapter) : null;
+    const r = this.renderer = new THREE.WebGPURenderer({
+      canvas: this.canvas, antialias: false, alpha: false, powerPreference: 'high-performance',
+      forceWebGL: !device, ...(device && { device }),
+    });
+    r.frameAutoUpdate = false;       // this file decides when a frame starts
+    r.info.autoReset = true;
+    r.toneMapping = THREE.AgXToneMapping;
+    r.toneMappingExposure = 0.4;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    await r.init();
+    this.webgpu = r.backend.isWebGPUBackend === true;
+    this.device = this.webgpu ? r.backend.device : null;
+    this.gl = this.webgpu ? null : r.backend.gl;
+    this.timer = new THREE.GPUTimer(r);
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    return this;
+  }
+
+  // Ask for the phone's own buffer limits: the defaults are too small for the
+  // grass and water buffers. If that is refused, take what it will give, and
+  // keep the reason so the speed test can report it.
+  async openDevice(adapter) {
+    const requiredFeatures = [...adapter.features].filter((f) => !f.startsWith('chromium'));
+    const requiredLimits = {};
+    for (const k of ['maxStorageBufferBindingSize', 'maxBufferSize', 'maxStorageBuffersPerShaderStage']) {
+      if (adapter.limits[k] !== undefined) requiredLimits[k] = adapter.limits[k];
+    }
+    for (const ask of [{ requiredFeatures, requiredLimits }, { requiredFeatures }, {}]) {
+      try { return await adapter.requestDevice(ask); } catch (e) { this.deviceNote = String(e?.message ?? e); }
+      adapter = this.adapter = await navigator.gpu.requestAdapter();   // an adapter opens one device only
+      if (!adapter) break;
+    }
+    return null;
+  }
+
+  resize() {
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
+    const lines = Math.min(h * devicePixelRatio, MAX_OUTPUT_LINES);
+    this.renderer.setPixelRatio(lines / h);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.offscreen?.dispose();
+    this.offscreen = null;
+  }
+
+  // An off-screen copy of the display buffer. The speed test draws into it so
+  // that the screen's refresh rate cannot hide the true cost of a frame.
+  getOffscreen() {
+    if (!this.offscreen) {
+      const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      this.offscreen = new THREE.RenderTarget(s.x, s.y, { depthBuffer: false });
+    }
+    return this.offscreen;
+  }
+
+  get outputSize() {
+    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    return [s.x, s.y];
+  }
+
+  setSun(light) { this.sun = light; }
+
+  // One pipeline per (render scale, light shafts) pair, built when first used.
+  pipeline() {
+    const key = `${this.renderScale}|${this.shafts}`;
+    let p = this.pipelines.get(key);
+    if (p) return p;
+
+    const scenePass = pass(this.scene, this.camera);
+    scenePass.setMRT(mrt({ output, velocity }));
+    scenePass.setResolutionScale(this.renderScale);
+    const depth = scenePass.getTextureNode('depth');
+
+    const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
+    let rgb = upscaled.rgb.max(0);
+
+    if (this.shafts) {
+      const rays = godrays(depth, this.camera, this.sun);
+      rays.resolutionScale = 0.33;
+      rays.raymarchSteps.value = 24;
+      rays.density.value = 0.5;
+      rays.maxDensity.value = 0.35;
+      rgb = rgb.add(vec3(1.0, 0.72, 0.42).mul(rays.getTextureNode().r).mul(0.55));
+    }
+
+    const glow = bloom(upscaled, 0.12, 0.65, 1.0);
+    glow.setResolutionScale?.(0.25);
+    rgb = rgb.add(glow.rgb);
+
+    // Film finish: cool shadows, warm lights, soft corner falloff.
+    rgb = rgb.div(0.36).max(1e-4).pow(1.22).mul(0.36);            // contrast around middle grey
+    const l = luminance(rgb);
+    rgb = mix(vec3(l), rgb, 1.22).max(0);
+    rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
+    const d = uv().sub(0.5).length();
+    rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.34).oneMinus());
+    const n = hash(screenCoordinate.x.add(screenCoordinate.y.mul(1931)).add(this.grain)).sub(0.5);
+    rgb = rgb.mul(float(1).add(n.mul(0.03)));
+
+    p = new THREE.RenderPipeline(this.renderer, vec4(rgb, 1));
+    p.nodesToDispose = [scenePass, upscaled, glow];
+    this.pipelines.set(key, p);
+    return p;
+  }
+
+  dropPipelines() {
+    for (const p of this.pipelines.values()) {
+      p.dispose();
+      for (const n of p.nodesToDispose) n.dispose?.();
+    }
+    this.pipelines.clear();
+  }
+
+  // Draw one frame. `computes` run first. `toScreen: false` draws off-screen.
+  drawFrame({ computes = null, toScreen = true, dt = 1 / 30 } = {}) {
+    const r = this.renderer;
+    r.updateFrame(dt);
+    this.grain.value = (this.grain.value + 17.3) % 4096;
+    if (computes?.length) r.compute(computes);
+    r.setRenderTarget(toScreen ? null : this.getOffscreen());
+    this.pipeline().render();
+    r.setRenderTarget(null);
+    return r.info.render;
+  }
+
+  // Resolves once the graphics chip has finished everything sent so far.
+  gpuDone() {
+    if (this.webgpu) return this.device.queue.onSubmittedWorkDone();
+    const gl = this.gl;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return new Promise((resolve) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        const s = gl.clientWaitSync(sync, 0, 0);
+        if (s === gl.TIMEOUT_EXPIRED) ch.port2.postMessage(0);
+        else { gl.deleteSync(sync); ch.port1.close(); resolve(); }
+      };
+      ch.port2.postMessage(0);
+    });
+  }
+}
+
+// Calls `step(dt)` at a steady 30 a second on any screen refresh rate.
+//
+// At most two frames may be waiting on the graphics chip. Without that cap a
+// browser will happily accept 30 frames a second while the chip falls seconds
+// behind, which feels like steering through treacle. Late frames are never
+// "caught up", which would only make a stutter worse.
+const MAX_WAITING = 2;
+
+export class Pacer {
+  constructor(stage, step, fps = LIMITS.fps) {
+    this.stage = stage;
+    this.step = step;
+    this.period = 1000 / fps;
+    this.running = false;
+    this.waiting = 0;
+    this.onSent = null;       // (processor ms) after each frame is handed over
+    this.onFinished = null;   // (time) when the graphics chip has finished it
+  }
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.due = 0; this.last = 0; this.prevTick = 0; this.tickMs = 8;
+    const tick = (now) => {
+      if (!this.running) return;
+      this.id = requestAnimationFrame(tick);
+      if (this.prevTick) this.tickMs += (Math.min(now - this.prevTick, 40) - this.tickMs) * 0.05;
+      this.prevTick = now;
+      if (now < this.due - this.tickMs * 0.5 || this.waiting >= MAX_WAITING) return;
+      this.due = now - this.due > this.period ? now + this.period : this.due + this.period;
+      const gap = this.last ? now - this.last : this.period;
+      this.last = now;
+      const t0 = performance.now();
+      this.step(Math.min(gap / 1000, 0.1));
+      this.waiting++;
+      this.stage.gpuDone().catch(() => {}).then(() => { this.waiting--; this.onFinished?.(performance.now()); });
+      this.onSent?.(performance.now() - t0);
+    };
+    this.id = requestAnimationFrame(tick);
+  }
+  stop() { this.running = false; cancelAnimationFrame(this.id); }
+}
