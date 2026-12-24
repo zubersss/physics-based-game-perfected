@@ -11,6 +11,15 @@ const KEEP = 'magus-settings';
 export const prefs = { map: 'autumn', hour: 15.5, sound: 0.8, buzz: true, power: 'wind', ...(() => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEEP, JSON.stringify(prefs)); } catch { /* storage may be off */ } };
 
+const CREDITS = [
+  ['Rocks, bark, ground, cloth, props and sky', 'Poly Haven and ambientCG, CC0. Powered by Poly Haven.'],
+  ['Movement', 'The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.'],
+  ['People', 'MakeHuman body, skins and hair, CC0.'],
+  ['Animals', 'Deer and rabbit by Snabisch, chicken by \u010cestm\u00edr Dammer and Snabisch, raven by Teh_Bucket, from OpenGameArt, CC0.'],
+  ['Shape of the hills', 'USGS elevation data.'], ['Drawing and physics', 'three.js and Rapier.'],
+];
+const credits = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Credits' }), ...CREDITS.map(([a, b]) => el('p', {}, el('b', { textContent: a }), ` ${b}`)));
+
 export class Settings {
   // game: { current(), change(id), hour(t), sound(v), test() }
   constructor(game) {
@@ -29,6 +38,6 @@ export class Settings {
     const z = el('input', { type: 'checkbox', checked: prefs.buzz, id: 'buzz' }); z.onchange = () => { prefs.buzz = z.checked; savePrefs(); game.buzz(z.checked); if (z.checked) navigator.vibrate?.(30); };
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
-    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), test);
+    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), test, credits());
   }
 }

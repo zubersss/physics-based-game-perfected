@@ -1,69 +1,66 @@
 # Assets
 
-## Scans in the valley
+Everything seen in the game starts from a scan, a sculpted body or a captured movement. Raw downloads sit in `assets/raw/`, which is not committed.
+
+## Scans
 
 All CC0 except the elevation data, which is public domain.
 
 | Used for | From |
 |---|---|
 | Tree and shrub wood | Poly Haven `tree_small_02`, `jacaranda_tree`, `searsia_lucida`, `searsia_burchellii`, bark `bark_brown_02` |
+| Splinters in broken trunks | Poly Haven `bark_debris_01` |
 | Leaves | ambientCG `LeafSet007`, `LeafSet021`, `LeafSet027`, `LeafSet028` |
 | Stones | Poly Haven `rock_moss_set_01`, `rock_moss_set_02` |
+| Cliffs | Poly Haven `namaqualand_cliff_01`, `namaqualand_cliff_02` |
 | Ground | ambientCG `Grass004`, `Moss002`; Poly Haven `leaves_forest_ground`, `brown_mud_leaves_01`, `ganges_river_pebbles` |
 | Grass and weeds | Poly Haven `grass_medium_01`, `grass_medium_02`, `celandine_01`, `shrub_01`, `weed_plant_02`, `dandelion_01`, `nettle_plant`, `fern_02` |
+| Houses and the bridge | Poly Haven surfaces `beam_wall_01`, `worn_mossy_plasterwall`, `reed_roof_03`, `roof_slates_02`, `medieval_blocks_02`; objects `large_castle_door`, `modular_wooden_pier`, `rock_moss_set_01` |
+| Things about the hamlets | Poly Haven `wooden_barrels_01`, `wooden_bucket_01`, `wicker_basket_01`, `wicker_basket_02`, `wooden_crate_02`, `wooden_ladder`, `wooden_lantern_01`, `spinning_wheel_01`, `wooden_stool_01`, `wooden_table_02`, `tree_stump_01`, `wooden_axe`, `wooden_broom`, `jug_01`, `stone_fire_pit`, `dead_tree_trunk_02` |
+| Cloth | Poly Haven `velour_velvet`, `crepe_satin`, `rough_linen`, `poly_wool_herringbone`, `hessian_230`, `floral_jacquard`, `quatrefoil_jacquard_fabric`, `brown_leather` |
 | Sky | Poly Haven `kloppenheim_06_puresky` |
-| Shape of the hills | USGS elevation of a valley in Vermont, through the public Terrain Tiles set |
+| Shape of the hills | USGS elevation of the White River valley in Vermont, through the public Terrain Tiles set |
 
-Raw downloads sit in `assets/raw/` and are not committed. Leaf twigs are laid out from single scanned leaves; nothing in the picture is a primitive shape.
+## People and animals
 
-## Sites to allow
-
-| Address | Why | Stage |
+| Used for | From | Terms |
 |---|---|---|
-| `polyhaven.com`, `api.polyhaven.com`, `dl.polyhaven.org`, `cdn.polyhaven.com` | CC0 scanned rocks, bark, ground, plants and skies | 2 |
-| `ambientcg.com`, `acg-download.struffelproductions.com` | CC0 scanned surfaces; the second address is where its files come from | 2 |
-| `www.blender.org`, `download.blender.org` | Blender Studio's CC0 human base meshes | 3 |
+| Bodies, faces, hands, skins, hair | MakeHuman, from the `ara3d-data` package and the data folder of MPFB2 | CC0 |
+| Deer, doe, rabbit | Snabisch, OpenGameArt | CC0 |
+| Chicken | Čestmír Dammer and Snabisch, OpenGameArt | CC0 |
+| Raven | Teh_Bucket, OpenGameArt | CC0 |
+| Sounds | `fastmotion_sfx` package | CC0 |
 
-Poly Haven's assets need no credit, but using its live API asks for a small "Powered by Poly Haven" line. It will go in the game's credits.
+The robes and clothes are cut and draped in Blender over the bodies.
 
-## Motion capture, needed for stage 3
+## Movement
 
-Mixamo needs a free Adobe login, so these are downloaded by hand from mixamo.com.
+All human movement is motion capture from the Carnegie Mellon Graphics Lab, so **there is nothing for you to download**. It is free to use, also in something sold, as long as the captured data itself is not sold on. Its credit line is on the Settings page:
 
-Settings for every download: character **X Bot**, format **FBX Binary**, **30** frames per second, keyframe reduction **none**. For single clips also choose **Without Skin** and leave **In Place** off, because the real stride length is used to plant the feet.
+> The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
-### Packs (search the name, then download the whole pack)
+| In the game | Clip | | In the game | Clip |
+|---|---|---|---|---|
+| Standing | 77_02 | | Chopping | 79_01 |
+| Walking | 07_01 | | Raking | 79_04 |
+| Strolling | 07_04 | | Sitting | 13_04 |
+| Jogging | 02_03 | | Resting | 82_05 |
+| Running | 35_22 | | Talking | 19_08 |
+| Throwing a spell | 13_28 | | Listening | 18_08 |
+| Raising, calling | 14_26 | | Cowering | 79_73 |
+| Circling arms | 13_26 | | Picking up | 80_08 |
+| Sweeping | 13_23 | | Hammering | 62_07 |
+| Hopping | 118_01 | | Reaching up | 13_20 |
 
-| Pack | For |
+To swap or add clips, put the `.bvh` files in `data/<subject>/<clip>.bvh`, name them in `CLIPS` in `tools/assets/moves.py`, and run it.
+
+## Sites the build used
+
+| Address | Why |
 |---|---|
-| Pro Magic Pack | The magus: idle, walk, run, turns, casts, being hit |
-| Male Locomotion Pack | Villagers |
-| Female Locomotion Pack | Villagers |
-| Farming Pack | Hamlet work: digging, planting, watering, wheelbarrow, carrying boxes |
+| `polyhaven.com`, `api.polyhaven.com`, `dl.polyhaven.org`, `cdn.polyhaven.com` | Scans |
+| `ambientcg.com`, `acg-download.struffelproductions.com` | Scans; the second is where its files come from |
+| `github.com`, `registry.npmjs.org` | Human bodies, motion capture, animals, sounds |
+| `s3.amazonaws.com` | Elevation |
 
-### Single clips
-
-| Clip | For | Name checked |
-|---|---|---|
-| Walking | Slow walk | yes |
-| Jog Forward | Between walk and run | yes |
-| Standing 180 Left Turn | Turning on the spot | yes |
-| Jumping | Jump | yes |
-| Falling | Lifted or thrown by a power | yes |
-| Falling To Landing | Landing on the feet | yes |
-| Pushed To Floor | Villager hit by a gust | yes |
-| Standing Up | Getting back up | yes |
-| Surprised | Villager sees magic | yes |
-| Pointing | Villager points at it | yes |
-| Cheering | Villager reaction | yes |
-| Waving | Greeting | yes |
-| Sitting Idle | Villager on a bench | yes |
-| Leaning On A Wall | Villager resting | yes |
-| Terrified | Villager fear | no, take the nearest match |
-| Running To Turn | Sharp change of direction at a run | no, take the nearest match |
-
-"Name checked" means the name appears in a public list of Mixamo clips. Mixamo itself could not be opened from the build machine, and pack names on the site may leave out the word "Pack".
-
-Put the files in `assets/mocap/`, names unchanged. They are not committed, because this repository is public and Mixamo does not allow its clips to be passed on as loose files.
-
-Mixamo has no animals. Motion for those will be settled before stage 5.
+Playing the game needs none of them: everything is in the page.

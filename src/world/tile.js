@@ -235,9 +235,10 @@ export class TileMaker {
 }
 
 // Joins the stones of one 16 m square into a single shape, in the square's own
-// metres. Small stones get plainer shapes sooner.
+// metres. Small stones get plainer shapes sooner, and far pebbles, less than a
+// dot wide by then, are left out.
 export function joinStones(stones, L, rocks, layer, ox, oz) {
-  const parts = stones.map((s) => { const size = s.scale * 2.4, lv = Math.min(3, L + (size < 0.35 ? 2 : size < 0.7 ? 1 : 0)); return { s, ...rocks[s.kind][lv], y: layer[s.kind] }; });
+  const wide = (s) => s.scale * 2.4, least = [0, 0, 0.12, 0.24][L], seen = stones.filter((s) => wide(s) > least), parts = (seen.length ? seen : stones.slice(0, 1)).map((s) => { const size = wide(s), lv = Math.min(3, L + (size < 0.2 ? 3 : size < 0.42 ? 2 : size < 0.8 ? 1 : 0)); return { s, ...rocks[s.kind][lv], y: layer[s.kind] }; });
   const nv = parts.reduce((a, p) => a + p.p.length / 3, 0), ni = parts.reduce((a, p) => a + p.i.length, 0), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, t = 0;
   for (const { s, p, n, u, i, y } of parts) {
     const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw), m = p.length / 3;

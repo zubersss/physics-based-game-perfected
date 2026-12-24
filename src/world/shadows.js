@@ -6,7 +6,7 @@ import { attribute, texture, positionGeometry, vec2, vec3, vec4, mix, step, smoo
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, Batch, leafLeft, chanceOf } from './crowd.js';
 
 export const SHADOW_LAYER = 3;
-const STEPS = [16, 30], ROOM = 200;              // detail falls off sooner than for the eye; most trees of one kind in the box
+const STEPS = [12, 25], ROOM = 200;              // detail falls off sooner than for the eye; most trees of one kind in the box
 
 export function buildTreeShadows(stage, V, trees) {
   const { crown } = trees;

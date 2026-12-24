@@ -58,6 +58,17 @@ export class Show {
           const c = deep.add(vec3(0.75, 0.42, 1.5).mul(arm).mul(0.75)).add(vec3(5, 4.4, 7).mul(star)), rim = exp(abs(edge.sub(open)).mul(-26)).mul(step(0.02, power)), burn = vec3(3.4, 1.5, 6.2).mul(rim), halo = exp(max(edge.sub(open), 0).mul(-7)).mul(0.16).mul(smoothstep(1.35, 0.9, r)).mul(power);
           return vec4(c.mul(inside).add(burn).add(vec3(1.0, 0.5, 2.1).mul(halo)), inside);
         })(); const m = glass(out, P); mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7, 1, 1), m); mesh.face = face;
+      } else if (kind === 'whirl') {
+        // The body of a whirlwind: dust drawn up in turning bands, thin at the
+        // foot, wide and ragged at the top. `at.w` is its height.
+        const n = positionGeometry, h = n.y.add(0.5), H = at.w, lean = vec3(sin(time.mul(1.7).add(h.mul(2.6))), 0, cos(time.mul(1.3).add(h.mul(3.1)))).mul(h.mul(h).mul(H).mul(0.09)), wide = pow(h, 1.3).mul(H).mul(0.34).add(0.42).mul(sin(h.mul(13).sub(time.mul(5))).mul(0.09).add(1));
+        const P = at.xyz.add(vec3(n.x.mul(wide), h.mul(H).sub(0.05), n.z.mul(wide))).add(lean), a = varying(vec3(n.x, h, n.z)), wp = varying(P);
+        const out = Fn(() => {
+          const f = atan(a.z, a.x), up = a.y, turnBy = f.add(time.mul(float(4.4).div(up.add(0.45)))).add(up.mul(5)), ring = (k, tall, rush) => noise(vec3(cos(turnBy).mul(k), up.mul(tall).sub(time.mul(rush)), sin(turnBy).mul(k)));
+          const cloud = ring(1.5, 7, 2.6).mul(0.8).add(ring(3.1, 21, 4).mul(0.55)).add(ring(5.3, 47, 5).mul(0.30)), see = normalize(cameraPosition.sub(wp)), round = abs(dot(normalize(vec3(a.x, 0, a.z)), normalize(vec3(see.x, 0, see.z))));
+          const k = smoothstep(-0.52, 0.40, cloud).mul(smoothstep(0.02, 0.62, round)).mul(smoothstep(0, 0.05, up)).mul(smoothstep(1, 0.55, up.add(cloud.mul(0.16)))).mul(mix(0.92, 0.66, up)).mul(power).toVar(), air = hazeNode();
+          const c = mix(vec3(0.11, 0.075, 0.045), vec3(0.40, 0.31, 0.21), smoothstep(-0.3, 0.75, cloud)).mul(daylight()); return vec4(mix(c, air.rgb, air.a).mul(k), k);
+        })(); mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 40, 16, true), glass(out, P));
       } else {
         const n = positionGeometry, P = at.xyz.add(n.mul(at.w).mul(noise(n.mul(2.2).add(vec3(0, time.mul(kind === 'time' ? 0.15 : 0.8), 0))).mul(0.035).add(1))), N = varying(n), wp = varying(P);
         const out = Fn(() => {

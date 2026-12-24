@@ -86,3 +86,7 @@ article { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line)
 .row input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); touch-action: pan-x; } .row input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); justify-self: start; }
 .row output { color: var(--soft); font-variant-numeric: tabular-nums; }
 .plain { margin-top: 14px; }
+
+.credits { margin-top: 22px; opacity: 0.86; max-width: 62ch; }
+.credits summary { padding: 12px 0; cursor: pointer; }
+.credits p { margin: 0 0 10px; line-height: 1.45; }
