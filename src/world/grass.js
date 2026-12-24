@@ -19,13 +19,13 @@ export function buildGrass(stage, V, land) {
   const field = new Scatter({ rows: 3, reach: 78, most: 26000, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 380; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), d = r(), e = r();
-      const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || land.worn(x, z) > 0.12 + b * b * 0.5) continue;
+      const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5) continue;
       const litter = land.litter(x, z), meadow = land.meadow(x, z), shade = land.canopy(x, z);
       if (d < litter * 1.05) continue;                                  // leaf litter keeps the grass thin
       const lush = Math.min(1, edge / 6) * 0.35 + 0.65;
       const kind = b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
       // Tall clumps, and long grass leaning over the bank.
-      const clump = Math.max(0, Math.sin(x * 1.3 + Math.sin(z * 0.9) * 2) * Math.sin(z * 1.1 + Math.sin(x * 0.7) * 2) - 0.25) * 1.1 + Math.max(0, 1 - edge / 1.4) * 0.55;
+      const clump = Math.max(0, Math.sin((x + land.ox) * 1.3 + Math.sin((z + land.oz) * 0.9) * 2) * Math.sin((z + land.oz) * 1.1 + Math.sin((x + land.ox) * 0.7) * 2) - 0.25) * 1.1 + Math.max(0, 1 - edge / 1.4) * 0.55;
       const s = (1 + clump * (kind === 5 || kind > 3 ? 0.35 : 1)) * (kind === 7 ? 1.25 : kind === 5 ? 1.0 : kind === 4 ? 0.8 : 0.95) * (0.7 + e * 0.6) * lush;
       out.push(x, land.height(x, z) - s * (kind < 4 ? 0.13 : kind === 7 ? 0.02 : 0.05), z, a * 50, s, kind, e, Math.min(1, Math.max(0, meadow * 1.1 - 0.05 - shade * 0.25)));
     }
@@ -58,9 +58,9 @@ export function buildGrass(stage, V, land) {
 export function buildFallen(stage, V, land) {
   const field = new Scatter({ reach: 46, most: 9000, full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
-      const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = land.height(x, z) < 0.005;
+      const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0;
       if (a > (wet ? 0.17 + 0.36 * Math.max(0, 1 + edge) : 0.05 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.12)) continue;
-      const y = wet ? 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
+      const y = wet ? land.level(x, z) + 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
       out.push(x, y, z, b * 50, 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.25 + d * 0.8, r());
     }
   } });

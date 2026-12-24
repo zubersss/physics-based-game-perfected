@@ -17,7 +17,7 @@ async function keepAwake() {
 async function boot() {
   const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' });
   const valley = await buildValley(stage);
-  const walker = new Walker(stage.camera, 118, { home: valley.home, height: valley.land.height });
+  const walker = new Walker(stage.camera, valley);
   const thumbs = new Thumbs($('view'), $('stick'));
   valley.update(0, true);
 

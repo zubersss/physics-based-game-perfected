@@ -256,5 +256,7 @@ while len(far) < 7000 and k < 260000:
     taken.setdefault((gx_, gz_), []).append((x, z))
     far.append([x, max(H(x, z) if q < 135 else -9, on_hill(x, z) - .3), z, float(rng.uniform(1, 1.7)) * (9.5 if q < 260 else 12.5), int(rng.integers(4)), float(rng.random())])
 np.savez_compressed(f"{WORK}/outer.npz", P=P.reshape(14, 144, 3), far=np.array(far))
+# The same ground, coarsely, out to a kilometre, so the big map can grow out of it.
+q8 = (np.arange(300) + .5) * 8 - 1200; wx, wz = np.meshgrid(q8, q8); np.savez_compressed(f"{WORK}/wide.npz", height=height(wx, wz).astype(np.float32), rough=rough.astype(np.float32))
 json.dump(dict(eye=[*EYE.tolist(), H(*EYE)], trees=trees, shrubs=shrubs, rocks=rocks, hero=HERO, houses=houses + [bridge], props=props, cliffs=cliffs, green=COMMON.tolist(), ways=[[[float(a), float(b)] for a, b in w] for w in WAYS]), open(f"{WORK}/layout.json", "w"))
 print("eye stands at", round(H(*EYE), 2), "| trees", len(trees), "shrubs", len(shrubs), "stones", len(rocks), "far", len(far))

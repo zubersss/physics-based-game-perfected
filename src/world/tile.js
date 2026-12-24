@@ -1,0 +1,245 @@
+// Makes the fine ground of one 128 m tile of the map: its height, what grows
+// and lies on it, and how light falls there. The rules are those the hand-made
+// plot was drawn by (tools/assets/land.py), so the two meet without a seam.
+//
+// Nothing here knows about three.js: it runs in a worker, in Node for the asset
+// tools, or on the page itself if workers are not allowed. All places are in
+// the map's own metres, with the hand-made plot in the middle.
+export const TILE = 128, RES = 256, STEP = TILE / RES, HOME = 128, LIGHT = 128, AIR = 32, HEIGHTS = [0.25, 1.6, 4, 8, 14];
+const SIZES = [[7.6, 5.0], [5.6, 4.6], [9.4, 5.4], [6.4, 4.8], [6.8, 4.8], [2.4, 6.2]];
+const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
+
+// The same four numbers for the same square of ground, always.
+export function chance(i, j, salt = 0) {
+  let h = (Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ Math.imul(salt + 1, 0x9e3779b1)) | 0;
+  return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const bell = (r) => Math.sqrt(-2 * Math.log(1 - r() * 0.999)) * Math.cos(6.2832 * r());
+
+// The coarse map: everything known about the whole valley.
+export class Atlas {
+  constructor(m) {
+    Object.assign(this, m); this.n = Math.round(Math.sqrt(m.height.length)); this.cell = m.size / this.n; this.m = Math.round(Math.sqrt(m.covers.length / 4)); this.k = Math.round(Math.sqrt(m.rough.length));
+    const bins = (lines, stride) => {                      // which stretches of a line pass near each 32 m square
+      const map = new Map();
+      lines.forEach((L, l) => { for (let i = 0; i + 1 < L.length / stride; i++) { const x = (L[i * stride] + L[(i + 1) * stride]) / 2, z = (L[i * stride + 1] + L[(i + 1) * stride + 1]) / 2, a = Math.floor(x / 32), b = Math.floor(z / 32); for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const key = (a + p) * 4096 + b + q; let c = map.get(key); if (!c) map.set(key, c = []); c.push(l, i); } } });
+      return map;
+    };
+    this.riverBins = bins(m.rivers, 4); this.wayBins = bins(m.ways, 2);
+    this.wayHeights = m.ways.map((w) => { const h = new Float32Array(w.length / 2); for (let i = 0; i < h.length; i++) h[i] = this.coarse(w[i * 2], w[i * 2 + 1]); return h; });
+  }
+  // Height of the coarse map, rounded through its samples.
+  coarse(x, z) {
+    const { n, height: H } = this, u = clamp((x + this.size / 2) / this.cell - 0.5, 1, n - 2.001), v = clamp((z + this.size / 2) / this.cell - 0.5, 1, n - 2.001), i = u | 0, j = v | 0, a = u - i, b = v - j;
+    const c = (p, q, r, s, t) => q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)));
+    const row = (k) => { const o = k * n + i; return c(H[o - 1], H[o], H[o + 1], H[o + 2], a); };
+    return c(row(j - 1), row(j), row(j + 1), row(j + 2), b);
+  }
+  // 0 woods, 1 meadow tone, 2 red groves, 3 bare rock
+  cover(x, z, c) { const { m, covers: C } = this, u = clamp((x / this.size + 0.5) * m - 0.5, 0, m - 1.001), v = clamp((z / this.size + 0.5) * m - 0.5, 0, m - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, o = (j * m + i) * 4 + c, w = m * 4; return mix(mix(C[o], C[o + 4], a), mix(C[o + w], C[o + w + 4], a), b) / 255; }
+  // Rough ground in the small, taken from real high country. Mean 0, spread 1.
+  noise(x, z, size, seed) { const { k, rough: R } = this; let u = x / size + 61.7 * seed, v = z / size + 97.3 * seed; const i0 = Math.floor(u), j0 = Math.floor(v), a = u - i0, b = v - j0, w = k - 1, i = i0 & w, j = (j0 & w) * k, p = (i0 + 1) & w, q = ((j0 + 1) & w) * k; return mix(mix(R[j + i], R[j + p], a), mix(R[q + i], R[q + p], a), b) / 40; }
+  // The nearest water: how far to its middle, half its width, its level, and how fast it falls there.
+  water(x, z, out) {
+    out.d = 1e4; const c = this.riverBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
+    for (let k = 0; k < c.length; k += 2) {
+      const L = this.rivers[c[k]], o = c[k + 1] * 4, ax = L[o], az = L[o + 1], bx = L[o + 4] - ax, bz = L[o + 5] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), dx = x - ax - bx * t, dz = z - az - bz * t, d = Math.sqrt(dx * dx + dz * dz);
+      if (d < out.d) { out.d = d; out.half = mix(L[o + 2], L[o + 6], t); out.level = mix(L[o + 3], L[o + 7], t); out.drop = L[o + 3] - L[o + 7]; }
+    }
+    return out;
+  }
+  way(x, z, out) {
+    out.d = 1e4; const c = this.wayBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
+    for (let k = 0; k < c.length; k += 2) {
+      const L = this.ways[c[k]], i = c[k + 1], o = i * 2, ax = L[o], az = L[o + 1], bx = L[o + 2] - ax, bz = L[o + 3] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), dx = x - ax - bx * t, dz = z - az - bz * t, d = Math.sqrt(dx * dx + dz * dz);
+      if (d < out.d) { out.d = d; out.y = mix(this.wayHeights[c[k]][i], this.wayHeights[c[k]][i + 1], t); }
+    }
+    return out;
+  }
+  // A tree of the open woods, one for each square of a grid. Wider grids give
+  // the same woods more coarsely, for the distance.
+  tree(ci, cj, cell, salt = 0) {
+    const r = chance(ci, cj, salt), x = (ci + 0.14 + r() * 0.72) * cell, z = (cj + 0.14 + r() * 0.72) * cell, a = r(), b = r(), c = r(), d = r(), e = r(), f = r();
+    if (Math.abs(x) > this.size / 2 - 4 || Math.abs(z) > this.size / 2 - 4 || a > this.cover(x, z, 0) * 1.04) return null;
+    const hue = this.cover(x, z, 2) + (b - 0.5) * 0.62, spread = c < 0.14, tone = f < 0.055 ? 3 : hue < 0.43 ? 0 : hue < 0.72 ? 1 : 2;
+    return { kind: spread ? 'spread' : 'maple', x, z, scale: spread ? 0.42 + d * 0.2 : 1.9 + d * 1.2, yaw: e * 6.283, a: tone, b: tone === 0 ? 1 : tone === 2 ? 1 : f < 0.5 ? 0 : 2, mix: 0.35, wide: 0.86 + b * 0.25, tilt: (d * 7 % 1) * 0.07, to: e * 19 };
+  }
+}
+
+const boxFar = (x, z, h) => { const [w, l] = SIZES[h.plan], c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.x, dz = z - h.z, u = Math.max(Math.abs(dx * c - dz * s) - w / 2, 0), v = Math.max(Math.abs(dx * s + dz * c) - l / 2, 0); return Math.sqrt(u * u + v * v); };
+
+export class TileMaker {
+  constructor(atlas) { this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; }
+  near(list, x0, z0, pad) { return list.filter((o) => o.x > x0 - pad && o.x < x0 + TILE + pad && o.z > z0 - pad && o.z < z0 + TILE + pad); }
+  edge(x, z) { const W = this.atlas.water(x, z, this.W); return W.d > 900 ? 90 : W.d - W.half - 0.28 * this.atlas.noise(x, z, 2.2, 1) * clamp(W.half / 3, 0.4, 1); }
+
+  // Height at any point, from first principles.
+  ground(x, z, e, W, Y, village) {
+    const A = this.atlas; let h = A.coarse(x, z);
+    const crag = A.cover(x, z, 3), calm = village > 0 ? 1 - village * 0.8 : 1;
+    h += (0.24 * A.noise(x, z, 17, 2) + 0.035 * A.noise(x, z, 5, 3) + crag * (0.55 * A.noise(x, z, 9, 5) + 0.16 * A.noise(x, z, 2.7, 6))) * calm;
+    if (Y.d < 3.6 && e > 2) h = mix(h, Y.y - 0.07, smooth(3.6, 0.9, Y.d) * smooth(2, 6, e));
+    if (e < 30) {
+      const near = e < 0 ? W.level - 0.12 - 0.42 * smooth(0, 1.5, -e) + 0.14 * smooth(0.35, 0, -e) : W.level + 0.02 + 0.44 * smooth(-0.05, 0.62, e) + 0.32 * smooth(0.4, 7, e) + 0.55 * smooth(5, 40, e) + smooth(1, 9, e) * 0.14 * A.noise(x, z, 17, 2);
+      h = mix(near, h, smooth(4, 26, e));
+    }
+    return h;
+  }
+
+  // The trees of one tile, without their exact height. Kept, because the light
+  // on a tile needs its neighbours' trees too.
+  trees(i, j) {
+    const key = i * 4096 + j; let list = this.woods.get(key); if (list) return list;
+    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, C = 8, n = TILE / C, houses = this.near(A.houses, x0, z0, 16), cliffs = this.near(A.cliffs, x0, z0, 40), greens = this.near(A.hamlets, x0, z0, 20), Y = { d: 0, y: 0 }; list = [];
+    const clear = (x, z, room) => this.edge(x, z) > 1.0 + room && A.way(x, z, Y).d > 1.4 + room && greens.every((g) => g.home || Math.hypot(g.x - x, g.z - z) > 11 + room) && houses.every((h) => boxFar(x, z, h) > 2 + room) && cliffs.every((c) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, u = Math.abs(dx * cs - dz * sn), v = dx * sn + dz * cs; return u > (c.kind ? 4.6 : 10.5) * c.scale || v < -4.2 * c.scale || v > 7 + c.scale * 2; });
+    if (Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME) for (const t of [...A.home.trees, ...A.home.shrubs]) { if (t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE) list.push(t); }
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+      const t = A.tree(i * n + a, j * n + b, C); if (!t || (Math.abs(t.x) < 125 && Math.abs(t.z) < 125) || !clear(t.x, t.z, t.kind === 'spread' ? 2.4 : 1.2)) continue;
+      list.push(t); const r = chance(i * n + a, j * n + b, 9); if (r() > 0.27) continue;
+      const w = r() * 6.283, q = 1 + r() * 2.5, x = t.x + Math.cos(w) * q, z = t.z + Math.sin(w) * q; if (!clear(x, z, 0.3)) continue;
+      list.push({ kind: r() < 0.5 ? 'shrub' : 'shrub2', x, z, scale: 0.5 + r() * 0.5, yaw: r() * 6.283, a: r() < 0.6 ? t.a : r() < 0.5 ? 1 : 2, b: 1, mix: 0.35, wide: 1 });
+    }
+    for (const g of greens) if (g.tree && g.tree[0] >= x0 && g.tree[0] < x0 + TILE && g.tree[1] >= z0 && g.tree[1] < z0 + TILE) list.push({ kind: 'spread', x: g.tree[0], z: g.tree[1], scale: 0.62, yaw: g.x, a: Math.abs(Math.round(g.x)) % 3, b: 1, mix: 0.42, wide: 2.6, hero: true });
+    this.woods.set(key, list); if (this.woods.size > 400) this.woods.delete(this.woods.keys().next().value);
+    return list;
+  }
+
+  make(i, j) {
+    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, P = RES + 2, H = new Float32Array(P * P), E = new Float32Array(RES * RES), ground = new Uint8Array(RES * RES * 4), slope = new Uint8Array(RES * RES * 4), W = this.W, Y = this.Y;
+    const houses = this.near(A.houses, x0, z0, 6), greens = this.near(A.hamlets, x0, z0, 60).filter((g) => !g.home), home = Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, near9 = [];
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const t of this.trees(i + a, j + b)) if (t.x > x0 - 30 && t.x < x0 + TILE + 30 && t.z > z0 - 30 && t.z < z0 + TILE + 30) near9.push(t);
+    const canopy = this.canopy(near9, x0, z0, RES, STEP, 0);
+    for (let v = -1; v <= RES; v++) for (let u = -1; u <= RES; u++) {
+      const x = x0 + (u + 0.5) * STEP, z = z0 + (v + 0.5) * STEP, o = (v + 1) * P + u + 1, inner = u >= 0 && v >= 0 && u < RES && v < RES;
+      // Inside the hand-made plot its own maps rule, easing off at the rim.
+      const own = home || (Math.abs(x) < HOME && Math.abs(z) < HOME) ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) : 0;
+      const hu = clamp(Math.round((x + HOME) / STEP - 0.5), 0, 511), hv = clamp(Math.round((z + HOME) / STEP - 0.5), 0, 511), ho = hv * 512 + hu;
+      let h = 0, e = 0, way = 1e3, village = 0;
+      if (own < 1) {
+        e = this.edge(x, z); A.way(x, z, Y); way = Y.d; for (const g of greens) village = Math.max(village, smooth(46, 27, Math.hypot(g.x - x, g.z - z)));
+        h = this.ground(x, z, e, W, Y, village);
+      }
+      if (own > 0) h = mix(h, A.home.height[ho], own);
+      H[o] = h; if (!inner) continue;
+      const k = v * RES + u, q = k * 4, shade = canopy[k]; let litter = 0, meadow = 0, worn = 0;
+      if (own < 1) {
+        const crag = A.cover(x, z, 3), n4 = A.noise(x, z, 5, 2);
+        worn = smooth(1.35, 0.35, way + 0.30 * A.noise(x, z, 1.6, 4) + 0.25 * n4) * smooth(-0.4, 0.8, e);
+        if (village > 0) { for (const g of greens) worn = Math.max(worn, smooth(7, 3, Math.hypot(g.fire[0] - x, g.fire[1] - z) + 0.8 * A.noise(x, z, 3, 4)) * 0.8); for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, boxFar(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3))); }
+        litter = clamp(shade * 0.95 + 0.22 * A.noise(x, z, 4, 6) + 0.12 * A.noise(x, z, 1.5, 7) - 0.30) * smooth(0.3, 1.6, e) * (1 - crag * 0.6);
+        meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
+      }
+      if (own > 0) { const G = A.home.ground, p = ho * 4; e = mix(clamp(e, -4, 4), (G[p] / 255 - 0.5) * 8, own); litter = mix(litter, G[p + 1] / 255, own); meadow = mix(meadow, G[p + 2] / 255, own); worn = mix(worn, A.home.worn[ho] / 255, own); }
+      E[k] = e; ground[q] = clamp(e / 8 + 0.5) * 255 + 0.5; ground[q + 1] = litter * 255 + 0.5; ground[q + 2] = meadow * 255 + 0.5; ground[q + 3] = shade * 255 + 0.5; slope[q + 3] = worn * 255 + 0.5;
+    }
+    for (let v = 0; v < RES; v++) for (let u = 0; u < RES; u++) { const o = (v + 1) * P + u + 1, dx = H[o + 1] - H[o - 1], dz = H[o + P] - H[o - P], l = 1 / Math.sqrt(dx * dx + 1 + dz * dz), q = (v * RES + u) * 4; slope[q] = (-dx * l * 0.5 + 0.5) * 255 + 0.5; slope[q + 1] = (-dz * l * 0.5 + 0.5) * 255 + 0.5; }
+    const height = new Float32Array(RES * RES); for (let v = 0; v < RES; v++) height.set(H.subarray((v + 1) * P + 1, (v + 1) * P + 1 + RES), v * RES);
+    const at = (x, z) => { const u = clamp((x - x0) / STEP + 0.5, 0, P - 1.001), v = clamp((z - z0) / STEP + 0.5, 0, P - 1.001), a = u | 0, b = v | 0, s = u - a, t = v - b, o = b * P + a; return mix(mix(H[o], H[o + 1], s), mix(H[o + P], H[o + P + 1], s), t); };
+    const plants = this.trees(i, j).map((t) => ({ ...t, y: at(t.x, t.z) - (t.hero ? 0.1 : t.kind.startsWith('shrub') ? 0.03 : 0.06) }));
+    return { i, j, height, ground, slope, plants, stones: this.stones(i, j, E, at, home), ...this.light(i, j, near9, home), near9 };
+  }
+
+  // How much leaf hangs over each point, 0 to 1.
+  canopy(trees, x0, z0, n, step, pad) {
+    const out = new Float32Array(n * n);
+    for (const t of trees) {
+      if (t.kind.startsWith('shrub')) continue;
+      const R = t.scale * (t.kind === 'spread' ? 12 : 1.7), r = R * 1.9, a = Math.max(0, Math.ceil((t.x - r - x0) / step + pad - 0.5)), b = Math.min(n - 1, Math.floor((t.x + r - x0) / step + pad - 0.5)), c = Math.max(0, Math.ceil((t.z - r - z0) / step + pad - 0.5)), d = Math.min(n - 1, Math.floor((t.z + r - z0) / step + pad - 0.5));
+      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u - pad + 0.5) * step - t.x, dz = z0 + (v - pad + 0.5) * step - t.z, g = Math.exp(-(dx * dx + dz * dz) / (R * R)), o = v * n + u; if (g > out[o]) out[o] = g; }
+    }
+    return out;
+  }
+
+  stones(i, j, E, at, home) {
+    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, out = [], add = (r, x, z, m, sink) => out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
+    if (home) for (const s of A.home.rocks) if (s.x >= x0 && s.x < x0 + TILE && s.z >= z0 && s.z < z0 + TILE) out.push(s);
+    const inHome = (x, z) => Math.abs(x) < 125 && Math.abs(z) < 125;
+    const r = chance(i, j, 21);                         // one long draw for the tile
+    for (let v = 0; v < RES; v++) for (let u = 0; u < RES; u++) {
+      const e = E[v * RES + u]; if (e < -0.75 || e > 0.8) continue;
+      const a = r(), x = x0 + (u + r()) * STEP, z = z0 + (v + r()) * STEP; if (inHome(x, z)) continue;
+      if (e > -0.45 && e < 0.42 && a < 0.30) add(r, x, z, clamp(Math.exp(-2.75 + 0.4 * bell(r)), 0.035, 0.16), 0.25);
+      else if (a > 0.962) add(r, x, z, clamp(Math.exp(-1.9 + 0.55 * bell(r)), 0.07, 0.55), 0.2);
+    }
+    // Boulders where the water drops.
+    for (const L of A.rivers) for (let k = 0; k + 1 < L.length / 4; k++) {
+      const x = L[k * 4], z = L[k * 4 + 1]; if (x < x0 || x >= x0 + TILE || z < z0 || z >= z0 + TILE || inHome(x, z)) continue; const drop = L[k * 4 + 3] - L[k * 4 + 7]; if (drop < 0.25) continue;
+      const tx = L[k * 4 + 4] - x, tz = L[k * 4 + 5] - z, l = Math.hypot(tx, tz) || 1, w = L[k * 4 + 2];
+      for (let q = 0; q < 9; q++) { const s = (r() * 2 - 1) * (w + 0.8), f = r() * l * 1.1, m = 0.22 + r() * 0.36 * Math.min(1.6, 0.7 + drop * 0.5); add(r, clamp(x + tx / l * f - tz / l * s, x0, x0 + TILE - 0.01), clamp(z + tz / l * f + tx / l * s, z0, z0 + TILE - 0.01), m, Math.abs(s) < w * 0.55 ? 0.42 : 0.2); }
+    }
+    // Big ones out in the woods, more on rocky slopes, and fallen blocks under the cliffs.
+    for (let b = 0; b < 8; b++) for (let a = 0; a < 8; a++) {
+      const x = x0 + (a + r()) * 16, z = z0 + (b + r()) * 16, c = A.cover(x, z, 3), p = r(), m = 0.28 + r() ** 2 * (0.6 + c); if (p > 0.09 + c * 0.75 || inHome(x, z) || E[Math.floor((z - z0) / STEP) * RES + Math.floor((x - x0) / STEP)] < 2 || A.way(x, z, this.Y).d < 2.2) continue; add(r, x, z, m, 0.28);
+    }
+    for (const c of this.near(A.cliffs, x0, z0, 34)) { const q = chance(Math.round(c.x), Math.round(c.z), 5); for (let k = 0; k < 10; k++) { const u = (q() * 2 - 1) * 9 * c.scale, v = (2.4 + q() * 3.2) * c.scale, m = clamp(Math.exp(-0.9 + 0.55 * bell(q)), 0.15, 1.3), x = c.x + u * Math.cos(c.yaw) + v * Math.sin(c.yaw), z = c.z - u * Math.sin(c.yaw) + v * Math.cos(c.yaw), w = chance(k, Math.round(c.x), 6); if (x < x0 || x >= x0 + TILE || z < z0 || z >= z0 + TILE || inHome(x, z) || A.way(x, z, this.Y).d < 2) continue; add(w, x, z, m, 0.3); } }
+    return out;
+  }
+
+  // What a point's light depends on: leaves right above, around, and farther off.
+  features(trees, x0, z0) {
+    const pad = 28, n = LIGHT + pad * 2, c = this.canopy(trees, x0, z0, n, 1, pad), blur = (a, r) => { for (let k = 0; k < 2; k++) for (const along of [1, n]) { const across = along === 1 ? n : 1, out = new Float32Array(n * n); for (let q = 0; q < n; q++) { let s = 0; const at = (p) => a[q * across + clamp(p, 0, n - 1) * along]; for (let p = -r; p <= r; p++) s += at(p); for (let p = 0; p < n; p++) { out[q * across + p * along] = s / (2 * r + 1); s += at(p + r + 1) - at(p - r); } } a = out; } return a; };
+    return { n, pad, c0: blur(c, 1), c1: blur(c, 4), c2: blur(c, 13) };
+  }
+  static terms(f, o, out) { const a = f.c0[o], b = f.c1[o], c = f.c2[o]; out[0] = 1; out[1] = a; out[2] = b; out[3] = c; out[4] = b * b; out[5] = c * c; out[6] = a * c; out[7] = b * c; return out; }
+
+  // The four light numbers for each metre of ground, and for the air above it
+  // at five heights: Blender's own over the hand-made plot, and elsewhere what
+  // Blender's light turned out to depend on.
+  light(i, j, trees, home) {
+    const A = this.atlas, fit = A.fit; if (!fit) return {}; const x0 = i * TILE, z0 = j * TILE, f = this.features(trees, x0, z0), t = new Float32Array(8), glow = new Uint8Array(LIGHT * LIGHT * 4), air = [new Uint8Array(AIR * AIR * 5 * 4), new Uint8Array(AIR * AIR * 5 * 4)];
+    const work = (w, k) => { let s = 0; for (let q = 0; q < 8; q++) s += w[k * 8 + q] * t[q]; return clamp(s) * 255 + 0.5; };
+    for (let v = 0; v < LIGHT; v++) for (let u = 0; u < LIGHT; u++) {
+      TileMaker.terms(f, (v + f.pad) * f.n + u + f.pad, t); const o = (v * LIGHT + u) * 4, x = x0 + u + 0.5, z = z0 + v + 0.5, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) : 0;
+      for (let k = 0; k < 4; k++) { const g = own < 1 ? work(fit.ground, k) : 0; glow[o + k] = own > 0 ? mix(g, A.home.glow[(clamp(Math.floor(z + HOME), 0, 255) * 256 + clamp(Math.floor(x + HOME), 0, 255)) * 4 + k], own) : g; }
+    }
+    for (let v = 0; v < AIR; v++) for (let u = 0; u < AIR; u++) {
+      TileMaker.terms(f, (v * 4 + 2 + f.pad) * f.n + u * 4 + 2 + f.pad, t); const x = x0 + u * 4 + 2, z = z0 + v * 4 + 2, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) : 0;
+      for (let s = 0; s < 2; s++) for (let h = 0; h < 5; h++) { const w = fit.air.subarray((s * 5 + h) * 32), o = ((h * AIR + v) * AIR + u) * 4, p = (((s * 5 + h) * 64 + clamp(Math.floor((z + HOME) / 4), 0, 63)) * 64 + clamp(Math.floor((x + HOME) / 4), 0, 63)) * 4; for (let k = 0; k < 4; k++) { const g = own < 1 ? work(w, k) : 0; air[s][o + k] = own > 0 ? mix(g, A.home.air[p + k], own) : g; } }
+    }
+    return { glow, up: air[0], down: air[1] };
+  }
+
+  // Where the sun reaches the ground of a tile, from the crowns and roofs it
+  // has to pass. Worked out afresh as the sun moves.
+  shade(i, j, sun, trees = null, houses = null) {
+    const x0 = i * TILE, z0 = j * TILE, A = this.atlas, out = new Float32Array(RES * RES).fill(1), y = Math.max(sun[1], 0.2), l = Math.hypot(sun[0], sun[2]), ux = sun[0] / l, uz = sun[2] / l, cot = l / y, size = A.info;
+    const cast = (x, z, up, rx, ry, dense) => {
+      const cx = x - ux * cot * up, cz = z - uz * cot * up, L = Math.sqrt(rx * rx + ry * cot * ry * cot), r = Math.max(L, rx), a = Math.max(0, Math.ceil((cx - r - x0) / STEP - 0.5)), b = Math.min(RES - 1, Math.floor((cx + r - x0) / STEP - 0.5)), c = Math.max(0, Math.ceil((cz - r - z0) / STEP - 0.5)), d = Math.min(RES - 1, Math.floor((cz + r - z0) / STEP - 0.5));
+      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u + 0.5) * STEP - cx, dz = z0 + (v + 0.5) * STEP - cz, p = (dx * ux + dz * uz) / L, q = (dx * uz - dz * ux) / rx, g = p * p + q * q; if (g < 1) out[v * RES + u] *= 1 - dense * smooth(1, 0.35, g); }
+    };
+    if (!trees) { trees = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) trees.push(...this.trees(i + a, j + b)); }
+    for (const t of trees) { const I = size[t.kind], s = t.scale, shrub = t.kind.startsWith('shrub'); cast(t.x, t.z, I.height * s * (shrub ? 0.5 : 0.62), I.reach * s * 0.86, I.height * s * (shrub ? 0.42 : 0.36), shrub ? 0.6 : 0.74); }
+    for (const h of houses ?? this.near(A.houses, x0, z0, 30)) if (h.plan !== 5) cast(h.x, h.z, 1.9, 4.1, 2.6, 0.95);
+    const b = new Uint8Array(RES * RES); for (let k = 0; k < b.length; k++) b[k] = out[k] * 255 + 0.5;
+    return b;
+  }
+}
+
+// Joins the stones of one 16 m square into a single shape, in the square's own
+// metres. Small stones get plainer shapes sooner.
+export function joinStones(stones, L, rocks, layer, ox, oz) {
+  const parts = stones.map((s) => { const size = s.scale * 2.4, lv = Math.min(3, L + (size < 0.35 ? 2 : size < 0.7 ? 1 : 0)); return { s, ...rocks[s.kind][lv], y: layer[s.kind] }; });
+  const nv = parts.reduce((a, p) => a + p.p.length / 3, 0), ni = parts.reduce((a, p) => a + p.i.length, 0), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, t = 0;
+  for (const { s, p, n, u, i, y } of parts) {
+    const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw), m = p.length / 3;
+    for (let q = 0; q < m; q++) {
+      const x = p[q * 3], z = p[q * 3 + 2], a = v + q, nx = n[q * 4], nz = n[q * 4 + 2];
+      pos[a * 3] = s.x - ox + (x * cs + z * sn) * s.scale; pos[a * 3 + 1] = s.y + p[q * 3 + 1] * s.scale; pos[a * 3 + 2] = s.z - oz + (z * cs - x * sn) * s.scale;
+      nor[a * 4] = nx * cs + nz * sn; nor[a * 4 + 1] = n[q * 4 + 1]; nor[a * 4 + 2] = nz * cs - nx * sn; nor[a * 4 + 3] = y ? 127 : 0;
+    }
+    uv.set(u, v * 2); for (let q = 0; q < i.length; q++) idx[t + q] = i[q] + v; v += m; t += i.length;
+  }
+  return { pos, nor, uv, idx };
+}
+
+// Where hills keep the sun off the whole map, one look for each 16 m.
+export function hillShade(atlas, sun) {
+  const n = atlas.n / 2, out = new Uint8Array(n * n), { height: H, n: N } = atlas, l = Math.hypot(sun[0], sun[2]), rise = Math.max(sun[1], 0.06) / l * atlas.cell, dx = sun[0] / l, dz = sun[2] / l;
+  for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+    const i = u * 2 + 1, j = v * 2 + 1, y = H[j * N + i] + 3; let s = 1;
+    for (let k = 3; k < 90; k += 1 + (k >> 4)) { const a = Math.round(i + dx * k), b = Math.round(j + dz * k); if (a < 0 || b < 0 || a >= N || b >= N) break; const over = H[b * N + a] - y - rise * k; if (over > 0) { s = Math.min(s, 1 - over / (1.2 + 0.12 * k)); if (s <= 0) { s = 0; break; } } }
+    out[v * n + u] = s * 255;
+  }
+  return out;
+}

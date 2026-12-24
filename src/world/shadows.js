@@ -8,7 +8,8 @@ import { KINDS, SHARE, GROW, row, place, turned, woodShape, Batch } from './crow
 export const SHADOW_LAYER = 3;
 const STEPS = [16, 30], ROOM = 200;              // detail falls off sooner than for the eye; most trees of one kind in the box
 
-export function buildTreeShadows(stage, V, plants, crown) {
+export function buildTreeShadows(stage, V, trees) {
+  const { crown } = trees;
   const wood = new THREE.NodeMaterial(); wood.positionNode = place(woodShape());
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4'), q = positionGeometry.xy;
   const facing = abs(dot(turned(face.xyz), normalize(cameraPosition.sub(place(card.xyz))))), size = card.w.mul(row.live.y).mul(smoothstep(0.05, 0.42, facing));
@@ -28,10 +29,10 @@ export function buildTreeShadows(stage, V, plants, crown) {
   return (camera, centre, toSun, reach) => {
     const r = new THREE.Vector3(0, 1, 0).cross(toSun).normalize(), u = new THREE.Vector3().crossVectors(toSun, r), d = new THREE.Vector3();
     for (const b of all) b.start();
-    for (const p of plants) {
+    for (const p of trees.plants) {
       const { t, ball } = p; d.copy(ball.center).sub(centre);
       if (Math.abs(d.dot(r)) > reach + ball.radius || Math.abs(d.dot(u)) > reach + ball.radius) continue;
-      const k = kinds[t.kind], far = Math.hypot(t.x - camera.position.x, t.z - camera.position.z), L = far < STEPS[0] ? 0 : far < STEPS[1] ? 1 : 2;
+      const k = kinds[t.kind], far = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), L = far < STEPS[0] ? 0 : far < STEPS[1] ? 1 : 2;
       k.wood[L].add(p); k.leaves[L >> 1].add(p);
     }
     for (const b of all) b.done();

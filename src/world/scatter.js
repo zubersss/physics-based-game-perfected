@@ -9,7 +9,7 @@ const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Spher
 export class Scatter {
   // make(r, x0, z0, size, out) pushes `stride` numbers a piece; number `scaleAt` is its size.
   constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1 }) {
-    Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed });
+    Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed, ci: 0, cj: 0 });
     this.data = new Float32Array(most * stride);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.DynamicDrawUsage);
     this.tiles = new Map(); this.last = [1e9, 0, 9, 9];
@@ -19,11 +19,18 @@ export class Scatter {
     this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.geometry.setIndex(idx);
     this.geometry.setAttribute('at', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); this.geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4));
   }
+  // Rows are kept from their square's own corner, and squares are counted from
+  // the middle of the map, so moving the scene's zero point changes neither.
   square(i, j) {
-    const key = i * 4096 + j; let t = this.tiles.get(key);
-    if (!t) { const out = []; this.make(random(i * 7919 + j * 104729 + this.seed), i * this.tile, j * this.tile, this.tile, out); this.tiles.set(key, t = new Float32Array(out)); }
+    const key = (i + this.ci) * 65536 + j + this.cj; let t = this.tiles.get(key);
+    if (!t) {
+      const out = [], x = i * this.tile, z = j * this.tile; this.make(random((i + this.ci) * 7919 + (j + this.cj) * 104729 + this.seed), x, z, this.tile, out); t = new Float32Array(out); for (let k = 0; k < t.length; k += this.stride) { t[k] -= x; t[k + 2] -= z; }
+      this.tiles.set(key, t); if (this.tiles.size > 2600) for (const old of this.tiles.keys()) { this.tiles.delete(old); if (this.tiles.size <= 2100) break; }
+    }
     return t;
   }
+  shift(dx, dz) { this.ci += dx / this.tile; this.cj += dz / this.tile; this.last[0] = 1e9; }
+  forget() { this.tiles.clear(); this.last[0] = 1e9; }
   // Refill the list when the view has moved enough to matter.
   fill(camera, yaw, pitch) {
     const { x, z } = camera.position, L = this.last, { tile, stride, reach } = this;
@@ -31,9 +38,8 @@ export class Scatter {
     this.last = [x, z, yaw, pitch];
     wide.copy(camera, false); wide.clearViewOffset(); wide.fov = camera.fov + 9; wide.updateProjectionMatrix(); wide.updateMatrixWorld();
     fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
-    const R = Math.ceil(reach / tile), ci = Math.floor(x / tile), cj = Math.floor(z / tile), end = 124 / tile, seen = [];
+    const R = Math.ceil(reach / tile), ci = Math.floor(x / tile), cj = Math.floor(z / tile), seen = [];
     for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
-      if (Math.abs(i + 0.5) > end || Math.abs(j + 0.5) > end) continue;
       const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - x, cz - z); if (d > reach) continue;
       ball.center.set(cx, this.height(cx, cz), cz); ball.radius = tile * 0.9;
       if (d < tile * 1.3 || fr.intersectsSphere(ball)) seen.push([d, i, j]);
@@ -42,7 +48,7 @@ export class Scatter {
     let n = 0;
     for (const [d, i, j] of seen) {
       const t = this.square(i, j), near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;
-      this.data.set(t.subarray(0, m * stride), n * stride);
+      this.data.set(t.subarray(0, m * stride), n * stride); const x0 = i * tile, z0 = j * tile, D = this.data; for (let k = n * stride, e = k + m * stride; k < e; k += stride) { D[k] += x0; D[k + 2] += z0; }
       const grow = share ** -this.swell; if (grow > 1.02) for (let k = 0; k < m; k++) this.data[(n + k) * stride + this.scaleAt] *= grow;
       n += m;
     }

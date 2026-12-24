@@ -1,7 +1,7 @@
 // The time of day: sun, sky, haze, and how surfaces answer to them.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying,
+  Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
   diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin,
 } from 'three/tsl';
 import { SHADOW_LAYER } from './shadows.js';
@@ -19,45 +19,52 @@ export const day = {
   skyLow: rgb(0.86, 0.92, 0.98),            // the pale foot of the sky
   fill: uniform(1.55),                      // painters lift the shade; so does this
   haze: uniform(0.0078),
+  floor: uniform(0),                        // the height of the valley floor hereabouts
   skyTurn: uniform(0.42),
   skyGain: uniform(0.92),
+  skyTint: rgb(1, 1, 1),
+  lamp: uniform(0.35),                      // how brightly windows glow
 };
-const PEAK = 6;
+const PEAK = 6, DEPTH = 85;                       // the haze is a third as thick 85 m higher
 
-// What Blender baked: light on the ground, and light from above and below at
-// five heights in the air, so that anything standing in the valley picks up
-// the shade of the trees and the glow off the grass around it.
-const air = { up: null, down: null, height: null, ground: null, sun: null };
-export const lightCentre = uniform(new THREE.Vector3());
-export function useBake(V, when = 'day') {
-  const flat = (data, n, format, type = THREE.UnsignedByteType) => { const t = new THREE.DataTexture(data, n, n, format, type); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  const a = V.array(`${when}.air`), half = a.length / 2;
-  const box = (data) => { const t = new THREE.Data3DTexture(data, 64, 64, 5); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  air.up = box(a.slice(0, half)); air.down = box(a.slice(half));
-  air.ground = flat(new Uint8Array(V.array(`${when}.ground`)), 512, THREE.RGBAFormat); air.sun = flat(new Uint8Array(V.array(`${when}.sun`)), 1024, THREE.RedFormat);
-  air.height = flat(new Uint16Array(V.array('height')), 512, THREE.RedFormat, THREE.HalfFloatType);
-  return air;
-}
-const decode = (t) => t.rgb.mul(t.rgb).mul(PEAK);
-const onPlot = (P) => P.xz.div(256).add(0.5);
-export const groundHeight = (P) => texture(air.height, onPlot(P)).r;
-export const groundLight = (P) => decode(texture(air.ground, onPlot(P)));
-export const airLight = (P) => {
-  const h = max(P.y.sub(texture(air.height, onPlot(P)).level(0).r), 0), at = vec3(onPlot(P), log2(h.add(2)).sub(1.17).div(0.7075).add(0.5).div(5));
-  const off = smoothstep(118, 128, max(abs(P.x), abs(P.z)));
-  return { up: varying(mix(decode(texture3D(air.up, at).level(0)), day.skyLight.mul(0.8), off)), down: varying(mix(decode(texture3D(air.down, at).level(0)), day.bounce.mul(0.7), off)) };
+// Where the eye is, and how much of the ground around it is there in detail.
+export const lens = {
+  eye: uniform(new THREE.Vector3()), reach: uniform(1), origin: uniform(new THREE.Vector2()), size: uniform(10240),
+  jump: uniform(new THREE.Vector3()),            // how far everything was moved back this frame, see window.js
 };
-// Past the edge of the live shadow the baked one takes over.
+export const lightCentre = uniform(new THREE.Vector3());
+
+// The baked light. Blender worked it out for five hours of the day; boiled
+// down, a point keeps four numbers, and each hour has a table that turns them
+// into colour. Blending two tables blends the hours.
+const five = () => uniformArray(Array.from({ length: 5 }, () => new THREE.Vector4()), 'vec4');
+export const tables = { ground: five(), air: five() };
+const air = {};
+export function useGround(maps) { Object.assign(air, maps); }
+const decode = (t, table) => max(table.element(0).rgb.add(table.element(1).rgb.mul(t.x)).add(table.element(2).rgb.mul(t.y)).add(table.element(3).rgb.mul(t.z)).add(table.element(4).rgb.mul(t.w)), 0);
+export const onWindow = (P) => P.xz.div(512);                                          // the fine ground, which wraps
+export const onMap = (P) => P.xz.add(lens.origin).div(lens.size).add(0.5);             // the whole map, coarsely
+export const inReach = (P) => { const d = abs(P.xz.sub(lens.eye.xz)); return smoothstep(lens.reach, lens.reach.sub(14), max(d.x, d.y)); };
+const whole = (t) => t.r.add(t.g);
+export const groundHeight = (P) => mix(whole(texture(air.top, onMap(P)).level(0)), whole(texture(air.high, onWindow(P)).level(0)), inReach(P));
+export const groundLight = (P) => mix(day.skyLight.mul(0.62).add(day.sun.mul(0.02)), decode(texture(air.glow, onWindow(P)), tables.ground), inReach(P));
+export const airLight = (P) => {
+  const h = max(P.y.sub(whole(texture(air.high, onWindow(P)).level(0))), 0), at = vec3(onWindow(P), log2(h.add(2)).sub(1.17).div(0.7075).add(0.5).div(5)), off = inReach(P).oneMinus();
+  return { up: varying(mix(decode(texture3D(air.up, at).level(0), tables.air), day.skyLight.mul(0.8), off)), down: varying(mix(decode(texture3D(air.down, at).level(0), tables.air), day.bounce.mul(0.7), off)) };
+};
+// Past the edge of the live shadow a map of where the sun gets through takes
+// over, and hills shade whatever lies behind them.
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
-  const baked = texture(air.sun, onPlot(positionWorld)), s = mix(1, (corner ? baked.level(0) : baked).r, smoothstep(REACH * 0.86, REACH * 0.98, m));
+  const t = texture(air.slope, onWindow(positionWorld)), s = mix(1, (corner ? t.level(0) : t).b, smoothstep(REACH * 0.86, REACH * 0.98, m).mul(inReach(positionWorld)));
   return corner ? varying(s) : s;
 };
+const hillShade = () => varying(texture(air.hills, onMap(positionWorld)).level(0).r);
 
 export const skyAt = (sheet, dir, level = null) => {
   const uv = equirectUV(dir), t = texture(sheet, vec2(uv.x.add(day.skyTurn), clamp(uv.y.oneMinus().mul(2), 0.004, 0.985)));
   const s = (level === null ? t : t.level(level)).rgb;
-  return s.mul(s).mul(PEAK).mul(day.skyGain);
+  return s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint);
 };
 
 // Two looks into the shadow map where three.js takes five. The pattern turns
@@ -76,7 +83,9 @@ export const hazeColour = (dir) => {
 };
 export const hazeNode = Fn(() => {
   const ray = positionWorld.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
-  const thick = float(1).sub(exp(max(far.sub(14), 0).mul(day.haze).mul(-1)));
+  // The haze pools in the valleys and thins with height, so ridges stand clear.
+  const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = positionWorld.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
+  const thick = float(1).sub(exp(max(far.sub(14), 0).mul(day.haze).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
   return vec4(hazeColour(dir), thick.mul(0.93));
 });
 
@@ -85,7 +94,7 @@ export const hazeNode = Fn(() => {
 export class Surface extends THREE.LightingModel {
   constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky
   direct({ lightColor, reflectedLight }) {
-    if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
+    lightColor = lightColor.mul(hillShade()); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);
@@ -138,7 +147,9 @@ export const bump = Fn(([N, uv, map, amount]) => {
 });
 // Placing a vertex by hand hides its motion from the picture rebuild, which
 // would then distrust it and never settle. This tells it where the vertex was.
-export const placed = (now, before = null) => Fn(() => { const p = vec3(now).toVar(); positionPrevious.assign(before ?? p); return p; })();
+export const placed = (now, before = null) => Fn(() => { const p = vec3(now).toVar(); positionPrevious.assign(vec3(before ?? p).add(lens.jump)); return p; })();
+// The same for a shape that has its own place in the scene, which three.js follows by itself.
+export const shaped = (now, before = null) => Fn(() => { const p = vec3(now).toVar(); positionPrevious.assign(before ?? p); return p; })();
 export const flip = (n) => n.mul(faceDirection);
 
 export function buildLight(stage, sheet) {
@@ -168,10 +179,10 @@ export function buildLight(stage, sheet) {
     const texel = REACH * 2 / 2048 * 16, x = Math.round((camera.position.x + fwd.x * 22) / texel) * texel, z = Math.round((camera.position.z + fwd.z * 22) / texel) * texel;
     if (!force && Math.hypot(x - last.x, z - last.z) < 7) return false;
     last.set(x, 0, z); lightCentre.value.copy(last);
-    sun.target.position.copy(last); sun.position.copy(last).addScaledVector(day.toSun.value, 130);
+    last.y = camera.position.y - 1.6; lightCentre.value.y = last.y; sun.target.position.copy(last); sun.position.copy(last).addScaledVector(day.toSun.value, 130);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
     gather?.(camera, last, day.toSun.value, REACH);
     return sun.shadow.needsUpdate = true;
   };
-  return { sun, follow, casts(f) { gather = f; } };
+  return { sun, follow, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); scene.remove(sun, sun.target); } };
 }

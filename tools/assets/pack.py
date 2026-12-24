@@ -1,4 +1,4 @@
-"""Packs shapes, maps and the layout into public/valley/valley.bin + valley.json (game axes, y up)."""
+"""Packs shapes, maps and the layout into the map's own folder, public/maps/autumn (game axes, y up)."""
 import gzip
 from blend import *
 
@@ -51,41 +51,30 @@ for kind in ("props", "cliff"):
 z = np.load(f"{WORK}/rocks.npz")
 info["rockLayer"] = [int(z[f"r{k}layer"]) for k in range(13)]
 
-# The plot: a half-metre grid, thinned by Blender where the ground is even.
-land = np.load(f"{WORK}/land.npz"); H = land["height"]; n = 513; t = np.linspace(-128, 128, n)
 from scipy import ndimage
-gx, gz = np.meshgrid(t, t); y = ndimage.map_coordinates(H, [(gz + 128) * 4 - .5, (gx + 128) * 4 - .5], order=1, mode="nearest")
-i = np.arange(n * n).reshape(n, n); a, b, c, d = i[:-1, :-1].ravel(), i[:-1, 1:].ravel(), i[1:, 1:].ravel(), i[1:, :-1].ravel()
-fresh(); me = bpy.data.meshes.new("plot")
-me.vertices.add(n * n); me.vertices.foreach_set("co", np.column_stack([gx.ravel(), -gz.ravel(), y.ravel()]).astype(np.float32).ravel())
-F = np.column_stack([a, d, c, b]); me.loops.add(F.size); me.polygons.add(len(F)); me.loops.foreach_set("vertex_index", F.ravel().astype(np.int32)); me.polygons.foreach_set("loop_start", np.arange(0, F.size, 4, dtype=np.int32)); me.update(calc_edges=True); me.validate()
-o = bpy.data.objects.new("plot", me); bpy.context.scene.collection.objects.link(o)
-m = o.modifiers.new("t", "TRIANGULATE"); m = o.modifiers.new("d", "DECIMATE"); m.ratio = 30000 / (len(F) * 2)
-e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); e.calc_loop_triangles()
-V = np.empty(len(e.vertices) * 3, np.float32); e.vertices.foreach_get("co", V); V = V.reshape(-1, 3)
-T = np.empty(len(e.loop_triangles) * 3, np.int32); e.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3)
-put("plot.p", turn(V), 3, "f32"); put("plot.i", T, 1, "u32" if len(V) > 65535 else "u16"); print("plot", len(T), "triangles")
-
-# Far ground, trees beyond the plot, and the maps.
-q = np.load(f"{WORK}/outer.npz"); P = q["P"]; R, A = P.shape[:2]; F = []
-for r in range(R - 1):
-    for s in range(A): p0, p1, p2, p3 = r * A + s, r * A + (s + 1) % A, (r + 1) * A + (s + 1) % A, (r + 1) * A + s; F += [(p0, p3, p2), (p0, p2, p1)]
-put("outer.p", P.reshape(-1, 3), 3, "f32"); put("outer.i", np.array(F), 1, "u16"); put("far", q["far"], 6, "f32")
+land = np.load(f"{WORK}/land.npz"); H = land["height"]
 half = lambda m: (m[0::2, 0::2] + m[1::2, 0::2] + m[0::2, 1::2] + m[1::2, 1::2]) / 4
 put("height", half(H), 1, "f16")
-put("ground", np.dstack([np.clip(land["edge"] / 8 + .5, 0, 1), land["litter"], land["meadow"], land["canopy"]]).reshape(-1, 4) * 255 + .5, 4, "u8")
-put("worn", np.clip(land["worn"], 0, 1) * 255 + .5, 1, "u8")
-put("river", np.column_stack([land["path"][::20], land["width"][::20]]), 3, "f32")
+put("ground", np.dstack([half(np.clip(land["edge"] / 8 + .5, 0, 1)), half(land["litter"]), half(land["meadow"]), half(land["canopy"])]).reshape(-1, 4) * 255 + .5, 4, "u8")
+put("worn", half(np.clip(land["worn"], 0, 1)) * 255 + .5, 1, "u8")
 lay = json.load(open(f"{WORK}/layout.json")); r3 = lambda o: {k: round(v, 3) if isinstance(v, float) else v for k, v in o.items()}
-out = dict(index=index, info=info, eye=lay["eye"], **{k: [r3(o) for o in lay[k]] for k in ("trees", "shrubs", "rocks", "houses", "props", "cliffs")}, hero=lay["hero"], green=lay["green"], ways=lay["ways"])
-# Baked light: square root of light over 6, one set for each time of day.
-enc = lambda a: np.clip(np.sqrt(np.clip(a, 0, 6) / 6), 0, 1) * 255 + .5; rgba = lambda a, w: np.dstack([a.reshape(a.shape[0], -1, 3), w.reshape(a.shape[0], -1, 1)])
-for when in ("day",):
-    b = {k: np.load(f"{WORK}/bake_{when}_{k}.npy") for k in ("ground", "bounce", "sun", "volume")}
-    g = ndimage.gaussian_filter(b["ground"], (.7, .7, 0)) + ndimage.gaussian_filter(b["bounce"], (1.2, 1.2, 0)); g = g * .7 + (g @ np.array([.3, .55, .15]))[..., None] * .3; s = b["sun"]
-    put(f"{when}.ground", np.dstack([enc(g), np.full(g.shape[:2], 255.)]), 4, "u8"); put(f"{when}.sun", np.clip(s, 0, 1) * 255 + .5, 1, "u8")
-    calm = lambda a: a * .52 + (a @ np.array([.3, .55, .15]))[..., None] * .48     # leaf on leaf bounces come out redder than any painter would allow
-    v = calm(ndimage.gaussian_filter(b["volume"], (0, .4, .6, .6, 0))); put(f"{when}.air", np.concatenate([enc(v), np.full((*v.shape[:4], 1), 255.)], -1), 4, "u8")
-json.dump(out, open(f"{OUT}/valley.json", "w"), separators=(",", ":"))
-with open(f"{OUT}/valley.bin", "wb") as f: f.write(gzip.compress(bytes(blob), 9, mtime=0))
-print("shapes", round(len(blob) / 1e6, 1), "MB, packed", round(os.path.getsize(f"{OUT}/valley.bin") / 1e6, 1), "MB")
+
+# The whole map, coarsely. Heights are stored as steps from their neighbour, which pack far smaller.
+W = np.load(f"{WORK}/world.npz"); J = json.load(open(f"{WORK}/world.json")); T = W["height"]; lo, hi = float(T.min()), float(T.max()); q = np.round((T - lo) / (hi - lo) * 65535).astype(np.int64)
+d = q.copy(); d[:, 1:] = q[:, 1:] - q[:, :-1]; d[1:, 0] = q[1:, 0] - q[:-1, 0]; d &= 65535; put("top.low", d & 255, 1, "u8"); put("top.high", d >> 8, 1, "u8"); put("cover", W["cover"].reshape(-1, 4) * 255 + .5, 4, "u8")
+rough = np.load(f"{WORK}/wide.npz")["rough"]; k = 512; b_ = 64; R = rough[:k + b_, :k + b_].copy(); f = np.linspace(0, 1, b_); R[:b_] = R[:b_] * f[:, None] + R[k:k + b_] * (1 - f)[:, None]; R[:, :b_] = R[:, :b_] * f + R[:, k:k + b_] * (1 - f)
+put("rough", np.clip(R[:k, :k] * 40, -127, 127), 1, "i8")
+for i in range(J["rivers"]): put(f"river{i}", W[f"r{i}"], 4, "f32")
+for i in range(J["ways"]): put(f"way{i}", W[f"w{i}"], 2, "f32")
+for i, w in enumerate(lay["ways"]):                               # the plot's own paths carry on into the map's
+    put(f"way{J['ways'] + i}", np.array(w), 2, "f32")
+fit = np.load(f"{WORK}/light.npz")
+for k in ("ground", "air"): put(f"fit.{k}", fit[k], 8, "f32")
+put("home.glow", fit["glow"], 4, "u8"); put("home.air", fit["homeair"], 4, "u8")
+place = min(range(len(J["hamlets"])), key=lambda i: 0 if J["hamlets"][i].get("home") else 1)
+for h in lay["houses"]: h["hamlet"] = J["hamlets"][0]["name"]
+out = dict(name="Autumn valley", size=J["size"], low=lo, high=hi, rivers=J["rivers"], ways=J["ways"] + len(lay["ways"]), index=index, info=info, eye=lay["eye"], light=json.load(open(f"{WORK}/light.json")), hamlets=[r3(o) for o in J["hamlets"]],
+           **{k: [r3(o) for o in lay[k]] for k in ("trees", "shrubs", "rocks")}, houses=[r3(o) for o in lay["houses"] + J["houses"] + J["bridges"]], props=[r3(o) for o in lay["props"] + J["props"]], cliffs=[r3(o) for o in lay["cliffs"] + J["cliffs"]])
+json.dump(out, open(f"{OUT}/map.json", "w"), separators=(",", ":"))
+with open(f"{OUT}/map.bin", "wb") as f: f.write(gzip.compress(bytes(blob), 9, mtime=0))
+print("shapes and maps", round(len(blob) / 1e6, 1), "MB, packed", round(os.path.getsize(f"{OUT}/map.bin") / 1e6, 1), "MB")

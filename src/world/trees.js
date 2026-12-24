@@ -2,9 +2,9 @@
 // Past `FAR` metres: a picture of the same tree, all drawn in one go.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal,
+  Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
-import { surface, bump, flip, day, placed, airLight } from './light.js';
+import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch } from './crowd.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
@@ -13,13 +13,13 @@ const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02,
 
 const fr = new THREE.Frustum(), pv = new THREE.Matrix4();
 
-export function buildTrees(stage, V) {
+export function buildTrees(stage, V, ground) {
   const { leaves_c, leaves_n, wood_c, wood_n, far_c, far_n } = V.tex, info = V.layout.info;
   const world = turned, inWorld = place;
 
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
   const uv = varying(attribute('uv', 'vec2')), n4 = attribute('norm', 'vec4'), N0 = varying(world(n4.xyz)), shade = varying(n4.w), layer = int(varying(float(attribute('layer', 'uvec4').x)).add(0.5));
-  const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(0.9)).depth(int(5));
+  const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(461 / 512)).depth(int(5));
   // Up close the scan's own bark is too coarse for a big trunk, so a tiling
   // bark is laid over it from the side and the front.
   const pl = varying(positionGeometry.mul(row.live.x).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
@@ -59,69 +59,98 @@ export function buildTrees(stage, V) {
   }
   const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
 
-  const plants = [...V.layout.trees, ...V.layout.shrubs].map((t, i) => {
-    const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
-    const r = (k) => { const v = Math.sin((i + 1) * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
-    const base = TINT[t.a], b = 0.86 + r(1) * 0.3, tint = new THREE.Vector3(base[0] * b, base[1] * b * (0.92 + r(2) * 0.16), base[2] * b);
+  // Trees come and go with the ground they stand on.
+  const byTile = new Map(); let plants = [], close = [];
+  const make = (t) => {
+    const x = t.x - ground.ox, z = t.z - ground.oz, lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
+    const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
+    const base = TINT[t.a], b = 0.86 + r(1.3) * 0.3, g = 0.92 + r(2.1) * 0.16, tint = new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);
     const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
-    return { t, tint, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, phase: r(3) * 6.283, push: new THREE.Vector3() };
-  });
-
-  // --- pictures: every tree past FAR, and the woods on the hills -----------
-  const far = V.array('far'), nf = far.length / 6, count = nf + V.layout.trees.length;
-  const quadFar = new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
-  const list = () => {
-    const data = new Float32Array(count * 12), buffer = new THREE.InstancedInterleavedBuffer(data, 12), g = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position', quadFar); g.setIndex(quadIndex);
-    ['at', 'look', 'hue'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
-    let n = 0;
-    const add = (x, y, z, size, kind, colour, yaw, r, g, b) => { data.set([x, y, z, size, kind, colour, yaw, 1, r, g, b, 0], n * 12); n++; };
-    for (let i = 0; i < nf; i++) {
-      const [x, y, z, h, c, r] = far.subarray(i * 6, i * 6 + 6), k = r < 0.3 ? 1 : 0, K = info[k ? 'spread' : 'maple'], T = TINT[c], b = 0.8 + ((r * 91.7) % 1) * 0.35;
-      add(x, y - 0.1, z, h * K.span / K.height, k, c, (r * 57.3) % 1 * 6.283, T[0] * b, T[1] * b, T[2] * b);
-    }
-    return { g, start() { n = nf; }, tree({ t, tint }) { add(t.x, t.y, t.z, info[t.kind].span * t.scale, t.kind === 'spread' ? 1 : 0, t.a, t.yaw, tint.x, tint.y, tint.z); }, done() { g.instanceCount = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(nf * 12, (n - nf) * 12); buffer.needsUpdate = true; } };
+    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, phase: r(3.7) * 6.283, push: new THREE.Vector3() };
   };
-  const seen = list(), mirrored = list();
-  const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), U = attribute('hue', 'vec4');
-  const eye = uniform(new THREE.Vector3());               // the real eye, also while the reflection is drawn
-  const to = eye.sub(A.xyz), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.z), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
-  const cell = K.x.mul(16).add(K.y.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
+  const relist = () => { plants = [...byTile.values()].flat(); woods.stale = true; };
+  ground.on('tile', (t) => { byTile.set(t, t.plants.map(make)); relist(); });
+  ground.on('drop', (t) => { byTile.delete(t); relist(); });
+  ground.on('shift', (dx, dz) => { for (const p of plants) { p.x -= dx; p.z -= dz; p.matrix.elements[12] -= dx; p.matrix.elements[14] -= dz; p.ball.center.x -= dx; p.ball.center.z -= dz; } woods.stale = true; });
+
+  // --- pictures: every tree past FAR, and the woods to the horizon ----------
+  // Past the fine ground the same woods go on in wider and wider squares, one
+  // larger picture for each.
+  const WOODS = [{ cell: 11.5, from: 186, to: 430 }, { cell: 23, from: 415, to: 960 }, { cell: 50, from: 930, to: 2300 }, { cell: 112, from: 2230, to: 5200 }], ROOM = 13000, COLS = 8;
+  const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
+  fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); fg.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+  const blocks = new Map(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera(), last = [1e9, 0, 9, 9];
+  // One square block of far woods: rows measured from its own corner.
+  const block = (w, L, i, j) => {
+    const key = `${L},${i},${j}`; let b = blocks.get(key); if (b) return b;
+    const rows = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }; let top = -1e9, low = 1e9;
+    for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
+      const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || Math.max(Math.abs(t.x), Math.abs(t.z)) < 124) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
+      const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * Math.max(1, w.cell / 11.5) ** 0.92, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
+      rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, 0.80 + v * 0.35, 0.92 + (v * 7 % 1) * 0.16);
+    }
+    blocks.set(key, b = { rows: new Float32Array(rows), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
+    return b;
+  };
+  const woods = {
+    stale: true,
+    fill(camera, yaw, pitch) {
+      const { x, z } = camera.position; if (!this.stale && Math.hypot(x - last[0], z - last[1]) < 5 && Math.abs(yaw - last[2]) < 0.12 && Math.abs(pitch - last[3]) < 0.15) return;
+      this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0;
+      wide.copy(camera, false); wide.clearViewOffset(); wide.fov = Math.min(120, camera.fov + 16); wide.far = 9000; wide.updateProjectionMatrix(); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
+      for (const p of plants) {
+        if (!p.picture || n >= ROOM) continue; const d = Math.hypot(p.x - x, p.z - z); if (d > 200 || !fr.intersectsSphere(p.ball)) continue;
+        // Near ones are drawn in full for the eye; only the stream mirrors their picture.
+        const o = n++ * COLS; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = info[p.t.kind].span * p.t.scale; data[o + 4] = (p.t.kind === 'spread' ? 4 : 0) + p.t.a; data[o + 5] = p.t.yaw; data[o + 6] = p.bright; data[o + 7] = p.green;
+      }
+      WOODS.forEach((w, L) => {
+        const S = w.cell * 8, wx = x + ground.ox, wz = z + ground.oz, R = Math.ceil(w.to / S), ci = Math.floor(wx / S), cj = Math.floor(wz / S);
+        for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
+          const mx = (i + 0.5) * S - wx, mz = (j + 0.5) * S - wz, d = Math.hypot(mx, mz); if (d > w.to + S * 0.7 || d < w.from - S * 0.72) continue;
+          ball.center.set(mx + x, camera.position.y, mz + z); ball.radius = S * 0.72 + 60; if (!fr.intersectsSphere(ball) && Math.abs(pitch) < 0.5) continue;
+          const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!b.rows.length || !fr.intersectsSphere(ball)) continue;
+          const m = Math.min(ROOM - n, b.rows.length / COLS); data.set(m * COLS < b.rows.length ? b.rows.subarray(0, m * COLS) : b.rows, n * COLS); const ax = i * S - ground.ox, az = j * S - ground.oz; for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } n += m;
+        }
+      });
+      fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true;
+    },
+  };
+  const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), eye = lens.eye;               // the real eye, also while the reflection is drawn
+  const code = K.x, band = floor(code.div(8)), kindOf = floor(code.mod(8).div(4)), leaf4 = code.mod(4), bands = uniformArray([new THREE.Vector2(FAR, 196), ...WOODS.map((w) => new THREE.Vector2(w.from, w.to))], 'vec2'), tones = uniformArray(TINT.map((c) => new THREE.Vector3(...c)), 'vec3');
+  const to = eye.sub(A.xyz), away0 = length(to.xz), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.y), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
+  // Each band of woods grows out of the ground as the one before it ends.
+  const span = bands.element(int(band)), wake = smoothstep(span.x, span.x.mul(1.05), away0).mul(smoothstep(span.y, span.y.mul(0.955), away0)), mirrored = step(0.05, length(cameraPosition.sub(eye)));
+  const own = mix(step(FAR, away0), step(13, away0), mirrored).mul(smoothstep(span.y, span.y.mul(0.955), away0)), Aw = A.w.mul(select(band.lessThan(0.5), own, wake));
+  const cell = kindOf.mul(16).add(leaf4.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
   const right = vec3(dir.y, 0, dir.x.negate()), fq = positionGeometry.xy;
   const fuv = varying(vec2(cx.add(fq.x.mul(0.98)).add(0.5).div(8), cy.add(1).sub(fq.y.mul(0.98).add(0.005)).div(4)));
-  const pic = texture(far_c, fuv), pn = texture(far_n, fuv), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.z);
+  const pic = texture(far_c, fuv), pn = texture(far_n, fuv), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
-  const fraw = pic.rgb.mul(varying(U.xyz)), away = varying(smoothstep(45, 190, eye.sub(A.xyz).length()));
+  const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), fraw = pic.rgb.mul(hueOf), away = varying(smoothstep(45, 190, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(0.8), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(A.w))).add(vec3(0, fq.y.mul(A.w), 0)));
-  const show = (g, name, layer) => { const o = new THREE.Mesh(g, farMat); o.frustumCulled = false; o.name = name; o.layers.set(layer); stage.scene.add(o); return o; };
-  const pictures = show(seen.g, 'far trees', 0);
-  show(mirrored.g, 'mirrored trees', 2);                    // the stream mirrors pictures of all but the nearest trees
+  farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(Aw))).add(vec3(0, fq.y.mul(Aw), 0)));
+  const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 
   return {
-    pictures, plants, eye, crown, near: every.map((b) => b.mesh),
+    pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; },
     // Which trees are near enough to be real, and how finely. Runs when the eye
     // has moved a step or so.
     pick(x, z) {
-      seen.start(); mirrored.start();
+      close = [];
       for (const p of plants) {
-        const { t } = p, d = Math.hypot(t.x - x, t.z - z), st = STEPS[t.kind];
-        p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9);
-        if (p.picture && !p.near) seen.tree(p);
-        if (p.picture && !p.mirror) mirrored.tree(p);
-        const L = st.findIndex((s) => d < s); p.level = L < 0 ? 3 : L;
+        const d = Math.hypot(p.x - x, p.z - z); p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9); if (!p.near) continue;
+        const L = STEPS[p.t.kind].findIndex((s) => d < s); p.level = L < 0 ? 3 : L; close.push(p);
       }
-      seen.done(); mirrored.done();
     },
     // Lists the near trees in view. Runs every frame: a few dozen rows.
-    show(camera) {
-      fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+    show(camera, frustum, yaw, pitch) {
+      woods.fill(camera, yaw, pitch);
       for (const b of every) b.start();
-      for (const p of plants) {
-        if (p.near && fr.intersectsSphere(p.ball)) for (const b of lists[p.t.kind].eye[p.level]) b.add(p);
+      for (const p of close) {
+        if (frustum.intersectsSphere(p.ball)) for (const b of lists[p.t.kind].eye[p.level]) b.add(p);
         if (p.mirror) for (const b of lists[p.t.kind].mirror) b.add(p);
       }
       for (const b of every) b.done();

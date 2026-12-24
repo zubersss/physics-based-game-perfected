@@ -6,7 +6,7 @@ import numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RAW = os.path.join(ROOT, "assets", "raw")
 WORK = os.path.join(RAW, "work")          # things made on the way, not committed
-OUT = os.path.join(ROOT, "public", "valley")
+OUT = os.path.join(ROOT, "public", "maps", "autumn")
 os.makedirs(WORK, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 
 

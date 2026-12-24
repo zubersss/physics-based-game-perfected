@@ -11,7 +11,11 @@ from blend import *
 from mathutils import Vector
 
 when, what = sys.argv[1], sys.argv[2]
-DAYS = dict(day=dict(to_sun=(-.80, .585, -.13), sun=(8.2, 6.6, 4.4), sky=(1.10, 1.16, 1.42)))
+DAYS = dict(day=dict(to_sun=(-.80, .585, -.13), sun=(8.2, 6.6, 4.4), sky=(1.10, 1.16, 1.42)),
+            morning=dict(to_sun=(.80, .34, -.50), sun=(7.4, 5.0, 3.0), sky=(.84, .94, 1.32)),
+            noon=dict(to_sun=(-.18, .86, -.48), sun=(9.4, 8.3, 6.6), sky=(1.14, 1.28, 1.62)),
+            sunset=dict(to_sun=(-.93, .17, -.33), sun=(7.6, 3.2, 1.05), sky=(.76, .64, .94)),
+            night=dict(to_sun=(-.42, .62, -.66), sun=(.42, .58, .95), sky=(.085, .125, .25)))         # the moon
 HEIGHTS = [.25, 1.6, 4.0, 8.0, 14.0]
 D = DAYS[when]; sc = fresh(); lay = json.load(open(f"{WORK}/layout.json")); land = np.load(f"{WORK}/land.npz"); H = land["height"]; rng = np.random.default_rng(4)
 from scipy import ndimage

@@ -1,0 +1,33 @@
+// The hours of the day. Each hour has a sun, a sky and Blender's table of
+// baked light; in between, everything is blended.
+import * as THREE from 'three/webgpu';
+import { day, tables } from './light.js';
+
+const HOURS = {
+  morning: { at: 7, to: [0.80, 0.34, -0.50], sun: [7.4, 5.0, 3.0], sky: [0.84, 0.94, 1.32], bounce: [0.70, 0.56, 0.42], haze: [0.46, 0.40, 0.46], low: [0.98, 0.86, 0.80], fill: 1.5, thick: 0.0105, gain: 0.86, tint: [1.06, 0.98, 0.94], lamp: 0.5, expose: 0.58 },
+  noon: { at: 12, to: [-0.18, 0.86, -0.48], sun: [9.4, 8.3, 6.6], sky: [1.14, 1.28, 1.62], bounce: [1.05, 0.88, 0.58], haze: [0.40, 0.42, 0.52], low: [0.86, 0.95, 1.05], fill: 1.5, thick: 0.0066, gain: 1.0, tint: [0.96, 1.0, 1.06], lamp: 0.12, expose: 0.50 },
+  day: { at: 15.5, to: [-0.80, 0.585, -0.13], sun: [8.2, 6.6, 4.4], sky: [1.10, 1.16, 1.42], bounce: [0.95, 0.74, 0.46], haze: [0.37, 0.35, 0.45], low: [0.86, 0.92, 0.98], fill: 1.55, thick: 0.0078, gain: 0.92, tint: [1, 1, 1], lamp: 0.35, expose: 0.55 },
+  sunset: { at: 18.5, to: [-0.93, 0.17, -0.33], sun: [7.6, 3.2, 1.05], sky: [0.76, 0.64, 0.94], bounce: [0.62, 0.36, 0.26], haze: [0.50, 0.29, 0.34], low: [1.25, 0.62, 0.36], fill: 1.6, thick: 0.0092, gain: 0.62, tint: [1.30, 0.78, 0.72], lamp: 1.1, expose: 0.66 },
+  night: { at: 23, to: [-0.42, 0.62, -0.66], sun: [0.42, 0.58, 0.95], sky: [0.085, 0.125, 0.25], bounce: [0.045, 0.055, 0.085], haze: [0.030, 0.045, 0.095], low: [0.055, 0.085, 0.17], fill: 1.7, thick: 0.0088, gain: 0.085, tint: [0.62, 0.86, 1.5], lamp: 1.0, expose: 1.35 },
+};
+const ORDER = ['morning', 'noon', 'day', 'sunset', 'night'];
+const mix = (a, b, t) => a + (b - a) * t, lerp = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
+
+export class Hours {
+  constructor(stage, V, ground) { this.stage = stage; this.V = V; this.ground = ground; this.time = 15.5; this.speed = 0; this.moved = false; this.lamp = null; this.last = null; }
+  // An hour by name, or by the clock.
+  set(when) { this.time = typeof when === 'string' ? HOURS[when].at : ((when % 24) + 24) % 24; this.apply(); }
+  apply() {
+    const t = this.time; let i = ORDER.findIndex((k) => t < HOURS[k].at); if (i < 0) i = 0; const a = ORDER[(i + 4) % 5], b = ORDER[i], A = HOURS[a], B = HOURS[b], span = (B.at - A.at + 24) % 24, f0 = ((t - A.at + 24) % 24) / span;
+    // Dawn and dusk come quickly; the night itself holds.
+    const night = a === 'night' || b === 'night', f = night ? (b === 'night' ? Math.min(1, f0 / 0.42) : Math.max(0, (f0 - 0.66) / 0.34)) : f0, k = f * f * (3 - 2 * f), c = (q) => lerp(A[q], B[q], k), n = (q) => mix(A[q], B[q], k);
+    // Between sun and moon the light fades out low, turns, and fades in again.
+    let to, dim = 1; if (night) { const half = k < 0.5 ? (b === 'night' ? A : HOURS.night) : b === 'night' ? HOURS.night : B; to = [...half.to]; dim = Math.abs(k - 0.5) * 2; } else to = lerp(A.to, B.to, k);
+    const l = Math.hypot(...to); to = to.map((v) => v / l); const sun = night ? (k < 0.5 ? A.sun : B.sun).map((v) => v * dim) : c('sun');
+    day.toSun.value.set(...to); day.sun.value.setRGB(...sun); day.skyLight.value.setRGB(...c('sky')); day.bounce.value.setRGB(...c('bounce')); day.hazeNear.value.setRGB(...c('haze')); day.skyLow.value.setRGB(...c('low')); day.fill.value = n('fill'); day.haze.value = n('thick'); day.skyGain.value = n('gain'); day.skyTint.value.setRGB(...c('tint')); this.stage.exposure.value = n('expose'); day.lamp.value = n('lamp');
+    const L = this.V.layout.light; for (const w of ['ground', 'air']) tables[w].array.forEach((v, q) => { const x = L[w][a][q], y = L[w][b][q]; v.set(mix(x[0], y[0], k), mix(x[1], y[1], k), mix(x[2], y[2], k), 0); });
+    // The far shade is worked out again only when the sun has moved a little way.
+    if (!this.last || this.last[0] * to[0] + this.last[1] * to[1] + this.last[2] * to[2] < 0.9996) { this.last = to; this.ground.sun = to; this.moved = true; if (this.ground.tiles.size) this.ground.relight(); }
+  }
+  update(dt) { if (this.speed) { this.time = (this.time + dt * this.speed) % 24; this.apply(); } }
+}

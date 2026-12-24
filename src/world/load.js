@@ -15,10 +15,10 @@ async function unpack(url) {
   return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-export async function loadValley(stage, base = 'valley/') {
+export async function loadMap(stage, base) {
   const loader = new KTX2Loader().detectSupport(stage.renderer);
   const [layout, blob, ...textures] = await Promise.all([
-    fetch(`${base}valley.json`).then((r) => r.json()), unpack(`${base}valley.bin`),
+    fetch(`${base}map.json`).then((r) => r.json()), unpack(`${base}map.bin`),
     ...Object.keys(SHEETS).map((n) => loader.loadAsync(`${base}${n}.ktx2`)),
   ]);
   loader.dispose();
@@ -43,14 +43,14 @@ export async function loadValley(stage, base = 'valley/') {
     g.setIndex(attr(`${name}.i`));
     return g;
   };
-  return { layout, tex, format, array, attr, shape };
-}
-
-// Reads a square map of the plot (256 m wide, centred) at any point, smoothly.
-export function mapReader(data, size, channels = 1, channel = 0) {
-  return (x, z) => {
-    const u = Math.min(size - 1.001, Math.max(0, (x + 128) / 256 * size - 0.5)), v = Math.min(size - 1.001, Math.max(0, (z + 128) / 256 * size - 0.5));
-    const i = u | 0, j = v | 0, a = u - i, b = v - j, at = (p, q) => data[(q * size + p) * channels + channel];
-    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
-  };
+  // What the ground workers need to know: the whole map, coarsely, and the
+  // hand-made plot in the middle of it.
+  const { size, low, high, info } = layout, lo = array('top.low'), hi = array('top.high'), n = Math.round(Math.sqrt(lo.length)), height = new Float32Array(n * n), k = (high - low) / 65535; let start = 0;
+  for (let j = 0; j < n; j++) { let v = start; for (let i = 0; i < n; i++) { const o = j * n + i, d = lo[o] | (hi[o] << 8); v = (v + d) & 65535; if (!i) start = v; height[o] = low + v * k; } }
+  const own = array('height'), home = { height: new Float32Array(own.length), ground: array('ground').slice(), worn: array('worn').slice(), glow: array('home.glow').slice(), air: array('home.air').slice(), trees: layout.trees, shrubs: layout.shrubs, rocks: layout.rocks };
+  for (let i = 0; i < own.length; i++) home.height[i] = THREE.DataUtils.fromHalfFloat(own[i]);
+  const each = (name, count) => Array.from({ length: count }, (_, i) => array(name + i).slice());
+  const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2'].map((q) => [q, info[q]])), home, fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } };
+  const rocks = info.rockLayer.map((_, q) => [0, 1, 2, 3].map((L) => Object.fromEntries(['p', 'n', 'u', 'i'].map((a) => [a, array(`rock${q}_${L}.${a}`).slice()]))));
+  return { layout, tex, format, array, attr, shape, atlas, rocks, dispose() { for (const t of Object.values(tex)) t.dispose(); } };
 }
