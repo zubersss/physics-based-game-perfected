@@ -10,3 +10,4 @@ assets/raw/
 # The reference paintings are private to their owner.
 assets/paintings/*
 !assets/paintings/README.md
+__pycache__/

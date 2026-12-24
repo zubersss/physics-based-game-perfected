@@ -1,0 +1,49 @@
+// Small things in great numbers. The plot is cut into squares; the squares in
+// view are copied into one list, thinning with distance, so everything of one
+// kind on screen is a single draw call.
+import * as THREE from 'three/webgpu';
+
+export const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera();
+
+export class Scatter {
+  // make(r, x0, z0, size, out) pushes `stride` numbers a piece; number `scaleAt` is its size.
+  constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11 }) {
+    Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed });
+    this.data = new Float32Array(most * stride);
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.DynamicDrawUsage);
+    this.tiles = new Map(); this.last = [1e9, 0, 9, 9];
+    this.geometry = new THREE.InstancedBufferGeometry();
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    this.geometry.setAttribute('at', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); this.geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4));
+  }
+  square(i, j) {
+    const key = i * 4096 + j; let t = this.tiles.get(key);
+    if (!t) { const out = []; this.make(random(i * 7919 + j * 104729 + this.seed), i * this.tile, j * this.tile, this.tile, out); this.tiles.set(key, t = new Float32Array(out)); }
+    return t;
+  }
+  // Refill the list when the view has moved enough to matter.
+  fill(camera, yaw, pitch) {
+    const { x, z } = camera.position, L = this.last, { tile, stride, reach } = this;
+    if (Math.hypot(x - L[0], z - L[1]) < 0.8 && Math.abs(yaw - L[2]) < 0.06 && Math.abs(pitch - L[3]) < 0.08) return;
+    this.last = [x, z, yaw, pitch];
+    wide.copy(camera, false); wide.clearViewOffset(); wide.fov = camera.fov + 9; wide.updateProjectionMatrix(); wide.updateMatrixWorld();
+    fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
+    const R = Math.ceil(reach / tile), ci = Math.floor(x / tile), cj = Math.floor(z / tile), end = 124 / tile, seen = [];
+    for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
+      if (Math.abs(i + 0.5) > end || Math.abs(j + 0.5) > end) continue;
+      const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - x, cz - z); if (d > reach) continue;
+      ball.center.set(cx, this.height(cx, cz), cz); ball.radius = tile * 0.9;
+      if (d < tile * 1.3 || fr.intersectsSphere(ball)) seen.push([d, i, j]);
+    }
+    seen.sort((a, b) => a[0] - b[0]);
+    let n = 0;
+    for (const [d, i, j] of seen) {
+      const t = this.square(i, j), near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;
+      this.data.set(t.subarray(0, m * stride), n * stride);
+      const grow = share ** -this.swell; if (grow > 1.02) for (let k = 0; k < m; k++) this.data[(n + k) * stride + this.scaleAt] *= grow;
+      n += m;
+    }
+    this.geometry.instanceCount = n; this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, n * stride); this.buffer.needsUpdate = true;
+  }
+}

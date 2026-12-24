@@ -4,12 +4,12 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform,
 } from 'three/tsl';
-import { surface, bump, flip, day } from './light.js';
+import { surface, bump, flip, day, placed } from './light.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
 const SHARE = [0.68, 0.42, 0.27, 0.18], GROW = [0.9, 1.1, 1.36, 1.65];
 // gold, orange, red, green
-const TINT = [[1.30, 0.94, 0.36], [1.36, 0.92, 0.30], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
+const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
 export function buildTrees(stage, V) {
   const { leaves_c, leaves_n, wood_c, wood_n, far_c, far_n } = V.tex, info = V.layout.info;
@@ -18,12 +18,17 @@ export function buildTrees(stage, V) {
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
   const uv = varying(attribute('uv', 'vec2')), n4 = attribute('norm', 'vec4'), N0 = varying(world(n4.xyz)), shade = varying(n4.w), layer = int(varying(float(attribute('layer', 'uvec4').x)).add(0.5));
   const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(0.9)).depth(int(5));
+  // Up close the scan's own bark is too coarse for a big trunk, so a tiling
+  // bark is laid over it from the side and the front.
+  const pl = varying(positionGeometry.mul(userData('size', 'float')).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
+  const bz = pl.zy.mul(vec2(1, -1)), bx = pl.xy.mul(vec2(1, -1)), six = int(6);
+  const tile = mix(texture(wood_c, bx).depth(six).bias(-0.5), texture(wood_c, bz).depth(six).bias(-0.5), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
   const Nw = normalize(N0), foot = userData('foot', 'float'), up = positionWorld.y.sub(foot);
   const mossy = smoothstep(0.45, 0.8, Nw.y.mul(0.45).add(smoothstep(3.6, 0.4, up).mul(0.55)).add(rel.x.sub(0.5).mul(0.5)).add(dot(Nw, day.toSun).mul(-0.12)));
-  const woodColour = mix(bark.rgb.mul(vec3(1.25, 1.02, 0.80)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
-  const woodMat = surface({ colour: vec4(woodColour, 1), normal: bump(Nw, uv, rel.xy, float(1.0)), ao: shade.mul(0.6).add(0.4), open: float(0.95) });
+  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.25, 1.02, 0.86)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
+  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(world(vec3(sideOn.oneMinus(), 0, sideOn)).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.6).add(0.4), open: float(0.95) });
   const wide = userData('wide', 'float');
-  woodMat.positionNode = positionGeometry.add(n4.xyz.mul(wide.mul(smoothstep(3.4, 0.6, positionGeometry.y))));
+  woodMat.positionNode = placed(positionGeometry.add(n4.xyz.mul(wide.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));
 
   // --- leaves: each card is a twig picture; its shape follows the crown ---
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4');
@@ -39,7 +44,7 @@ export function buildTrees(stage, V) {
   const lc = leaf.rgb.mul(tint);
   const kind = lc.mul(1.6).add(0.75);                         // light bounced leaf to leaf takes on their colour
   const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.62).add(0.38).mul(kind) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
-  leafMat.positionNode = card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size)));
+  leafMat.positionNode = placed(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size))));
 
   const quad = new THREE.BufferAttribute(new Float32Array([-0.36, 0, 0, 0.36, 0, 0, 0.36, 1, 0, -0.36, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
   const kinds = {};
@@ -61,7 +66,7 @@ export function buildTrees(stage, V) {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((i + 1) * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
     const base = TINT[t.a], b = 0.86 + r(1) * 0.3, tint = new THREE.Vector3(base[0] * b, base[1] * b * (0.92 + r(2) * 0.16), base[2] * b);
-    const data = { a: t.a, b: t.b, mix: t.mix, tint, grow: 1, foot: t.y, wide: (t.wide - 1) * 0.11 };
+    const data = { a: t.a, b: t.b, mix: t.mix, tint, grow: 1, foot: t.y, size: t.scale, wide: (t.wide - 1) * 0.11 };
     const mesh = (mat, leaf) => { const o = new THREE.Mesh(kinds[t.kind][3][leaf ? 'leaves' : 'wood'], mat); o.matrixAutoUpdate = false; o.matrix.copy(m); o.matrixWorld.copy(m); o.castShadow = true; o.receiveShadow = true; o.layers.enable(2); Object.assign(o.userData, data); group.add(o); return o; };
     return { t, tint, wood: mesh(woodMat), leaves: mesh(leafMat, true), picture: t.kind === 'maple' || t.kind === 'spread', level: -1 };
   });
@@ -89,7 +94,7 @@ export function buildTrees(stage, V) {
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
   const fc = pic.rgb.mul(varying(U.xyz));
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(1.2), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.35).mul(fc.mul(1.6).add(0.75)) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  farMat.positionNode = A.xyz.add(right.mul(fq.x.mul(A.w))).add(vec3(0, fq.y.mul(A.w), 0));
+  farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(A.w))).add(vec3(0, fq.y.mul(A.w), 0)));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.layers.enable(2); pictures.name = 'far trees'; pictures.receiveShadow = false;
   stage.scene.add(pictures);
 

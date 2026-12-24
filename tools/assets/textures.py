@@ -86,6 +86,16 @@ elif WHAT == "plants":
     c, d = atlas("plant", 8, 2, 1024, 512); write("plants_c", [c], True); write("plants_n", [d], False, 2)
 elif WHAT == "far":
     c, d = atlas("far", 32, 8, 256, 256); write("far_c", [c], True); write("far_n", [d], False, 1.5)
+elif WHAT == "fallen":                                              # sixteen single leaves for the ground and the stream
+    L = json.load(open(f"{RAW}/leaves.json")); by = {g: [l for l in L if l["group"] == g] for g in ("gold", "orange", "red", "green")}
+    pickd = by["gold"][:6] + by["orange"][:5] + by["red"][:4] + by["green"][:1]; C, A = np.zeros((1024, 1024, 3), np.float32), np.zeros((1024, 1024), np.float32)
+    for i, l in enumerate(pickd):
+        d = f"{AC}/{l['sheet']}/{l['sheet']}_2K-JPG"; b = l["box"]; im = Image.open(d + "_Color.jpg").convert("RGB"); w, h = im.size; box = (int(b[0] * w), int((1 - b[3]) * h), int(b[2] * w), int((1 - b[1]) * h))
+        c, a = im.crop(box), Image.open(d + "_Opacity.jpg").convert("L").crop(box)
+        if l["stem"] == "left": c, a = c.rotate(90, expand=True), a.rotate(90, expand=True)
+        k = 244 / max(c.size); size = (round(c.width * k), round(c.height * k)); c, a = c.resize(size, Image.LANCZOS), a.resize(size, Image.LANCZOS)
+        x, y = (i % 4) * 256 + (256 - size[0]) // 2, (i // 4) * 256 + (256 - size[1]) // 2; C[y:y + size[1], x:x + size[0]] = np.asarray(c, np.float32) / 255; A[y:y + size[1], x:x + size[0]] = np.asarray(a, np.float32) / 255
+    write("fallen_c", [mips(spread_colour(C, A), A, True, (4, 4))], True)
 elif WHAT == "wood":
     t = lambda s, f: f"{PH}/{s}/textures/{f}"
     sets = [("tree_small_02", "tree_small_02_diff_2k.jpg", "tree_small_02_nor_gl_2k.exr", "tree_small_02_rough_2k.exr"),
@@ -97,6 +107,8 @@ elif WHAT == "wood":
     D = [mips(np.dstack([read(t(s, n), 1024)[..., :2], read(t(s, r), 1024, True)]), None, False) for s, _, n, r in sets]
     m = f"{AC}/Moss002/Moss002_2K-JPG_"
     C.append(mips(read(m + "Color.jpg", 1024))); D.append(mips(np.dstack([read(m + "NormalGL.jpg", 1024)[..., :2], read(m + "Roughness.jpg", 1024, True)]), None, False))
+    b = f"{PH}/bark/bark_brown_02_"                                  # a tiling bark that keeps big trunks sharp up close
+    C.append(mips(read(b + "c.jpg", 1024))); D.append(mips(np.dstack([read(b + "n.jpg", 1024)[..., :2], read(b + "r.jpg", 1024, True)]), None, False))
     write("wood_c", C, True); write("wood_n", D, False, 1.5)
 elif WHAT == "rock":
     f = lambda s, k: next(p for p in [f"{PH}/{s}/textures/{s}_{k}_2k.{e}" for e in ("jpg", "png", "exr")] if os.path.exists(p))

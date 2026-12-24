@@ -120,6 +120,8 @@ export class Stage {
     const depth = scenePass.getTextureNode('depth');
 
     const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
+    upscaled.currentFrameWeight = uniform(0.05);
+    this.upscaler = upscaled;
     let rgb = upscaled.rgb.max(0);
 
     if (this.shafts) {
@@ -140,7 +142,7 @@ export class Stage {
     rgb = rgb.mul(this.exposure);
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb);
-    rgb = mix(vec3(l), rgb, 1.12).max(0);
+    rgb = mix(vec3(l), rgb, 1.0).max(0);
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();

@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious,
 } from 'three/tsl';
 
 const rgb = (r, g, b) => uniform(new THREE.Color(r, g, b));
@@ -13,9 +13,9 @@ export const day = {
   sun: rgb(8.2, 6.6, 4.4),
   skyLight: rgb(1.10, 1.16, 1.42),          // light from above, in shade
   bounce: rgb(0.95, 0.74, 0.46),            // light thrown back up by the ground
-  hazeNear: rgb(0.60, 0.47, 0.80),
-  hazeFar: rgb(0.95, 1.02, 1.12),
-  haze: uniform(0.0056),
+  hazeNear: rgb(0.42, 0.33, 0.52),          // violet, for woods and hills
+  skyLow: rgb(0.86, 0.92, 0.98),            // the pale foot of the sky
+  haze: uniform(0.0066),
   skyTurn: uniform(0.42),
   skyGain: uniform(0.92),
 };
@@ -30,11 +30,11 @@ export const skyAt = (sheet, dir, level = null) => {
 // Everything far away melts into the same violet air the painting has.
 export const hazeColour = (dir) => {
   const toward = max(dot(normalize(vec3(dir.x, 0, dir.z)), normalize(vec3(day.toSun.x, 0, day.toSun.z))), 0);
-  return mix(day.hazeNear, day.hazeFar, smoothstep(-0.02, 0.22, dir.y)).mul(mix(vec3(1), vec3(1.35, 1.2, 1.0), toward.mul(toward)));
+  return day.hazeNear.mul(mix(vec3(1), vec3(1.5, 1.3, 1.0), toward.mul(toward)));
 };
 export const hazeNode = Fn(() => {
   const ray = positionWorld.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
-  const thick = float(1).sub(exp(max(far.sub(24), 0).mul(day.haze).mul(-1)));
+  const thick = float(1).sub(exp(max(far.sub(14), 0).mul(day.haze).mul(-1)));
   return vec4(hazeColour(dir), thick.mul(0.93));
 });
 
@@ -60,7 +60,8 @@ export class Surface extends THREE.LightingModel {
   }
   indirect({ context }) {
     const { normal, ao = float(1), open = float(1), gloss, sky } = this.o, up = normal.y.mul(0.5).add(0.5);
-    const light = mix(day.bounce, day.skyLight, up).mul(ao).mul(open);
+    const beside = dot(normal, day.toSun).mul(0.5).add(0.5);   // sunlit ground and leaves all around, brighter toward the sun
+    const light = mix(day.bounce, day.skyLight, up).mul(mix(0.62, 1.32, beside)).mul(ao).mul(open);
     context.reflectedLight.indirectDiffuse.addAssign(light.mul(diffuseColor.rgb));
     if (gloss && sky) {
       const V = normalize(cameraPosition.sub(positionWorld)), R = V.negate().reflect(normal), f = float(0.04).add(pow(clamp(dot(V, normal)).oneMinus(), 5).mul(0.6));
@@ -87,14 +88,17 @@ export const bump = Fn(([N, uv, map, amount]) => {
   const s = max(dot(T, T), dot(B, B)).max(1e-12).inverseSqrt(), q = map.mul(2).sub(1).mul(amount);
   return normalize(N.add(T.mul(s).mul(q.x)).sub(B.mul(s).mul(q.y)));
 });
+// Placing a vertex by hand hides its motion from the picture rebuild, which
+// would then distrust it and never settle. This tells it where the vertex was.
+export const placed = (now, before = null) => Fn(() => { const p = vec3(now).toVar(); positionPrevious.assign(before ?? p); return p; })();
 export const flip = (n) => n.mul(faceDirection);
 
 const REACH = 34;                                 // half the width of the live shadow, in metres
 export function buildLight(stage, sheet) {
   const { scene } = stage;
   scene.backgroundNode = Fn(() => {
-    const d = normalize(positionWorldDirection), low = smoothstep(0.0, 0.30, d.y).oneMinus();
-    return mix(skyAt(sheet, d, 0), hazeColour(d), low.mul(0.85));
+    const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
+    return mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75));
   })();
   const h = hazeNode();
   scene.fogNode = fog(h.rgb, h.a);

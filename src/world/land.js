@@ -27,7 +27,7 @@ export function buildLand(stage, V) {
   const pick = { n: property('vec4', 'landDetail'), wet: property('float', 'landWet'), g: property('vec4', 'landMap') };
   const colour = Fn(() => {
     const g = texture(groundMap, here).toVar(), edge = g.r.sub(0.5).mul(8), uv = P.xz.sub(flat.mul(P.y).mul(0.6)).div(2.4);
-    const pebble = smoothstep(0.0, 0.42, edge).oneMinus(), mud = smoothstep(0.1, 0.35, edge).mul(smoothstep(0.4, 1.1, edge).oneMinus()).mul(0.7);
+    const pebble = smoothstep(-0.20, 0.16, edge).oneMinus(), mud = smoothstep(-0.15, 0.05, edge).mul(smoothstep(0.15, 0.75, edge).oneMinus()).mul(0.95);
     const litter = g.g.mul(1.5).mul(pebble.oneMinus()), grass = float(0.55).add(g.b.mul(0.25)).mul(pebble.oneMinus());
     const a = float(grass).toVar(), ia = int(0).toVar(), b = float(litter).toVar(), ib = int(1).toVar();
     const consider = (w, i) => {
@@ -38,10 +38,10 @@ export function buildLand(stage, V) {
     const swap = b.greaterThan(a), ta = select(swap, b, a).toVar(), ti = select(swap, ib, ia).toVar();
     b.assign(select(swap, a, b)); ib.assign(select(swap, ia, ib)); a.assign(ta); ia.assign(ti);
     consider(mud, 2); consider(pebble, 3);
-    const A = texture(ground_c, uv).depth(ia).toVar(), B = texture(ground_c, uv).depth(ib).toVar();
-    const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.12).mul(0.5).add(0.5)).toVar();
+    const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
+    const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.95, 0.92, 0.42), vec3(1.65, 1.30, 0.48), g.b), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.95, 0.90, 0.86)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.95, 0.90, 0.66), vec3(1.65, 1.32, 0.80), g.b), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar();
     const wet = smoothstep(0.24, 0.02, P.y).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());

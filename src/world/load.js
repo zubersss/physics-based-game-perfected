@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 const SHEETS = {
-  leaves_c: 'colour', leaves_n: 'data', plants_c: 'colour', plants_n: 'data', far_c: 'colour', far_n: 'data', wood_c: 'colour', wood_n: 'data',
+  leaves_c: 'colour', leaves_n: 'data', plants_c: 'colour', plants_n: 'data', fallen_c: 'colour', far_c: 'colour', far_n: 'data', wood_c: 'colour', wood_n: 'data',
   rock_c: 'colour', rock_n: 'data', ground_c: 'colour', ground_n: 'data', sky: 'data', ripples: 'data',
 };
 const KINDS = { f32: Float32Array, u32: Uint32Array, u16: Uint16Array, i8: Int8Array, u8: Uint8Array, f16: Uint16Array };

@@ -24,10 +24,10 @@ export function buildWater(stage, V, land) {
     const flow = vec2(0.05, 0.22).mul(time);
     const r1 = texture(V.tex.ripples, P.xz.mul(0.33).add(flow.mul(0.33))).xy.mul(2).sub(1), r2 = texture(V.tex.ripples, P.zx.mul(0.85).add(flow.mul(0.5))).xy.mul(2).sub(1);
     const far = length(P.sub(cameraPosition)), calm = float(1).div(far.mul(0.05).add(1));
-    const tilt = r1.mul(0.10).add(r2.mul(0.05)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
+    const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
     const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.80).add(0.20).toVar();
     const shift = vec2(tilt.x, tilt.y.mul(1.6)).mul(0.35);
-    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb;
+    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(0.80, 0.86, 0.95));
     const bed = texture(land.slopeMap, P.xz.div(256).add(0.5)).b.mul(3).sub(1.5), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
     const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.060, 0.075, 0.050), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
     const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());

@@ -42,10 +42,13 @@ const still = async (name, frames = 14) => {
   const took = await page.evaluate(async (n) => {
     const { stage, pacer, walker } = __magus; pacer.stop();
     const t = performance.now();
-    for (let i = 0; i < n; i++) { stage.drawFrame({ dt: 1 / 30 }); await stage.gpuDone(); }
+    stage.pipeline(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
+    // Average the frames evenly: a few dozen then look like seconds of live play.
+    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); }
+    cw.value = was;
     // Screenshots cannot see a WebGPU canvas in this setup, so the finished
     // picture is read back and laid over the canvas as a plain 2D one.
-    stage.drawFrame({ dt: 1 / 30, toScreen: false });
+    stage.drawFrame({ dt: 0, toScreen: false });
     const rt = stage.getOffscreen(), w = rt.width, h = rt.height;
     const px = await stage.renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h);
     const flip = !stage.webgpu, rows = px.length / h, img = new ImageData(w, h);

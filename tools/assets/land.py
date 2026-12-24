@@ -96,7 +96,7 @@ def add(kind, x, d, scale, yaw, colour, second, mix=.3, wide=.86, tilt=0, to=0):
 # From the painting: the two that frame the view, then the groups behind.
 add("maple", -2.75, 5.0, 2.7, 75, GOLD, ORANGE, .5, 1.15, 7, 90)
 add("maple", -5.6, 17.0, 2.45, 100, ORANGE, GOLD, .45, .95, 5, 90)
-add("maple", 2.75, 8.8, 2.4, 215, GOLD, ORANGE, .25, 1.0)
+add("maple", 2.75, 8.8, 2.4, 215, GOLD, ORANGE, .25, 1.0, 7, 80)
 add("maple", 5.4, 11.6, 2.2, 250, GOLD, RED, .35)
 add("maple", 5.1, 17.5, 2.5, 20, GOLD, ORANGE, .30)
 add("maple", 8.3, 13.5, 2.4, 300, ORANGE, RED, .4)
@@ -149,6 +149,13 @@ for _ in range(20000):
     m = float(np.clip(rng.lognormal(-1.9, .55), .07, .55)); k = int(rng.integers(13))
     rocks.append(dict(kind=k, x=x, z=z, y=H(x, z) - m * .2, scale=m, yaw=float(rng.uniform(0, 6.28)))); rp = np.vstack([rp, [x, z]])
     if len(rocks) > 420: break
+for _ in range(26000):                                           # cobbles where water meets bank
+    i = rng.integers(len(path)); a = rng.uniform(0, 6.28); q = width[i] + rng.normal(.05, .35); x, z = path[i] + q * np.array([math.cos(a), math.sin(a)])
+    if max(abs(x), abs(z)) > 123: continue
+    e = edge(np.array([x]), np.array([z]))[0]; near = math.hypot(x - EYE[0], z - EYE[1]) < 45
+    if not -.45 < e < .42 or np.min(np.hypot(rp[:, 0] - x, rp[:, 1] - z)) < rng.uniform(.12, .5 if near else 1.2): continue
+    m = float(np.clip(rng.lognormal(-2.75, .4), .035, .16)); rocks.append(dict(kind=int(rng.integers(13)), x=x, z=z, y=H(x, z) - m * .25, scale=m, yaw=float(rng.uniform(0, 6.28)))); rp = np.vstack([rp, [x, z]])
+    if len(rocks) > 2100: break
 for _ in range(70):                                              # a few big ones out in the meadow and woods
     x, z = rng.uniform(-120, 120, 2); e = edge(np.array([x]), np.array([z]))[0]
     if e < 4 or opening(x - EYE[0], EYE[1] - z) or math.hypot(x - EYE[0], z - EYE[1]) < 8: continue
