@@ -24,8 +24,8 @@ export function buildTrees(stage, V) {
   const bz = pl.zy.mul(vec2(1, -1)), bx = pl.xy.mul(vec2(1, -1)), six = int(6);
   const tile = mix(texture(wood_c, bx).depth(six).bias(-0.5), texture(wood_c, bz).depth(six).bias(-0.5), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
   const Nw = normalize(N0), foot = userData('foot', 'float'), up = positionWorld.y.sub(foot);
-  const mossy = smoothstep(0.45, 0.8, Nw.y.mul(0.45).add(smoothstep(3.6, 0.4, up).mul(0.55)).add(rel.x.sub(0.5).mul(0.5)).add(dot(Nw, day.toSun).mul(-0.12)));
-  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.25, 1.02, 0.86)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
+  const mossy = smoothstep(0.36, 0.72, Nw.y.mul(0.45).add(smoothstep(3.6, 0.4, up).mul(0.55)).add(rel.x.sub(0.5).mul(0.5)).add(dot(Nw, day.toSun).mul(-0.12)));
+  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.22, 1.10, 1.02)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
   const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(world(vec3(sideOn.oneMinus(), 0, sideOn)).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz) });
   const wide = userData('wide', 'float');
   woodMat.positionNode = placed(positionGeometry.add(n4.xyz.mul(wide.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));

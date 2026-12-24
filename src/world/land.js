@@ -41,7 +41,7 @@ export function buildLand(stage, V) {
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.98, 0.94, 0.86), vec3(1.65, 1.36, 1.0), g.b), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.62, 0.78, 0.66), vec3(1.75, 1.42, 1.0), smoothstep(0.25, 0.75, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar();
     const wet = smoothstep(0.24, 0.02, P.y).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
@@ -79,7 +79,7 @@ export function buildStones(stage, V, land) {
   const c = texture(V.tex.rock_c, uv).bias(-0.5).depth(layer), d = texture(V.tex.rock_n, uv).depth(layer), P = positionWorld;
   const wet = smoothstep(0.17, 0.03, P.y), under = smoothstep(0.05, -0.15, P.y);
   const grey = c.rgb.dot(vec3(0.33, 0.45, 0.22));
-  const stone = mix(vec3(grey).mul(vec3(1.14, 0.98, 0.84)), c.rgb, 0.50).mul(1.45).mul(wet.mul(0.55).oneMinus());
+  const stone = mix(vec3(grey).mul(vec3(1.12, 1.0, 0.92)), c.rgb, 0.50).mul(1.75).mul(wet.mul(0.5).oneMinus());
   const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(1, 0.4, under), air: airLight(positionLocal) });
 
   const build = (cell, L) => {

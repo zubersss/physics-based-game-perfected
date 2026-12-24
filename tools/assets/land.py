@@ -97,14 +97,14 @@ def add(kind, x, d, scale, yaw, colour, second, mix=.3, wide=.86, tilt=0, to=0):
 add("maple", -2.75, 5.0, 2.7, 75, GOLD, ORANGE, .5, 1.15, 7, 90)
 add("maple", -5.6, 17.0, 2.45, 100, ORANGE, GOLD, .45, .95, 5, 90)
 add("maple", 2.75, 8.8, 2.4, 215, GOLD, ORANGE, .25, 1.0, 7, 80)
-add("maple", 3.95, 10.2, 1.3, 262, GOLD, ORANGE, .3, .8, 6, 275)                    # the low golden spray
+add("maple", 4.35, 10.2, 1.18, 262, GOLD, ORANGE, .3, .8, 6, 275)                    # the low golden spray
 add("maple", 5.4, 11.6, 2.2, 250, GOLD, ORANGE, .35)
 add("maple", 5.1, 17.5, 2.5, 20, GOLD, ORANGE, .30)
 add("maple", 8.3, 13.5, 2.4, 300, ORANGE, GOLD, .4)
-add("maple", -2.7, 27.5, 1.6, 60, ORANGE, RED, .4)
-add("maple", -1.5, 31.5, 1.6, 200, ORANGE, GOLD, .5)
-add("maple", -.1, 34.0, 1.85, 310, GOLD, ORANGE, .4)
-add("maple", 1.0, 47.0, 2.2, 120, GOLD, GREEN, .35)
+add("maple", -2.7, 27.5, 1.38, 60, ORANGE, RED, .4)
+add("maple", -1.5, 31.5, 1.36, 200, ORANGE, GOLD, .5)
+add("maple", -.1, 34.0, 1.6, 310, GOLD, ORANGE, .4)
+add("maple", 1.0, 47.0, 1.9, 120, GOLD, GREEN, .35)
 add("spread", 3.0, 41.0, .235, 40, GOLD, GREEN, .25)
 for x, d, c in [(-7.6, 29, RED), (-9.6, 31, ORANGE), (-11.6, 27, GOLD), (-13.5, 34, ORANGE), (-9.0, 40, ORANGE), (-7.0, 43, GOLD), (-17, 26, GOLD), (-18.5, 32, RED),
                 (9.8, 24, ORANGE), (12.6, 21, RED), (12.0, 31, GOLD), (16, 28, ORANGE), (15.5, 38, RED), (20, 34, GOLD), (13.5, 16.5, GOLD), (18, 22, ORANGE), (11.5, 45, ORANGE), (14, 58, GOLD), (8.5, 60, RED), (21, 48, RED)]:
@@ -121,7 +121,7 @@ for _ in range(9000):
     dens = float(noise(np.array([x]), np.array([z]), 34, 4)[0])
     if dens < (.05 if 0 < d < 46 and abs(lx) < 24 else -.9): continue
     if np.min(np.hypot(pts[:, 0] - x, pts[:, 1] - z)) < (rng.uniform(4.5, 8.5) if d < 46 else rng.uniform(3.2, 6.2)): continue
-    low = .58 if d > 20 and -.12 < lx / d < .26 else 1.0             # keep the hills in sight down the middle
+    low = .5 if d > 20 and -.14 < lx / d < .26 else 1.0             # keep the hills in sight down the middle
     c = int(rng.choice([GOLD, ORANGE, RED, GREEN], p=[.46, .33, .13, .08])); kind = "spread" if rng.random() < .16 else "maple"
     trees.append(dict(kind=kind, x=x, z=z, y=H(x, z) - .06, scale=low * float(rng.uniform(.42, .62) if kind == "spread" else rng.uniform(1.9, 3.1)), yaw=float(rng.uniform(0, 6.28)), a=c, b=int(rng.choice([GOLD, ORANGE, RED])), mix=.35, wide=.86, tilt=0., to=0.))
     pts = np.vstack([pts, [x, z]])
@@ -142,7 +142,7 @@ SIZE = [3.37, 3.26, 2.11, 2.13, 3.0, 2.76, 2.49, 1.21, 1.63, 2.2, 1.95, 1.58, 2.
 painted = [(645, 697, 80), (768, 621, 70), (815, 620, 42), (718, 625, 44), (895, 652, 48), (820, 702, 50), (868, 728, 56), (868, 782, 68), (684, 852, 98), (735, 880, 50), (822, 918, 58), (970, 860, 100), (1072, 914, 172), (1132, 938, 62), (1168, 955, 58),
            (935, 602, 50), (955, 562, 46), (880, 552, 42), (990, 514, 40), (930, 640, 30), (590, 690, 50), (560, 742, 60), (1040, 830, 44), (700, 765, 30), (905, 800, 40), (780, 560, 34), (845, 578, 26)]
 for u, v, w in painted:
-    x, d = foot(u, v, 3.2); X_, Z_ = place(x, d); k = int(rng.integers(13)); m = w / FOCAL * d / SIZE[k] * 1.12
+    x, d = foot(u, v, 3.2); X_, Z_ = place(x, d); k = int(rng.integers(13)); m = w / FOCAL * d / SIZE[k] * 1.4
     rocks.append(dict(kind=k, x=X_, z=Z_, y=H(X_, Z_) - m * .16, scale=float(m), yaw=float(rng.uniform(0, 6.28))))
 rp = np.array([[r_["x"], r_["z"]] for r_ in rocks])
 for _ in range(20000):

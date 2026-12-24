@@ -68,9 +68,10 @@ out = dict(index=index, info=info, eye=lay["eye"], **{k: [r3(o) for o in lay[k]]
 enc = lambda a: np.clip(np.sqrt(np.clip(a, 0, 6) / 6), 0, 1) * 255 + .5; rgba = lambda a, w: np.dstack([a.reshape(a.shape[0], -1, 3), w.reshape(a.shape[0], -1, 1)])
 for when in ("day",):
     b = {k: np.load(f"{WORK}/bake_{when}_{k}.npy") for k in ("ground", "bounce", "sun", "volume")}
-    g = ndimage.gaussian_filter(b["ground"], (.7, .7, 0)) + ndimage.gaussian_filter(b["bounce"], (1.2, 1.2, 0)); s = b["sun"]
+    g = ndimage.gaussian_filter(b["ground"], (.7, .7, 0)) + ndimage.gaussian_filter(b["bounce"], (1.2, 1.2, 0)); g = g * .7 + (g @ np.array([.3, .55, .15]))[..., None] * .3; s = b["sun"]
     put(f"{when}.ground", np.dstack([enc(g), np.full(g.shape[:2], 255.)]), 4, "u8"); put(f"{when}.sun", np.clip(s, 0, 1) * 255 + .5, 1, "u8")
-    v = ndimage.gaussian_filter(b["volume"], (0, .4, .6, .6, 0)); put(f"{when}.air", np.concatenate([enc(v), np.full((*v.shape[:4], 1), 255.)], -1), 4, "u8")
+    calm = lambda a: a * .52 + (a @ np.array([.3, .55, .15]))[..., None] * .48     # leaf on leaf bounces come out redder than any painter would allow
+    v = calm(ndimage.gaussian_filter(b["volume"], (0, .4, .6, .6, 0))); put(f"{when}.air", np.concatenate([enc(v), np.full((*v.shape[:4], 1), 255.)], -1), 4, "u8")
 json.dump(out, open(f"{OUT}/valley.json", "w"), separators=(",", ":"))
 with open(f"{OUT}/valley.bin", "wb") as f: f.write(gzip.compress(bytes(blob), 9, mtime=0))
 print("shapes", round(len(blob) / 1e6, 1), "MB, packed", round(os.path.getsize(f"{OUT}/valley.bin") / 1e6, 1), "MB")

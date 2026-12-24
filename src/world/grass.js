@@ -14,7 +14,9 @@ export function buildGrass(stage, V, land) {
       if (d < litter * 1.05) continue;                                  // leaf litter keeps the grass thin
       const lush = Math.min(1, edge / 6) * 0.35 + 0.65;
       const kind = b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
-      const s = (kind === 7 ? 1.25 : kind === 5 ? 1.0 : kind === 4 ? 0.8 : 0.95) * (0.7 + e * 0.6) * lush;
+      // Tall clumps, and long grass leaning over the bank.
+      const clump = Math.max(0, Math.sin(x * 1.3 + Math.sin(z * 0.9) * 2) * Math.sin(z * 1.1 + Math.sin(x * 0.7) * 2) - 0.25) * 1.1 + Math.max(0, 1 - edge / 1.4) * 0.55;
+      const s = (1 + clump * (kind === 5 || kind > 3 ? 0.35 : 1)) * (kind === 7 ? 1.25 : kind === 5 ? 1.0 : kind === 4 ? 0.8 : 0.95) * (0.7 + e * 0.6) * lush;
       out.push(x, land.height(x, z) - s * (kind < 4 ? 0.13 : kind === 7 ? 0.02 : 0.05), z, a * 50, s, kind, e, Math.min(1, Math.max(0, meadow * 1.1 - 0.05 - shade * 0.25)));
     }
   } });
@@ -23,7 +25,7 @@ export function buildGrass(stage, V, land) {
   const pic = texture(V.tex.plants_c, uv).bias(-0.7), rel = texture(V.tex.plants_n, uv);
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
   const tone = varying(K.w), dab = varying(fract(K.z.mul(13.7)));
-  const tint = mix(vec3(1.40, 1.30, 1.05), vec3(2.55, 1.95, 1.10), clamp(tone.add(dab.mul(0.35)).sub(0.1))).mul(dab.mul(0.35).add(0.85));
+  const tint = mix(vec3(0.85, 1.08, 0.90), vec3(2.7, 2.05, 1.10), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))).mul(dab.mul(0.35).add(0.85));
   const colour = pic.rgb.mul(tint).mul(mix(0.42, 1.2, smoothstep(0.12, 0.62, high)));
   const mat = surface({
     colour: vec4(colour, pic.a), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
@@ -41,7 +43,7 @@ export function buildFallen(stage, V, land) {
   const field = new Scatter({ reach: 46, most: 9000, full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = land.height(x, z) < 0.005;
-      if (a > (wet ? 0.05 + 0.16 * Math.max(0, 1 + edge) : 0.05 + land.litter(x, z) * 0.7 + land.canopy(x, z) * 0.12)) continue;
+      if (a > (wet ? 0.10 + 0.26 * Math.max(0, 1 + edge) : 0.05 + land.litter(x, z) * 0.7 + land.canopy(x, z) * 0.12)) continue;
       const y = wet ? 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
       out.push(x, y, z, b * 50, 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.25 + d * 0.8, r());
     }
