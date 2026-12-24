@@ -5,10 +5,8 @@
 | Address | Why | Stage |
 |---|---|---|
 | `polyhaven.com`, `api.polyhaven.com`, `dl.polyhaven.org`, `cdn.polyhaven.com` | CC0 scanned rocks, bark, ground, plants and skies | 2 |
-| `ambientcg.com` | CC0 scanned surfaces | 2 |
+| `ambientcg.com`, `acg-download.struffelproductions.com` | CC0 scanned surfaces; the second address is where its files come from | 2 |
 | `www.blender.org`, `download.blender.org` | Blender Studio's CC0 human base meshes | 3 |
-
-ambientCG may pass downloads to a second address. If so it will be added here once seen.
 
 Poly Haven's assets need no credit, but using its live API asks for a small "Powered by Poly Haven" line. It will go in the game's credits.
 
