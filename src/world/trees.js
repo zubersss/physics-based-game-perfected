@@ -156,7 +156,8 @@ export function buildTrees(stage, V, ground, wind) {
     pick(x, z) {
       close = [];
       for (const p of this.all()) {
-        const d = Math.hypot(p.x - x, p.z - z); p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
+        const dx = p.x - x, dz = p.z - z, reach = p.picture ? FAR : 40; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
+        const d = Math.sqrt(dx * dx + dz * dz); p.near = d < reach; p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
         const L = STEPS[p.t.kind].findIndex((s) => d < s); p.level = L < 0 ? 3 : L; close.push(p);
       }
     },
