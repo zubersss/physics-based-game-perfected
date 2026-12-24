@@ -26,7 +26,7 @@ const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });
 page.on('pageerror', (e) => problems.push(`crash: ${e.message}\n${(e.stack ?? '').slice(0, 500)}`));
-await page.addInitScript(() => { globalThis.__testTimes = { warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, load: 0.02 }; if (location.hash === '#full') globalThis.__testTimes = {}; });
+await page.addInitScript(() => { globalThis.__testTimes = { warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = {}; });
 
 await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
@@ -95,7 +95,7 @@ if (mode === 'shot') {
 } else {
   const kind = mode === 'heat' ? 'heat' : 'quick';
   await page.evaluate((n) => { document.getElementById('enter').click(); document.getElementById('orb').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, kind === 'heat' ? 2 : 1);
-  await page.waitForSelector('#panel:not([hidden])', { timeout: 75_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
+  await page.waitForSelector('#panel:not([hidden])', { timeout: 100_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
   const run = await page.evaluate(() => __magus.panel.results.at(-1) ?? { failed: __magus.panel.failed });
   if (run.phone) { run.phone.features = run.phone.features?.length; }
   console.log(at(), JSON.stringify(run));

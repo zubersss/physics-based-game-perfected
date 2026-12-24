@@ -94,20 +94,20 @@ def add(kind, x, d, scale, yaw, colour, second, mix=.3, wide=.86, tilt=0, to=0):
 
 
 # From the painting: the two that frame the view, then the groups behind.
-add("maple", -2.75, 5.0, 2.7, 75, GOLD, ORANGE, .5, 1.15, 7, 90)
+add("maple", -2.85, 5.3, 2.55, 75, GOLD, ORANGE, .4, .72, 6, 90)
 add("maple", -5.6, 17.0, 2.45, 100, ORANGE, GOLD, .45, .95, 5, 90)
-add("maple", 2.75, 8.8, 2.4, 215, GOLD, ORANGE, .25, 1.0, 7, 80)
+add("maple", 2.75, 8.8, 2.4, 215, GOLD, GOLD, .2, .9, 7, 80)
 add("maple", 4.35, 10.2, 1.18, 262, GOLD, ORANGE, .3, .8, 6, 275)                    # the low golden spray
-add("maple", 5.4, 11.6, 2.2, 250, GOLD, ORANGE, .35)
+add("maple", 5.4, 11.6, 2.2, 250, GOLD, GOLD, .2)
 add("maple", 5.1, 17.5, 2.5, 20, GOLD, ORANGE, .30)
-add("maple", 8.3, 13.5, 2.4, 300, ORANGE, GOLD, .4)
+add("maple", 8.3, 13.5, 2.4, 300, GOLD, ORANGE, .4)
 add("maple", -2.7, 27.5, 1.38, 60, ORANGE, RED, .4)
 add("maple", -1.5, 31.5, 1.36, 200, ORANGE, GOLD, .5)
 add("maple", -.1, 34.0, 1.6, 310, GOLD, ORANGE, .4)
 add("maple", 1.0, 47.0, 1.9, 120, GOLD, GREEN, .35)
 add("spread", 3.0, 41.0, .235, 40, GOLD, GREEN, .25)
-for x, d, c in [(-7.6, 29, RED), (-9.6, 31, ORANGE), (-11.6, 27, GOLD), (-13.5, 34, ORANGE), (-9.0, 40, ORANGE), (-7.0, 43, GOLD), (-17, 26, GOLD), (-18.5, 32, RED),
-                (9.8, 24, ORANGE), (12.6, 21, RED), (12.0, 31, GOLD), (16, 28, ORANGE), (15.5, 38, RED), (20, 34, GOLD), (13.5, 16.5, GOLD), (18, 22, ORANGE), (11.5, 45, ORANGE), (14, 58, GOLD), (8.5, 60, RED), (21, 48, RED)]:
+for x, d, c in [(-7.6, 29, ORANGE), (-9.6, 31, GOLD), (-11.6, 27, GOLD), (-13.5, 34, ORANGE), (-9.0, 40, ORANGE), (-7.0, 43, GOLD), (-17, 26, GOLD), (-18.5, 32, RED),
+                (9.8, 24, ORANGE), (12.6, 21, GOLD), (12.0, 31, GOLD), (16, 28, ORANGE), (15.5, 38, RED), (20, 34, GOLD), (13.5, 16.5, GOLD), (18, 22, ORANGE), (11.5, 45, ORANGE), (14, 58, GOLD), (8.5, 60, RED), (21, 48, RED)]:
     add("maple", x, d, rng.uniform(2.0, 2.8), rng.uniform(0, 360), c, int(rng.choice([GOLD, ORANGE, RED])), .35)
 rng = np.random.default_rng(12)                                  # fixed from here, so the view above can change alone
 # The rest of the plot: woods with clearings, thinner by the river.
@@ -140,7 +140,8 @@ rng = np.random.default_rng(21)
 # Stones at the river's edge: painting pixels of each stone's foot, and its width in pixels.
 SIZE = [3.37, 3.26, 2.11, 2.13, 3.0, 2.76, 2.49, 1.21, 1.63, 2.2, 1.95, 1.58, 2.09]
 painted = [(645, 697, 80), (768, 621, 70), (815, 620, 42), (718, 625, 44), (895, 652, 48), (820, 702, 50), (868, 728, 56), (868, 782, 68), (684, 852, 98), (735, 880, 50), (822, 918, 58), (970, 860, 100), (1072, 914, 172), (1132, 938, 62), (1168, 955, 58),
-           (935, 602, 50), (955, 562, 46), (880, 552, 42), (990, 514, 40), (930, 640, 30), (590, 690, 50), (560, 742, 60), (1040, 830, 44), (700, 765, 30), (905, 800, 40), (780, 560, 34), (845, 578, 26)]
+           (935, 602, 50), (955, 562, 46), (880, 552, 42), (990, 514, 40), (930, 640, 30), (590, 690, 50), (560, 742, 60), (1040, 830, 44), (700, 765, 30), (905, 800, 40), (780, 560, 34), (845, 578, 26),
+           (660, 720, 54), (612, 740, 44), (640, 800, 60), (700, 885, 66), (600, 830, 46), (905, 640, 44), (1010, 800, 52), (930, 830, 70), (1000, 885, 60), (1100, 860, 40), (842, 660, 30), (800, 770, 26), (760, 905, 40), (950, 590, 34), (860, 600, 30), (1010, 540, 34), (930, 535, 30)]
 for u, v, w in painted:
     x, d = foot(u, v, 3.2); X_, Z_ = place(x, d); k = int(rng.integers(13)); m = w / FOCAL * d / SIZE[k] * 1.4
     rocks.append(dict(kind=k, x=X_, z=Z_, y=H(X_, Z_) - m * .16, scale=float(m), yaw=float(rng.uniform(0, 6.28))))
@@ -175,8 +176,8 @@ np.savez_compressed(f"{WORK}/land.npz", edge=E.astype(np.float32), litter=litter
                     height=height(gx, gz, E).astype(np.float32), path=path, width=width)
 # Woods beyond the plot, for the far pictures.
 far = []; k = 0
-while len(far) < 3600 and k < 90000:
-    k += 1; a = rng.uniform(0, 6.28); q = 128 + 560 * rng.random() ** 1.25; x, z = EYE[0] * .3 + math.sin(a) * q, math.cos(a) * q
+while len(far) < 5200 and k < 120000:
+    k += 1; a = rng.uniform(0, 6.28); q = 128 + 560 * rng.random() ** 1.55; x, z = EYE[0] * .3 + math.sin(a) * q, math.cos(a) * q
     if max(abs(x), abs(z)) < 126 or edge(np.array([x]), np.array([z]))[0] < 3: continue
     far.append([x, H(x, z), z, float(rng.uniform(1, 1.7)) * (9.5 if q < 260 else 12.5), int(rng.integers(4)), float(rng.random())])
 polar = [(rr, a) for rr in [118, 135, 155, 180, 210, 245, 285, 330, 380, 440, 510, 590, 680, 790] for a in np.arange(144) / 144 * 2 * math.pi]

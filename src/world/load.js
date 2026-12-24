@@ -29,6 +29,7 @@ export async function loadValley(stage, base = 'valley/') {
     t.colorSpace = use === 'colour' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   });
   tex.sky.wrapT = THREE.ClampToEdgeWrapping;
+  const format = Object.entries({ ASTC_4x4: THREE.RGBA_ASTC_4x4_Format, BC7: THREE.RGBA_BPTC_Format, ETC2: THREE.RGBA_ETC2_EAC_Format, raw: THREE.RGBAFormat }).find(([, f]) => f === tex.rock_c.format)?.[0] ?? String(tex.rock_c.format);
 
   const array = (name) => { const [at, n, , kind] = layout.index[name]; return new KINDS[kind](blob, at, n); };
   const attr = (name, Kind = THREE.BufferAttribute) => new Kind(array(name), layout.index[name][2], /^[iu]8$/.test(layout.index[name][3]) && !name.endsWith('.y'));
@@ -41,7 +42,7 @@ export async function loadValley(stage, base = 'valley/') {
     g.setIndex(attr(`${name}.i`));
     return g;
   };
-  return { layout, tex, array, attr, shape };
+  return { layout, tex, format, array, attr, shape };
 }
 
 // Reads a square map of the plot (256 m wide, centred) at any point, smoothly.

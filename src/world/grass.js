@@ -1,7 +1,7 @@
 // Ground cover: scanned grasses and weeds as cards at true size, sunk a little
 // so that only the blades stand clear, and the leaves that have come down.
 import * as THREE from 'three/webgpu';
-import { attribute, texture, positionGeometry, vec2, vec3, vec4, float, normalize, mix, clamp, varying, sin, cos, cross, smoothstep, fract, floor } from 'three/tsl';
+import { attribute, texture, positionGeometry, vec2, vec3, vec4, float, normalize, mix, clamp, varying, sin, cos, cross, smoothstep, fract, floor, step } from 'three/tsl';
 import { surface, flip, placed, airLight } from './light.js';
 import { Scatter } from './scatter.js';
 
@@ -25,10 +25,10 @@ export function buildGrass(stage, V, land) {
   const pic = texture(V.tex.plants_c, uv).bias(-0.7), rel = texture(V.tex.plants_n, uv);
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
   const tone = varying(K.w), dab = varying(fract(K.z.mul(13.7)));
-  const tint = mix(vec3(0.85, 1.08, 0.90), vec3(2.7, 2.05, 1.10), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))).mul(dab.mul(0.35).add(0.85));
-  const colour = pic.rgb.mul(tint).mul(mix(0.42, 1.2, smoothstep(0.12, 0.62, high)));
+  const tint = mix(mix(vec3(0.62, 0.92, 0.80), vec3(1.25, 1.35, 0.85), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(3.0, 2.15, 0.95), step(0.80, dab.add(tone.mul(0.18)))).mul(dab.mul(0.35).add(0.85));
+  const colour = pic.rgb.mul(tint).mul(mix(0.55, 1.2, smoothstep(0.24, 0.66, high)));
   const mat = surface({
-    colour: vec4(colour, pic.a), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
+    colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
     through: colour.mul(vec3(1.1, 1.2, 0.6)), ao: rel.z.mul(0.4).add(0.6), open: mix(0.55, 1.0, high), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true,
   }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   mat.positionNode = placed(A.xyz.add(across.mul(q.x.mul(size))).add(vec3(0, 1, 0).add(out.mul(lean)).mul(q.y.mul(size).mul(0.5))));

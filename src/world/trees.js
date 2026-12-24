@@ -67,8 +67,8 @@ export function buildTrees(stage, V) {
     const r = (k) => { const v = Math.sin((i + 1) * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
     const base = TINT[t.a], b = 0.86 + r(1) * 0.3, tint = new THREE.Vector3(base[0] * b, base[1] * b * (0.92 + r(2) * 0.16), base[2] * b);
     const data = { a: t.a, b: t.b, mix: t.mix, tint, grow: 1, foot: t.y, size: t.scale, wide: (t.wide - 1) * 0.11 };
-    const mesh = (mat, leaf) => { const o = new THREE.Mesh(kinds[t.kind][3][leaf ? 'leaves' : 'wood'], mat); o.matrixAutoUpdate = false; o.matrix.copy(m); o.matrixWorld.copy(m); o.castShadow = true; o.receiveShadow = true; o.layers.enable(2); Object.assign(o.userData, data); group.add(o); return o; };
-    return { t, tint, wood: mesh(woodMat), leaves: mesh(leafMat, true), picture: t.kind === 'maple' || t.kind === 'spread', level: -1 };
+    const mesh = (mat, leaf) => { const o = new THREE.Mesh(kinds[t.kind][3][leaf ? 'leaves' : 'wood'], mat); o.matrixAutoUpdate = false; o.matrix.copy(m); o.matrixWorld.copy(m); o.receiveShadow = true; o.layers.enable(2); Object.assign(o.userData, data); group.add(o); return o; };
+    return { t, tint, matrix: m, wood: mesh(woodMat), leaves: mesh(leafMat, true), picture: t.kind === 'maple' || t.kind === 'spread', level: -1 };
   });
 
   // --- pictures: every tree past FAR, and the woods on the hills -----------
@@ -96,8 +96,9 @@ export function buildTrees(stage, V) {
   const pic = texture(far_c, fuv), pn = texture(far_n, fuv), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.z);
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
-  const fc = pic.rgb.mul(varying(U.xyz));
-  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(1.2), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const fraw = pic.rgb.mul(varying(U.xyz)), away = varying(smoothstep(45, 190, eye.sub(A.xyz).length()));
+  const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
+  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(0.8), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(A.w))).add(vec3(0, fq.y.mul(A.w), 0)));
   const show = (g, name, layer) => { const o = new THREE.Mesh(g, farMat); o.frustumCulled = false; o.name = name; o.layers.set(layer); stage.scene.add(o); return o; };
   const pictures = show(seen.g, 'far trees', 0);

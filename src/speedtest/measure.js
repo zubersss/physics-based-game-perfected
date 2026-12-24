@@ -5,7 +5,7 @@
 // chip can take it, three frames queued at a time, and counts how many finish.
 // Where the browser offers hardware timers they are read as a second opinion.
 const QUEUE = 3;
-export const TIMES = { warmMs: 700, runMs: 2200, probeMs: 1200, heatMs: 15 * 60_000, sampleMs: 10_000, probeEveryMs: 60_000, load: 1 };
+export const TIMES = { warmMs: 700, runMs: 2200, probeMs: 1200, heatMs: 15 * 60_000, sampleMs: 10_000, probeEveryMs: 60_000, minFrames: 4 };
 Object.assign(TIMES, globalThis.__testTimes);   // shortened by tools/check.mjs only
 
 export const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -14,7 +14,7 @@ const round = (x, d = 2) => (x == null ? null : +x.toFixed(d));
 
 export class Stopped extends Error {}
 
-export async function saturate(stage, frame, { warmMs = TIMES.warmMs, runMs = TIMES.runMs, signal, minFrames = 4 } = {}) {
+export async function saturate(stage, frame, { warmMs = TIMES.warmMs, runMs = TIMES.runMs, signal, minFrames = TIMES.minFrames } = {}) {
   const queue = [], cpu = [], hw = [];
   let frames = 0, start = 0, lastShow = 0, timerBusy = false;
   const phaseStart = performance.now();

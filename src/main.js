@@ -26,8 +26,8 @@ async function boot() {
     valley.update(dt);
     stage.drawFrame({ dt });
   });
-  const test = new SpeedTest(stage, walker);
-  const panel = new Panel({ test, pacer, keepAwake, resume: () => { valley.update(0, true); pacer.start(); } });
+  const test = new SpeedTest(stage, walker, valley);
+  const panel = new Panel({ test, pacer, keepAwake, resume: () => { pacer.governor.reset(); valley.update(0, true); pacer.start(); } });
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();

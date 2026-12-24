@@ -4,6 +4,7 @@ import { loadValley } from './load.js';
 import { buildLight, useBake, day } from './light.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
+import { buildTreeShadows } from './shadows.js';
 import { buildGrass, buildFallen } from './grass.js';
 import { buildWater } from './water.js';
 
@@ -12,6 +13,7 @@ export async function buildValley(stage) {
   useBake(V);
   const light = buildLight(stage, V.tex.sky);
   const land = buildLand(stage, V), stones = buildStones(stage, V, land), trees = buildTrees(stage, V), grass = buildGrass(stage, V, land), fallen = buildFallen(stage, V, land), water = buildWater(stage, V, land);
+  light.casts(buildTreeShadows(stage, V, trees.plants));
   const [ex, ez, ey] = V.layout.eye;
   const home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
   let lx = 1e9, lz = 0;

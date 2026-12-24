@@ -27,7 +27,7 @@ export function buildWater(stage, V, land) {
     const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
     const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.80).add(0.20).toVar();
     const shift = vec2(tilt.x, tilt.y.mul(2.2)).mul(mix(0.62, 0.35, smoothstep(5, 24, far)));
-    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(1.12, 1.14, 1.18));
+    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(0.82, 0.92, 1.08));
     const bed = groundHeight(P), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
     const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.085, 0.092, 0.062), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
     const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());

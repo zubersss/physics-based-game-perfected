@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, texture, positionWorld, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, modelWorldMatrix, select, cameraPosition, property, positionLocal } from 'three/tsl';
 import { surface, bump, day, groundLight, airLight } from './light.js';
+import { SHADOW_LAYER } from './shadows.js';
 import { mapReader } from './load.js';
 
 const N = 512;                                        // height map: half a metre a sample
@@ -41,7 +42,7 @@ export function buildLand(stage, V) {
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.62, 0.78, 0.66), vec3(1.75, 1.42, 1.0), smoothstep(0.25, 0.75, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.12, 1.12, 0.80), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar();
     const wet = smoothstep(0.24, 0.02, P.y).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
@@ -58,7 +59,7 @@ export function buildLand(stage, V) {
 
   // Hills: a wooded floor glimpsed between far trees, mostly haze.
   const outerGeo = V.shape('outer'); outerGeo.computeVertexNormals();
-  const outer = new THREE.Mesh(outerGeo, surface({ colour: vec4(0.115, 0.10, 0.045, 1), normal: normalize(varying(attribute('normal', 'vec3'))), open: float(0.6) }));
+  const outer = new THREE.Mesh(outerGeo, surface({ colour: vec4(0.13, 0.085, 0.055, 1), normal: normalize(varying(attribute('normal', 'vec3'))), open: float(0.6) }));
   outer.frustumCulled = false; outer.layers.enable(2); outer.receiveShadow = false; outer.name = 'hills';
   stage.scene.add(outer);
 
@@ -109,7 +110,7 @@ export function buildStones(stage, V, land) {
   const group = new THREE.Group(); group.name = 'stones'; stage.scene.add(group);
   for (const cell of cells.values()) {
     cell.x = cell.stones.reduce((a, s) => a + s.x, 0) / cell.stones.length; cell.z = cell.stones.reduce((a, s) => a + s.z, 0) / cell.stones.length;
-    cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.mesh.castShadow = cell.mesh.receiveShadow = true; cell.mesh.layers.enable(2); cell.mesh.matrixAutoUpdate = false; group.add(cell.mesh);
+    cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.mesh.castShadow = cell.mesh.receiveShadow = true; cell.mesh.layers.enable(2); cell.mesh.layers.enable(SHADOW_LAYER); cell.mesh.matrixAutoUpdate = false; group.add(cell.mesh);
   }
   return {
     group,
@@ -118,6 +119,7 @@ export function buildStones(stage, V, land) {
         const d = Math.max(0, Math.hypot(c.x - x, c.z - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n), lv = L < 0 ? 3 : L;
         c.mesh.visible = d < 95;
         if (d < 26) c.mesh.layers.enable(2); else c.mesh.layers.disable(2);
+        if (d < 30) c.mesh.layers.enable(SHADOW_LAYER); else c.mesh.layers.disable(SHADOW_LAYER);
         if (c.level === lv || !c.mesh.visible) continue;
         c.level = lv; c.mesh.geometry = c.levels[lv] ??= build(c, lv);
       }

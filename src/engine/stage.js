@@ -12,6 +12,8 @@ const outputType = THREE.NodeBuilder.prototype.getOutputType;
 THREE.NodeBuilder.prototype.getOutputType = function (i) { const t = outputType.call(this, i); return t === 'vec3' ? 'vec4' : t; };
 
 export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
+// Share of output lines actually drawn; the picture rebuild fills in the rest.
+export const FULL_SCALE = 0.7, LOW_SCALE = 0.5;
 
 // The most pixels the finished picture may have. Counting pixels, not lines,
 // keeps the cost the same in a very wide window as in full screen. The phone's
@@ -24,7 +26,7 @@ export class Stage {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38.3, 2, 0.12, 1600);
-    this.renderScale = 0.7;   // share of output lines actually drawn; TAAU rebuilds the rest
+    this.renderScale = FULL_SCALE;
     this.shafts = false;
     this.pipelines = new Map();
     this.grain = uniform(0);
@@ -101,11 +103,11 @@ export class Stage {
 
   setSun(light) { this.sun = light; }
 
-  // One pipeline per (render scale, light shafts) pair, built when first used.
+  // Built when first used. The drawing scale can change from frame to frame.
   pipeline() {
-    const key = `${this.renderScale}|${this.shafts}`;
+    const key = String(this.shafts);
     let p = this.pipelines.get(key);
-    if (p) return p;
+    if (p) { if (p.scale !== this.renderScale) p.scenePass.setResolutionScale(p.scale = this.renderScale); return p; }
 
     const scenePass = pass(this.scene, this.camera, this.packed ? { type: THREE.UnsignedInt101111Type } : {});
     scenePass.setMRT(mrt({ output, velocity }));
@@ -151,7 +153,7 @@ export class Stage {
     rgb = rgb.mul(float(1).add(n.mul(0.03)));
 
     p = new THREE.RenderPipeline(this.renderer, vec4(rgb, 1));
-    p.nodesToDispose = [scenePass, upscaled, glow];
+    p.nodesToDispose = [scenePass, upscaled, glow]; p.scenePass = scenePass; p.scale = this.renderScale;
     this.pipelines.set(key, p);
     return p;
   }
@@ -202,6 +204,27 @@ export class Stage {
 // "caught up", which would only make a stutter worse.
 const MAX_WAITING = 2;
 
+// A hot phone draws about half as fast again as a cool one. When frames start
+// to come late this draws a little more coarsely, and goes back once there is
+// clear room. The rebuild step hides the difference; the frame rate does not.
+export class Governor {
+  constructor(stage) { this.stage = stage; this.reset(); }
+  reset() { this.stage.renderScale = FULL_SCALE; this.gap = 1000 / LIMITS.fps; this.busy = 0; this.last = 0; this.changed = 0; this.patience = 12_000; }
+  finished(sent, now, alone) {
+    const gap = now - this.last; this.last = now;
+    if (gap > 250) return;                                  // a pause, not a slow frame
+    this.gap += (gap - this.gap) * 0.06;
+    if (alone) this.busy += (now - sent - this.busy) * 0.06;  // true only when no other frame was queued ahead
+    if (!this.changed) this.changed = now;
+    const period = 1000 / LIMITS.fps, since = now - this.changed, s = this.stage;
+    if (this.gap > period * 1.07 && since > 1500 && s.renderScale > LOW_SCALE) {
+      if (this.raised) this.patience = Math.min(120_000, this.patience * 2);
+      this.move(-0.05, now); this.raised = false;
+    } else if (this.gap < period * 1.03 && this.busy < period * 0.62 && since > this.patience && s.renderScale < FULL_SCALE) { this.move(0.05, now); this.raised = true; }
+  }
+  move(by, now) { const s = this.stage; s.renderScale = Math.min(FULL_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.gap = 1000 / LIMITS.fps; }
+}
+
 export class Pacer {
   constructor(stage, step, fps = LIMITS.fps) {
     this.stage = stage;
@@ -209,6 +232,7 @@ export class Pacer {
     this.period = 1000 / fps;
     this.running = false;
     this.waiting = 0;
+    this.governor = new Governor(stage);
     this.onSent = null;       // (processor ms) after each frame is handed over
     this.onFinished = null;   // (time) when the graphics chip has finished it
   }
@@ -227,8 +251,8 @@ export class Pacer {
       this.last = now;
       const t0 = performance.now();
       this.step(Math.min(gap / 1000, 0.1));
-      this.waiting++;
-      this.stage.gpuDone().catch(() => {}).then(() => { this.waiting--; this.onFinished?.(performance.now()); });
+      const alone = this.waiting++ === 0;
+      this.stage.gpuDone().catch(() => {}).then(() => { const now = performance.now(); this.waiting--; this.governor.finished(t0, now, alone); this.onFinished?.(now); });
       this.onSent?.(performance.now() - t0);
     };
     this.id = requestAnimationFrame(tick);

@@ -30,11 +30,11 @@ export class Panel {
       return b;
     };
     body.append(el('div', { className: 'picks' },
-      pick('quick', 'Quick test', 'About 2 minutes. Finds what your phone can draw.'),
-      pick('heat', 'Heat test', '15 minutes. Finds what it can still draw when hot.')));
+      pick('quick', 'Quick test', 'About 2 minutes. Shows what each part of the valley costs.'),
+      pick('heat', 'Heat test', '15 minutes. Shows whether 30 fps holds when hot.')));
     if (/; wv\)/.test(navigator.userAgent)) body.append(el('p', { className: 'hint', textContent: 'You are inside the Claude app. For a fair result, paste this page\u2019s link into Chrome.' }));
     if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
-    const last = (k) => this.results.findLast((r) => r.kind === k);
+    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 2);
     const q = last('quick'), h = last('heat');
     if (q || h) body.append(this.handover());
     if (h) body.append(heatCard(h));
@@ -46,7 +46,7 @@ export class Panel {
     const box = el('div', { className: 'handover' });
     const note = el('span', { textContent: this.saved ? 'Saved. Claude can read it.' : 'Copy the numbers and paste them into the chat.' });
     const b = el('button', { textContent: 'Copy results' });
-    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k)).filter(Boolean));
+    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 2)).filter(Boolean));
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(text()); note.textContent = 'Copied. Paste it into the chat.'; }
       catch {
@@ -87,7 +87,7 @@ export class Panel {
       $('run-fill').style.width = `${(share * 100).toFixed(1)}%`;
     };
     try {
-      onStep('Loading textures', 0);
+      onStep('Getting ready', 0);
       const run = await this.test[kind]({ onStep, signal: this.abort.signal, pacer: this.pacer, onSample: (r) => this.keep(structuredClone(r)) });
       await this.keep(run);
     } catch (e) {
@@ -121,16 +121,15 @@ function quickCard(r) {
   const card = el('article');
   const fits = r.full.find((f) => f.ms <= LIMITS.gpuMs);
   const head = !r.phone.webgpu ? 'WebGPU did not start, so this ran on the older WebGL 2 fallback'
-    : fits ? `The full load fits in ${LIMITS.gpuMs} ms at ${fits.lines} lines`
-    : `The full load does not fit in ${LIMITS.gpuMs} ms yet: ${ms(r.full.at(-1).ms)} at ${r.full.at(-1).lines} lines`;
+    : fits ? `The valley fits in ${LIMITS.gpuMs} ms at ${fits.lines} lines`
+    : `The valley does not fit in ${LIMITS.gpuMs} ms yet: ${ms(r.full.at(-1).ms)} at ${r.full.at(-1).lines} lines`;
   card.append(el('h2', { textContent: head }),
     el('p', { textContent: `${r.phone.gpu ?? 'Unknown graphics chip'}. Picture ${r.phone.screen.output.join(' × ')}. Textures ${r.phone.textures.format ?? 'failed to load'}.` }));
   const f = r.full.map((x) => [`Drawn at ${x.lines} lines`, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
-  card.append(el('h3', { textContent: 'Everything at once, one frame' }), bars(f, LIMITS.gpuMs, niceTop(f.map((x) => x[1]), LIMITS.gpuMs)));
+  card.append(el('h3', { textContent: 'The whole view, one frame' }), bars(f, LIMITS.gpuMs, niceTop(f.map((x) => x[1]), LIMITS.gpuMs)));
   const c = Object.values(r.cases).filter((x) => x.ms).map((x) => [x.name, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
-  card.append(el('h3', { textContent: 'One thing at a time, one frame' }), bars(c, LIMITS.gpuMs, niceTop(c.map((x) => x[1]), LIMITS.gpuMs)));
-  const b = r.bodies.map((x) => [`${x.count} rigid pieces`, x.ms, `slowest 5%: ${x.worst} ms`]);
-  card.append(el('h3', { textContent: 'Rigid pieces, processor time per frame' }), bars(b, LIMITS.cpuMs, niceTop(b.map((x) => x[1]), LIMITS.cpuMs)));
+  card.append(el('h3', { textContent: 'Leaving one thing out, one frame' }), bars(c, LIMITS.gpuMs, niceTop(c.map((x) => x[1]), LIMITS.gpuMs)));
+  if (r.walk) { const w = [['Walking about', r.walk.ms, `slowest 5%: ${r.walk.worst} ms`], ['Sending a frame', r.cases.all.cpu]]; card.append(el('h3', { textContent: 'Processor time per frame' }), bars(w, LIMITS.cpuMs, niceTop(w.map((x) => x[1]), LIMITS.cpuMs))); }
   return card;
 }
 
@@ -142,7 +141,7 @@ function heatCard(r) {
   if (r.hidden) card.append(el('p', { textContent: 'The screen went dark or another app was opened during this run, so treat it as a rough guide.' }));
   if (r.batteryStart?.charging) card.append(el('p', { textContent: 'The phone was charging, which adds heat.' }));
   const tile = (l, x) => el('div', {}, el('span', { textContent: l }), el('b', { textContent: x }));
-  card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Safe budget when cool', ms(v.coolBudget))));
+  card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Lines drawn at the end', String(v.lines ?? r.lines))));
   card.append(el('h3', { textContent: `Cost of one frame at ${r.lines} lines, by minute` }), heatChart(r));
   return card;
 }

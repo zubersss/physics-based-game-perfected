@@ -4,6 +4,7 @@ import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying,
   diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious,
 } from 'three/tsl';
+import { SHADOW_LAYER } from './shadows.js';
 
 const REACH = 34;                                 // half the width of the live shadow, in metres
 const rgb = (r, g, b) => uniform(new THREE.Color(r, g, b));
@@ -14,10 +15,10 @@ export const day = {
   sun: rgb(8.2, 6.6, 4.4),
   skyLight: rgb(1.10, 1.16, 1.42),          // light from above, in shade
   bounce: rgb(0.95, 0.74, 0.46),            // light thrown back up by the ground
-  hazeNear: rgb(0.41, 0.36, 0.52),          // violet, for woods and hills
+  hazeNear: rgb(0.37, 0.35, 0.45),          // violet, for woods and hills
   skyLow: rgb(0.86, 0.92, 0.98),            // the pale foot of the sky
   fill: uniform(1.55),                      // painters lift the shade; so does this
-  haze: uniform(0.0068),
+  haze: uniform(0.0078),
   skyTurn: uniform(0.42),
   skyGain: uniform(0.92),
 };
@@ -128,6 +129,7 @@ export const placed = (now, before = null) => Fn(() => { const p = vec3(now).toV
 export const flip = (n) => n.mul(faceDirection);
 
 export function buildLight(stage, sheet) {
+  let gather = null;                             // fills the shadow box, see shadows.js
   const { scene } = stage;
   scene.backgroundNode = Fn(() => {
     const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
@@ -143,6 +145,7 @@ export function buildLight(stage, sheet) {
   c.left = -REACH; c.right = REACH; c.top = REACH; c.bottom = -REACH; c.near = 1; c.far = 260;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.2;
   sun.shadow.autoUpdate = false;                   // nothing moves the shadows yet, so they are drawn only when the box moves
+  sun.shadow.camera.layers.set(SHADOW_LAYER);
   scene.add(sun, sun.target);
   stage.setSun(sun);
 
@@ -154,7 +157,8 @@ export function buildLight(stage, sheet) {
     last.set(x, 0, z); lightCentre.value.copy(last);
     sun.target.position.copy(last); sun.position.copy(last).addScaledVector(day.toSun.value, 130);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+    gather?.(camera, last, day.toSun.value, REACH);
     return sun.shadow.needsUpdate = true;
   };
-  return { sun, follow };
+  return { sun, follow, casts(f) { gather = f; } };
 }
