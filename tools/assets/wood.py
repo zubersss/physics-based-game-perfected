@@ -1,6 +1,6 @@
-import bpy,sys,math,numpy as np
-name=sys.argv[1]; S='/tmp/claude-0/s/535143340120/scratchpad'
-bpy.ops.wm.open_mainfile(filepath=f'{S}/src/{name}/{name}.blend')
+import bpy,os,sys,math,numpy as np
+name=sys.argv[1]; RAW=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','raw')
+bpy.ops.wm.open_mainfile(filepath=f'{RAW}/polyhaven/{name}/{name}.blend')
 keep=[]
 gn=bpy.data.objects[name+'_geometry_nodes']
 if name=='jacaranda_tree': src=[bpy.data.objects['jacaranda_tree_trunk_LOD1'],gn]
@@ -27,7 +27,7 @@ for o in list(bpy.data.objects):
     if o not in objs: bpy.data.objects.remove(o)
 bpy.ops.file.make_paths_absolute()
 bpy.ops.outliner.orphans_purge(do_recursive=True)
-bpy.ops.wm.save_as_mainfile(filepath=f'{S}/out/{name}_wood.blend')
+bpy.ops.wm.save_as_mainfile(filepath=f'{RAW}/wood/{name}_wood.blend')
 for o in objs: print(o.name,len(o.data.vertices),len(o.data.polygons),[round(x,2) for x in o.dimensions])
 w=bpy.data.worlds.new('w'); w.use_nodes=True; sc.world=w
 w.node_tree.nodes['Background'].inputs[0].default_value=(.75,.8,.9,1)
@@ -39,4 +39,4 @@ sc.render.engine='CYCLES'; sc.cycles.samples=6; sc.cycles.use_denoising=False; s
 sc.render.resolution_x=sc.render.resolution_y=420; sc.render.threads_mode='FIXED'; sc.render.threads=2
 for k in range(4):
     a=k*math.pi/2+.3; C.location=(mid[0]+math.sin(a)*60,mid[1]-math.cos(a)*60,h*.5); C.rotation_euler=(math.pi/2,0,a); C.data.clip_end=200
-    sc.render.filepath=f'{S}/out/{name}_{k}.png'; bpy.ops.render.render(write_still=True)
+    sc.render.filepath=f'{RAW}/wood/{name}_{k}.png'; bpy.ops.render.render(write_still=True)

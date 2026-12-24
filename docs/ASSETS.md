@@ -1,5 +1,21 @@
 # Assets
 
+## Scans in the valley
+
+All CC0 except the elevation data, which is public domain.
+
+| Used for | From |
+|---|---|
+| Tree and shrub wood | Poly Haven `tree_small_02`, `jacaranda_tree`, `searsia_lucida`, `searsia_burchellii`, bark `bark_brown_02` |
+| Leaves | ambientCG `LeafSet007`, `LeafSet021`, `LeafSet027`, `LeafSet028` |
+| Stones | Poly Haven `rock_moss_set_01`, `rock_moss_set_02` |
+| Ground | ambientCG `Grass004`, `Moss002`; Poly Haven `leaves_forest_ground`, `brown_mud_leaves_01`, `ganges_river_pebbles` |
+| Grass and weeds | Poly Haven `grass_medium_01`, `grass_medium_02`, `celandine_01`, `shrub_01`, `weed_plant_02`, `dandelion_01`, `nettle_plant`, `fern_02` |
+| Sky | Poly Haven `kloppenheim_06_puresky` |
+| Shape of the hills | USGS elevation of a valley in Vermont, through the public Terrain Tiles set |
+
+Raw downloads sit in `assets/raw/` and are not committed. Leaf twigs are laid out from single scanned leaves; nothing in the picture is a primitive shape.
+
 ## Sites to allow
 
 | Address | Why | Stage |

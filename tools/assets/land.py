@@ -175,13 +175,23 @@ meadow = np.clip(.5 + .28 * noise(gx, gz, 11, 8) + .16 * noise(gx, gz, 3.5, 9), 
 np.savez_compressed(f"{WORK}/land.npz", edge=E.astype(np.float32), litter=litter.astype(np.float32), meadow=meadow.astype(np.float32), canopy=canopy.astype(np.float32),
                     height=height(gx, gz, E).astype(np.float32), path=path, width=width)
 # Woods beyond the plot, for the far pictures.
-far = []; k = 0
-while len(far) < 5200 and k < 120000:
-    k += 1; a = rng.uniform(0, 6.28); q = 128 + 560 * rng.random() ** 1.55; x, z = EYE[0] * .3 + math.sin(a) * q, math.cos(a) * q
-    if max(abs(x), abs(z)) < 126 or edge(np.array([x]), np.array([z]))[0] < 3: continue
-    far.append([x, H(x, z), z, float(rng.uniform(1, 1.7)) * (9.5 if q < 260 else 12.5), int(rng.integers(4)), float(rng.random())])
-polar = [(rr, a) for rr in [118, 135, 155, 180, 210, 245, 285, 330, 380, 440, 510, 590, 680, 790] for a in np.arange(144) / 144 * 2 * math.pi]
+RINGS = np.array([118, 135, 155, 180, 210, 245, 285, 330, 380, 440, 510, 590, 680, 790])
+polar = [(rr, a) for rr in RINGS for a in np.arange(144) / 144 * 2 * math.pi]
 P = np.array([[rr * math.sin(a), 0, rr * math.cos(a)] for rr, a in polar]); P[:, 1] = height(P[:, 0], P[:, 2]) - np.repeat([1.2] + [0] * 13, 144)
+def on_hill(x, z):                                               # the hill mesh is coarser than the height data; trees stand on the mesh
+    r, a = math.hypot(x, z), (math.atan2(x, z) / (2 * math.pi) * 144) % 144; i = int(np.clip(np.searchsorted(RINGS, r) - 1, 0, 12)); f = (r - RINGS[i]) / (RINGS[i + 1] - RINGS[i]); j = int(a); g_ = a - j; Y = P[:, 1].reshape(14, 144)
+    return float((Y[i, j] * (1 - g_) + Y[i, (j + 1) % 144] * g_) * (1 - f) + (Y[i + 1, j] * (1 - g_) + Y[i + 1, (j + 1) % 144] * g_) * f)
+# Evenly spaced, closer together near the plot, so no bare patch opens up.
+far = []; taken = {}; k = 0
+while len(far) < 7000 and k < 260000:
+    k += 1; a = rng.uniform(0, 6.28); q = math.sqrt(rng.uniform(128 ** 2, 688 ** 2)) if k % 4 else rng.uniform(128, 300)
+    x, z = EYE[0] * .3 + math.sin(a) * q, math.cos(a) * q
+    if max(abs(x), abs(z)) < 126: continue
+    room = 7.8 + min(1, (q - 128) / 240) * 3.4; gx_, gz_ = int(x // 16), int(z // 16)
+    if any(math.hypot(x - u, z - v) < room for i in (-1, 0, 1) for j in (-1, 0, 1) for u, v in taken.get((gx_ + i, gz_ + j), ())): continue
+    if edge(np.array([x]), np.array([z]))[0] < 3: continue
+    taken.setdefault((gx_, gz_), []).append((x, z))
+    far.append([x, max(H(x, z) if q < 135 else -9, on_hill(x, z) - .3), z, float(rng.uniform(1, 1.7)) * (9.5 if q < 260 else 12.5), int(rng.integers(4)), float(rng.random())])
 np.savez_compressed(f"{WORK}/outer.npz", P=P.reshape(14, 144, 3), far=np.array(far))
 json.dump(dict(eye=[*EYE.tolist(), H(*EYE)], trees=trees, shrubs=shrubs, rocks=rocks), open(f"{WORK}/layout.json", "w"))
 print("eye stands at", round(H(*EYE), 2), "| trees", len(trees), "shrubs", len(shrubs), "stones", len(rocks), "far", len(far))

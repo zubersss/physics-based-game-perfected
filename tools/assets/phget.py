@@ -1,5 +1,5 @@
 import json,os,sys,subprocess,concurrent.futures as cf
-S='/home/user/physics-based-game-perfected/assets/raw/polyhaven'
+S=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','raw','polyhaven')
 def get(url,dst):
     if os.path.exists(dst): return
     os.makedirs(os.path.dirname(dst),exist_ok=True)
