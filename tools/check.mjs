@@ -27,7 +27,7 @@ const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });
 page.on('pageerror', (e) => problems.push(`crash: ${e.message}\n${(e.stack ?? '').slice(0, 500)}`));
-await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = {}; }, process.env.SHARE?.split('/').map(Number));   // SHARE=0/3 runs a third of the speed test
+await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = { share }; }, process.env.SHARE?.split('/').map(Number));   // SHARE=0/3 runs a third of the speed test
 
 await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
@@ -94,7 +94,7 @@ if (mode === 'shot') {
   await page.evaluate(() => __magus.pacer.stop());
   await still('start', 3);
   await page.evaluate(() => { document.getElementById('start').remove(); document.getElementById('orb').hidden = false; });
-  await still('scene');
+  await still('scene', 5);
   // Left thumb forward and right thumb across, for two simulated seconds.
   const moved = await page.evaluate(() => {
     const { walker, pacer } = __magus, v = document.getElementById('view');
@@ -108,7 +108,7 @@ if (mode === 'shot') {
     return { metres: walker.camera.position.distanceTo(from).toFixed(2), turned: (walker.yaw - yaw).toFixed(2) };
   });
   console.log('two thumbs for 2 s:', JSON.stringify(moved));
-  await still('moving');
+  await still('moving', 5);
   await page.evaluate(() => { for (const id of [1, 2]) window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' })); __magus.settings.open(); });
   await page.screenshot({ path: join(out, 'panel.png') });
 } else {
