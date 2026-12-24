@@ -136,7 +136,7 @@ export class Pose {
       // a leg can only reach so far: the hips come down to let it
       if (F.bear > 0.5) { const T = B.at[i ? 'thighR' : 'thighL'] * 3, w = Math.hypot(X + F.dx - this.p[T], Z + F.dz - this.p[T + 2]), l = B.leg * 0.992, v = this.p[T + 1] - (F.ty + B.ball + F.dy); if (w < l) need = Math.max(need, Math.min(0.22 * B.leg, v - Math.sqrt(l * l - w * w))); }
     }
-    if (fresh) { this.sink = need; this.sinkV = 0; } else spring(this, 'sink', 'sinkV', need, 0.05, dt);
+    if (fresh) { this.sink = need; this.sinkV = 0; } else spring(this, 'sink', 'sinkV', need, 0.1, dt);
   }
   // Bends each knee so that the foot gets there.
   legs(ground) {
