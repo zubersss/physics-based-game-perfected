@@ -55,7 +55,7 @@ async function boot() {
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('orb').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
   const wheel = new Wheel($('orb'), $('fan'), $('tip'), { choose: (id) => game.powers.choose(id), settings: () => settings.open() });
-  thumbs.cast = { tap: (x, y) => game.powers?.cast(x, y), begin: (x, y) => game.powers?.begin(x, y), steer: (x, y) => game.powers?.steer(x, y), end: () => game.powers?.end() };
+  thumbs.cast = { tap: (x, y) => { if (!panel.busy) game.powers?.cast(x, y); }, begin: (x, y) => { if (!panel.busy) game.powers?.begin(x, y); }, steer: (x, y) => game.powers?.steer(x, y), end: () => game.powers?.end() };
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();

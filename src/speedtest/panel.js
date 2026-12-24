@@ -33,7 +33,7 @@ export class Panel {
       pick('heat', 'Heat test', '15 minutes. Shows whether 30 fps holds when hot.')));
     if (/; wv\)/.test(navigator.userAgent)) body.append(el('p', { className: 'hint', textContent: 'You are inside the Claude app. For a fair result, paste this page\u2019s link into Chrome.' }));
     if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
-    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 4);
+    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 6);
     const q = last('quick'), h = last('heat');
     if (q || h) body.append(this.handover());
     if (h) body.append(heatCard(h));
@@ -45,7 +45,7 @@ export class Panel {
     const box = el('div', { className: 'handover' });
     const note = el('span', { textContent: this.saved ? 'Saved. Claude can read it.' : 'Copy the numbers and paste them into the chat.' });
     const b = el('button', { textContent: 'Copy results' });
-    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 4)).filter(Boolean));
+    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 6)).filter(Boolean));
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(text()); note.textContent = 'Copied. Paste it into the chat.'; }
       catch {
@@ -76,7 +76,7 @@ export class Panel {
     this.failed = null; this.saved = false;
     $('panel').hidden = true; $('running').hidden = false;
     this.pacer.stop();
-    this.abort = new AbortController();
+    this.abort = new AbortController(); this.busy = true;
     const awake = await this.keepAwake();
     const isHeat = kind === 'heat';
     $('run-note').textContent = isHeat && !awake ? 'Tap the screen every few minutes to keep it awake' : '';
@@ -92,7 +92,7 @@ export class Panel {
     } catch (e) {
       if (!(e instanceof Stopped)) { console.error(e); this.failed = `The test stopped with an error: ${e?.message ?? e}. Please copy this line into the chat.`; }
     } finally {
-      awake?.release?.();
+      this.busy = false; awake?.release?.();
       $('running').hidden = true;
       this.resume();
       this.open();
@@ -128,7 +128,7 @@ function quickCard(r) {
   card.append(el('h3', { textContent: 'The whole view, one frame' }), bars(f, LIMITS.gpuMs, niceTop(f.map((x) => x[1]), LIMITS.gpuMs)));
   const c = Object.values(r.cases).filter((x) => x.ms).map((x) => [x.name, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
   card.append(el('h3', { textContent: 'Leaving one thing out, one frame' }), bars(c, LIMITS.gpuMs, niceTop(c.map((x) => x[1]), LIMITS.gpuMs)));
-  if (r.walk) { const w = [['Walking about', r.walk.ms, `slowest 5%: ${r.walk.worst} ms`], ['Sending a frame', r.cases.all.cpu]]; card.append(el('h3', { textContent: 'Processor time per frame' }), bars(w, LIMITS.cpuMs, niceTop(w.map((x) => x[1]), LIMITS.cpuMs))); }
+  if (r.walk) { const w = [['Walking about', r.walk.ms, `slowest 5%: ${r.walk.worst} ms`], ...(r.havoc ? [['A house coming down', r.havoc.ms, `slowest 5%: ${r.havoc.worst} ms`]] : []), ['Sending a frame', r.cases.all.cpu]]; card.append(el('h3', { textContent: 'Processor time per frame' }), bars(w, LIMITS.cpuMs, niceTop(w.map((x) => x[1]), LIMITS.cpuMs))); }
   return card;
 }
 

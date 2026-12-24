@@ -223,6 +223,11 @@ export class Powers {
     const busy = this.bodies.things.some((t) => t.moved && !t.stone) || this.ruin.light.length > 0 || [...this.ruin.live.values()].some((r) => r.home); if (busy ? (this.beat2 = (this.beat2 ?? 0) + 1) % 4 === 0 : this.busy) { map.light.follow(this.stage.camera, true); if (!busy) map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); } this.busy = busy;
   }
   shift(dx, dz) { this.bodies.shift(dx, dz); for (const t of this.ruin.light) { t.x -= dx; t.z -= dz; } for (const r of this.ruin.live.values()) for (const m of r.home ?? []) { m.from.x -= dx; m.from.z -= dz; m.to.x -= dx; m.to.z -= dz; } this.timber.shift(dx, dz); this.boulders.shift(dx, dz); this.show.shift(dx, dz); for (const o of [this.slow, this.light, this.on, ...this.frozen]) if (o) { o.x -= dx; o.z -= dz; } this.jobs.length = 0; for (const k of ['waves', 'balls']) for (const w of this.show.water[k]) if (w.busy) w.give(); }
+  // Everything back as it was, at once.
+  calmDown() {
+    if (this.on) this.end(); this.release(); for (const j of this.jobs.splice(0)) void j; for (const k of ['waves', 'balls']) for (const w of this.show.water[k]) if (w.busy) w.give(); this.slow?.veil.end(); this.slow = this.light = null; this.frozen.length = 0; this.show.crystals.length = 0; this.stormWant = this.stormLeft = this.flash = 0; this.storm = 0.0011; this.weather(1);
+    this.timber.mend(0, 0, 1e9); for (let i = 0; i < 4; i++) this.timber.heal(9); this.boulders.mend(0, 0, 1e9); this.boulders.update(9); for (const r of [...this.ruin.live.values()]) { const { h } = r; r.home = null; this.ruin.forget(r); this.map.ground.uncover(h.lx, h.lz, 7.5, true); } this.bodies.stale = true; this.me.casting = false; this.calm = 0; this.map.solids.gather(this.me.pos.x, this.me.pos.z);
+  }
   close() { if (this.on) this.end(); this.bodies.close(); this.show.close(); }
 }
 const stoneSize = (P, s) => P.map.stones.size(s.s);

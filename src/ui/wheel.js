@@ -29,7 +29,7 @@ export class Wheel {
   under(e) { return document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#fan button') ?? null; }
   spread() { this.open = true; this.fan.hidden = false; this.orb.setAttribute('aria-expanded', 'true'); for (const b of this.items) b.classList.toggle('on', b.dataset.id === prefs.power); requestAnimationFrame(() => this.fan.classList.add('out')); }
   close() { this.open = false; this.orb.setAttribute('aria-expanded', 'false'); this.fan.classList.remove('out'); this.fan.hidden = true; }
-  pick(id) { this.close(); if (id === 'settings') return this.game.settings(); prefs.power = id; savePrefs(); this.show(id); this.game.choose(id); this.hint(id); }
+  pick(id) { this.close(); if (id === 'settings') { this.tip.hidden = true; return this.game.settings(); } prefs.power = id; savePrefs(); this.show(id); this.game.choose(id); this.hint(id); }
   show(id) { this.orb.innerHTML = draw(id); this.orb.setAttribute('aria-label', `Powers. ${POWERS.find((p) => p.id === id).name} is chosen`); }
   // What the thumb does with this power, said the first few times only.
   hint(id = prefs.power) { const seen = prefs.seen ??= {}; if ((seen[id] ?? 0) >= 2) return; seen[id] = (seen[id] ?? 0) + 1; savePrefs(); const p = POWERS.find((q) => q.id === id); this.tip.replaceChildren(...[p.tap, p.hold].map((t) => Object.assign(document.createElement('span'), { textContent: t }))); this.tip.hidden = false; clearTimeout(this.timer); this.timer = setTimeout(() => { this.tip.hidden = true; }, 5200); }

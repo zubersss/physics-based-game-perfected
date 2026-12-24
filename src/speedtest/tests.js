@@ -1,6 +1,7 @@
 // The speed tests. Both draw the real valley, never a stand-in.
 import { saturate, timeProcessor, phoneFacts, battery, refreshMs, median, percentile, TIMES, Stopped } from './measure.js';
 import { LIMITS, FULL_SCALE, LOW_SCALE } from '../engine/stage.js';
+import { POWERS } from '../powers/powers.js';
 
 const SCALES = [1, 0.85, FULL_SCALE, 0.6, LOW_SCALE];
 
@@ -11,7 +12,7 @@ const WITHOUT = [
   ['trees', 'Without near trees', (v) => v.trees.near],
   ['far', 'Without far woods', (v) => [v.trees.pictures]],
   ['stones', 'Without stones', (v) => [v.stones.group]],
-  ['people', 'Without the magus', (v) => [v.people.group]],
+  ['people', 'Without people and animals', (v) => [v.people.group, v.animals.group]],
   ['bits', 'Without flying leaves', (v) => v.bits.meshes],
   ['water', 'Without the stream and its mirror', (v) => [v.water.mesh]],
 ];
@@ -26,13 +27,15 @@ export class SpeedTest {
     this.facts.screen.output = this.stage.outputSize;
   }
 
-  // A walk that sees everything: down the bank, round the green, and back.
-  stroll() {
-    const { home, here } = this.valley, ring = [[home.x - 4, home.z - 24], [-9, -4], [-26, -18], [-44, -8], [-30, 16], [-12, 26], [home.x, home.z]], me = this.walker; let i = 0, t = 0, near = 1e9, stuck = 0;
+  // A walk that sees everything: down the bank, round the green, and back;
+  // with `spells`, throwing one power after another on the way.
+  stroll(spells = false) {
+    const { home, here } = this.valley, ring = [[home.x - 4, home.z - 24], [-9, -4], [-26, -18], [-44, -8], [-30, 16], [-12, 26], [home.x, home.z]], me = this.walker; let i = 0, t = 0, near = 1e9, stuck = 0, next = 3, turn = 0;
     return (dt) => {
       t += dt; const p = here(...ring[i]), d = Math.hypot(p.x - me.pos.x, p.z - me.pos.z); stuck = d > near - 0.02 ? stuck + dt : 0; near = Math.min(near, d); if (d < 2.5 || stuck > 3) { i = (i + 1) % ring.length; near = 1e9; stuck = 0; }
       const want = Math.atan2(-(p.x - me.pos.x), -(p.z - me.pos.z)) + Math.sin(t * 0.7) * 0.35, by = Math.atan2(Math.sin(want - me.tYaw), Math.cos(want - me.tYaw)); me.tYaw += by * Math.min(1, dt * 1.2);
-      me.update(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } }); this.valley.update(dt); me.send(); this.valley.simulate(dt);
+      if (spells && t > next) { next = t + 5; const { powers } = this.game, w = this.stage.canvas.clientWidth, h = this.stage.canvas.clientHeight; powers.choose(POWERS[[0, 4, 1, 5, 2, 0, 1][turn++ % 7]].id); powers.cast(w * (0.35 + Math.random() * 0.3), h * (0.42 + Math.random() * 0.16)); powers.release(); }
+      this.game.step(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } });
     };
   }
 
@@ -42,8 +45,8 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.game.send();
-    const total = WITHOUT.length + SCALES.length + 5;
-    const out = { kind: 'quick', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
+    const total = WITHOUT.length + SCALES.length + 6;
+    const out = { kind: 'quick', stage: 6, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
     // A check here on a slow machine may take one share of the cases: [which, of how many].
     const [share, shares] = TIMES.share ?? [0, 1]; let done = 0, job = 0; const mine = () => job++ % shares === share;
     const say = (name) => { console.debug('test:', name); onStep?.(name, done++ / total); };
@@ -69,11 +72,21 @@ export class SpeedTest {
       say('Walking about');
       const go = this.stroll();
       out.walk = await timeProcessor(() => go(1 / 30), { signal });
-      this.walker.home(); valley.update(0, true); this.game.send();
+      say('Bringing a house down');
+      out.havoc = await this.havoc(signal);
+      this.game.powers.calmDown(); this.walker.home(); valley.update(0, true); this.game.send();
       await time('again', 'The whole view again, warmer');
       out.batteryEnd = await battery();
       return out;
     } finally { this.restore(); }
+  }
+
+  // The heaviest moment there is: a house crushed, then torn at by a whirlwind.
+  async havoc(signal) {
+    const { valley, walker, game } = this, { powers } = game, p = valley.home; let h = null, near = 1e9; for (const q of valley.places.homes) { const at = valley.where({ x: q.lx, z: q.lz }), d = Math.hypot(at.x - p.x, at.z - p.z); if (q.plan !== 5 && d < near) { near = d; h = { ...at, y: q.y, q }; } }
+    walker.home({ x: h.x + 4, z: h.z + 16, yaw: 0.2, pitch: -0.04 }); valley.update(0, true); const still = { x: 0, y: 0, look: { x: 0, y: 0 } }; for (let i = 0; i < 5; i++) game.step(1 / 30, still);
+    const blow = { x: h.q.lx, y: h.q.y + 2.4, z: h.q.lz, d: { x: 0, y: 0, z: -1 }, what: { kind: 'house', of: h.q } }, t = performance.now(); powers.crush(blow); const first = performance.now() - t; powers.choose('wind'); powers.begin(this.stage.canvas.clientWidth * 0.5, this.stage.canvas.clientHeight * 0.55);
+    const run = await timeProcessor(() => game.step(1 / 30, still), { signal }); powers.end(); return { ...run, blow: +first.toFixed(1), pieces: powers.bodies.things.length };
   }
 
   // --- the fifteen-minute test ----------------------------------------------
@@ -85,14 +98,14 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.game.send();
-    const out = { kind: 'heat', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
+    const out = { kind: 'heat', stage: 6, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
     const onHide = () => { if (document.hidden) out.hidden++; };
     document.addEventListener('visibilitychange', onHide);
-    const wasStep = pacer.step, go = this.stroll(), gov = pacer.governor;
+    const wasStep = pacer.step, go = this.stroll(true), gov = pacer.governor;
     // Probes always stand in the same place and draw equally finely.
     const probe = async (ms = TIMES.probeMs) => {
       const now = stage.renderScale;
-      this.walker.home(); valley.update(0, true); this.game.send(); stage.renderScale = FULL_SCALE;
+      this.game.powers.calmDown(); this.walker.home(); valley.update(0, true); this.game.send(); stage.renderScale = FULL_SCALE;
       const r = await saturate(stage, (dt, show) => stage.drawFrame({ dt, toScreen: show }), { warmMs: 150, runMs: ms, signal });
       stage.renderScale = now;
       return r;
@@ -153,7 +166,7 @@ export class SpeedTest {
     }
   }
 
-  restore() { this.stage.renderScale = FULL_SCALE; this.walker.home(); this.valley.update(0, true); }
+  restore() { this.game.powers.calmDown(); this.stage.renderScale = FULL_SCALE; this.walker.home(); this.valley.update(0, true); }
 }
 
 export function heatVerdict(out) {
