@@ -5,6 +5,10 @@ import { LIMITS } from '../engine/stage.js';
 
 const SCALES = [1, 0.85, 0.7, 0.6, 0.5];
 
+// How much slower this phone draws once hot, measured on an S23 Ultra on
+// 24 December 2026: 23.6 ms cool, 35.7 ms from minute four on.
+const HEAT_SLOWDOWN = 1.5;
+
 // A frame with the finished valley's whole allowance in it, shadows included.
 const FULL = { boulderTris: 262_000, boulderDraws: 86, blades: 56_000, leaves: 30_000, debris: 10_000, water: 256 };
 
@@ -41,6 +45,8 @@ export class SpeedTest {
       ...(gpuSim ? [load.grass({ count: F.blades, origin: o }), load.debris({ count: F.debris, origin: o }), load.water({ n: F.water, origin: o })] : []),
     ]);
   }
+
+  mountBoulders() { return this.mount([load.boulders({ triangles: 262_000, draws: 86, tex: this.tex, shadows: true, origin: this.origin })]); }
 
   // --- the two-minute test --------------------------------------------------
 
@@ -90,7 +96,9 @@ export class SpeedTest {
         for (const scale of SCALES) {
           say(`Everything at once, ${Math.round(stage.outputSize[1] * scale)} lines`);
           stage.renderScale = scale;
-          out.full.push({ scale, lines: Math.round(stage.outputSize[1] * scale), ...await saturate(stage, this.frameOf(m), { signal }) });
+          const r = { scale, lines: Math.round(stage.outputSize[1] * scale), ...await saturate(stage, this.frameOf(m), { signal }) };
+          r.draws = Math.max(r.draws, out.full[0]?.draws ?? 0); r.tris = Math.max(r.tris, out.full[0]?.tris ?? 0);
+          out.full.push(r);
         }
       } finally { this.unmount(m); }
       for (const n of bodies) {
@@ -128,9 +136,10 @@ export class SpeedTest {
       for (const scale of SCALES) {
         stage.renderScale = scale;
         const r = await saturate(stage, frame, { runMs: TIMES.probeMs, signal });
-        out.scale = scale; out.lines = Math.round(stage.outputSize[1] * scale); out.draws = r.draws; out.tris = r.tris;
+        out.scale = scale; out.lines = Math.round(stage.outputSize[1] * scale);
+        out.draws = Math.max(out.draws ?? 0, r.draws); out.tris = Math.max(out.tris ?? 0, r.tris);   // recorded once, on the first try
         out.cool = r.ms;
-        if (r.ms <= LIMITS.gpuMs) break;
+        if (r.ms <= LIMITS.gpuMs / HEAT_SLOWDOWN) break;
       }
       const t0 = performance.now();
       out.probes.push({ min: 0, ms: out.cool });
@@ -171,7 +180,7 @@ export class SpeedTest {
         if (performance.now() - t0 >= nextProbe) {
           nextProbe += TIMES.probeEveryMs;
           const r = await saturate(stage, frame, { warmMs: 150, runMs: TIMES.probeMs, signal });
-          out.probes.push({ min: +min.toFixed(2), ms: r.ms, hw: r.hw });
+          out.probes.push({ min: +min.toFixed(2), ms: r.ms, hw: r.hw, pixels: r.pixels });
           onSample?.(out);
         }
       }

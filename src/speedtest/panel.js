@@ -32,6 +32,7 @@ export class Panel {
     body.append(el('div', { className: 'picks' },
       pick('quick', 'Quick test', 'About 2 minutes. Finds what your phone can draw.'),
       pick('heat', 'Heat test', '15 minutes. Finds what it can still draw when hot.')));
+    if (/; wv\)/.test(navigator.userAgent)) body.append(el('p', { className: 'hint', textContent: 'You are inside the Claude app. For a fair result, paste this page\u2019s link into Chrome.' }));
     if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
     const last = (k) => this.results.findLast((r) => r.kind === k);
     const q = last('quick'), h = last('heat');
@@ -139,6 +140,7 @@ function heatCard(r) {
   card.append(el('h2', { textContent: v?.holds ? `Held 30 fps for ${Math.round(mins)} minutes` : `After ${mins.toFixed(0)} minutes: ${v?.fps ?? '?'} fps, ${ms(v?.hot ?? 0)} a frame` }));
   if (r.finished === false) card.append(el('p', { textContent: 'Stopped early.' }));
   if (r.hidden) card.append(el('p', { textContent: 'The screen went dark or another app was opened during this run, so treat it as a rough guide.' }));
+  if (r.batteryStart?.charging) card.append(el('p', { textContent: 'The phone was charging, which adds heat.' }));
   const tile = (l, x) => el('div', {}, el('span', { textContent: l }), el('b', { textContent: x }));
   card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Safe budget when cool', ms(v.coolBudget))));
   card.append(el('h3', { textContent: `Cost of one frame at ${r.lines} lines, by minute` }), heatChart(r));

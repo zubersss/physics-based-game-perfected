@@ -16,10 +16,17 @@ export class Stopped extends Error {}
 
 export async function saturate(stage, frame, { warmMs = TIMES.warmMs, runMs = TIMES.runMs, signal, minFrames = 4 } = {}) {
   const queue = [], cpu = [], hw = [];
-  let frames = 0, start = 0, lastShow = 0, info = null, timerBusy = false;
+  let frames = 0, start = 0, lastShow = 0, timerBusy = false;
   const phaseStart = performance.now();
   // The first frames build shaders; wait for them outside the timing.
-  for (let i = 0; i < 2; i++) { frame(1 / 60, i === 1); await stage.gpuDone(); }
+  // They also give the true draw count: replayed objects are only counted by
+  // three.js in the frame that records them.
+  let draws = 0, tris = 0;
+  for (let i = 0; i < 2; i++) {
+    const n = frame(1 / 60, i === 1);
+    draws = Math.max(draws, n.drawCalls); tris = Math.max(tris, Math.round(n.triangles));
+    await stage.gpuDone();
+  }
   const warmFrom = performance.now();
 
   for (;;) {
@@ -33,14 +40,12 @@ export async function saturate(stage, frame, { warmMs = TIMES.warmMs, runMs = TI
     const timed = stage.renderer.backend.hasTimestamp && !timerBusy;
     if (timed) stage.timer.begin();
     const t0 = performance.now();
-    info = frame(1 / 60, show);
+    frame(1 / 60, show);
     cpu.push(performance.now() - t0);
     if (timed) {
       timerBusy = true;
       stage.timer.end().then((r) => { if (r?.delta > 0) hw.push(r.delta); }).catch(() => {}).finally(() => { timerBusy = false; });
     }
-    const seen = { draws: info.drawCalls, tris: Math.round(info.triangles) };
-    info = seen;
     queue.push(stage.gpuDone());
     if (queue.length >= QUEUE) await queue.shift();
     frames++;
@@ -49,7 +54,7 @@ export async function saturate(stage, frame, { warmMs = TIMES.warmMs, runMs = TI
   await Promise.all(queue);
   return {
     ms: round(elapsed / frames), cpu: round(median(cpu)), hw: round(median(hw)),
-    frames, draws: info.draws, tris: info.tris, setup: Math.round(warmFrom - phaseStart),
+    frames, draws, tris, pixels: stage.outputSize[0] * stage.outputSize[1], setup: Math.round(warmFrom - phaseStart),
   };
 }
 

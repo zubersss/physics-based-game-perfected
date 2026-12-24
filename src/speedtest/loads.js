@@ -63,7 +63,8 @@ function scatter(i, n, near, far, spread) {
 }
 
 export function boulders({ triangles, draws, tex, shadows = false, origin }) {
-  const group = new THREE.Group();
+  // Still objects are recorded once and replayed, not re-sent every frame.
+  const group = globalThis.__noBundles ? new THREE.Group() : new THREE.BundleGroup();
   const geo = boulder(triangles / draws);
   const mats = [0, 1, 2, 3].map((k) => {
     const m = new THREE.MeshStandardNodeMaterial({ color: [0xffffff, 0xd9cdb8, 0xb9c0c6, 0xe8d4b4][k] });
@@ -117,25 +118,34 @@ export function leafCards({ count, shadows = true, origin }) {
   const geo = new THREE.InstancedBufferGeometry().copy(quad);
   geo.instanceCount = count;
   const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
-  const i = float(instanceIndex);
-  const clump = i.mod(5);
-  const h = (k) => hash(i.mul(11).add(k));      // whole-number seeds only: hash() drops fractions
-  const dirN = normalize(vec3(h(1).sub(0.5), h(2).sub(0.35), h(3).sub(0.5)));
-  const centre = vec3(clump.sub(2).mul(6.2), sin(clump.mul(2.3)).mul(1.2).add(7.2), sin(clump.mul(4.1)).mul(4).sub(19));
-  const at = centre.add(dirN.mul(vec3(4.1, 3.1, 4.1)).mul(h(4).pow(0.33)));
-  const sway = sin(wind.t.mul(1.7).add(at.x.mul(0.4)).add(h(5).mul(2))).mul(0.09);
-  const yaw = h(6).mul(6.283), tilt = h(7).sub(0.5).mul(2.4).add(sway);
-  const size = h(8).mul(0.26).add(0.34);
+  // Where each card sits is worked out once and stored. Doing it in the vertex
+  // stage would repeat the same sums four times a card, every frame.
+  const place = instancedArray(count, 'vec4'), turn = instancedArray(count, 'vec4'), face = instancedArray(count, 'vec4');
+  const init = Fn(() => {
+    const i = float(instanceIndex), clump = i.mod(5);
+    const h = (k) => hash(i.mul(11).add(k));      // whole-number seeds only: hash() drops fractions
+    const dirN = normalize(vec3(h(1).sub(0.5), h(2).sub(0.35), h(3).sub(0.5)));
+    const centre = vec3(clump.sub(2).mul(6.2), sin(clump.mul(2.3)).mul(1.2).add(7.2), sin(clump.mul(4.1)).mul(4).sub(19));
+    const at = centre.add(dirN.mul(vec3(4.1, 3.1, 4.1)).mul(h(4).pow(0.33)));
+    const yaw = h(6).mul(6.283);
+    place.element(instanceIndex).assign(vec4(at, h(8).mul(0.26).add(0.34)));
+    turn.element(instanceIndex).assign(vec4(cos(yaw), sin(yaw), h(7).sub(0.5).mul(2.4), h(5).mul(2).add(at.x.mul(0.4))));
+    face.element(instanceIndex).assign(vec4(dirN, h(9)));
+  })().compute(count);
+  const P = place.toAttribute(), T = turn.toAttribute(), F = face.toAttribute();
+  const at = P.xyz, size = P.w, dirN = F.xyz;
+  const sway = sin(wind.t.mul(1.7).add(T.w)).mul(0.09);
+  const tilt = T.z.add(sway);
   mat.positionNode = Fn(() => {
     const q = positionGeometry.xy.mul(size);
     const a = vec3(q.x, q.y.mul(cos(tilt)), q.y.mul(sin(tilt)));
-    const c = cos(yaw), s = sin(yaw);
+    const c = T.x, s = T.y;
     return vec3(a.x.mul(c).add(a.z.mul(s)), a.y, a.z.mul(c).sub(a.x.mul(s))).add(at).add(vec3(sway, 0, sway.mul(0.6))).add(vec3(origin.x, 0, origin.z));
   })();
   const n = varying(dirN);
   mat.normalNode = transformNormalToView(n);
   const t = texture(leafTexture());
-  const tint = varying(mix(vec3(0.95, 0.5, 0.18), vec3(1, 0.86, 0.36), h(9)));
+  const tint = varying(mix(vec3(0.95, 0.5, 0.18), vec3(1, 0.86, 0.36), F.w));
   mat.colorNode = vec4(t.rgb.mul(tint), t.a);
   mat.alphaTest = 0.45;
   mat.roughnessNode = float(0.7);
@@ -146,7 +156,7 @@ export function leafCards({ count, shadows = true, origin }) {
   mat.emissiveNode = t.rgb.mul(tint).mul(vec3(1.0, 0.72, 0.36)).mul(through).mul(1.6);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = shadows; mesh.receiveShadow = false; mesh.frustumCulled = false;
-  return { object: mesh, dispose: () => { geo.dispose(); mat.dispose(); } };
+  return { object: mesh, init: [init], dispose: () => { geo.dispose(); mat.dispose(); } };
 }
 
 // --- grass: every blade is a spring, solved on the graphics chip -----------

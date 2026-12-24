@@ -6,7 +6,7 @@ A physics sandbox for the phone browser. Target: Samsung S23 Ultra, Chrome, land
 
 | Stage | What it delivers | State |
 |---|---|---|
-| 1 | Empty scene and phone speed test | ready to test |
+| 1 | Empty scene and phone speed test | first run failed when hot, savings made, waiting for a second run |
 | 2 | One still view that matches a painting | waiting for the paintings |
 | 3 | The magus walking, running and casting | |
 | 4 | Wind and water | |
@@ -37,5 +37,19 @@ npm run build      # finished page in dist/
 ## How speed is measured
 
 The quick test draws off-screen as fast as the graphics chip allows and counts finished frames, so the screen's refresh rate cannot hide the cost. The heat test plays at 30 fps for 15 minutes with a full frame's load (about 926,000 triangles, 194 draw calls) and once a minute checks how much speed heat has taken.
+
+### First run on the S23 Ultra, 24 December 2026
+
+Inside the Claude app, charging, before the savings below.
+
+| | Cool | Hot, from minute 4 | Limit |
+|---|---|---|---|
+| Full load, graphics | 23.6 ms at 648 lines | 35.7 ms | 24 ms |
+| Speed | 30 fps | 25 fps | 30 fps |
+| Processor, typical frame | 6 to 9 ms | about 10 ms | 8 ms |
+
+The phone draws about 1.5 times slower once hot, so a frame has to cost about **16 ms on a cool phone** to stay inside 24 ms after 15 minutes. That is the working budget.
+
+Savings made since: the picture is capped at 2 million pixels, colour and motion buffers take half the memory, leaf positions are worked out once, and still objects are recorded once and replayed. Their effect on the phone has not been measured yet.
 
 The boulders, leaves and grass in the test are measuring weights, not game art.

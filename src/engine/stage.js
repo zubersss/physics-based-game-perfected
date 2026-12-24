@@ -8,9 +8,11 @@ import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 
 export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
 
-// The picture is never output taller than this; the phone's own screen scaler
-// covers the last step on a 1440-line panel.
-const MAX_OUTPUT_LINES = 1080;
+// The most pixels the finished picture may have. Counting pixels, not lines,
+// keeps the cost the same in a very wide window as in full screen. The phone's
+// own scaler covers the last step to its panel. In full screen on an S23 Ultra
+// this is about 2070 x 965.
+const MAX_OUTPUT_PIXELS = 2_000_000;
 
 export class Stage {
   constructor(canvas) {
@@ -43,6 +45,7 @@ export class Stage {
     this.webgpu = r.backend.isWebGPUBackend === true;
     this.device = this.webgpu ? r.backend.device : null;
     this.gl = this.webgpu ? null : r.backend.gl;
+    this.packed = this.webgpu && this.device.features.has('rg11b10ufloat-renderable');
     this.timer = new THREE.GPUTimer(r);
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -68,8 +71,7 @@ export class Stage {
 
   resize() {
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
-    const lines = Math.min(h * devicePixelRatio, MAX_OUTPUT_LINES);
-    this.renderer.setPixelRatio(lines / h);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt(MAX_OUTPUT_PIXELS / (w * h))));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -100,9 +102,16 @@ export class Stage {
     let p = this.pipelines.get(key);
     if (p) return p;
 
-    const scenePass = pass(this.scene, this.camera);
+    const scenePass = pass(this.scene, this.camera, this.packed ? { type: THREE.UnsignedInt101111Type } : {});
     scenePass.setMRT(mrt({ output, velocity }));
     scenePass.setResolutionScale(this.renderScale);
+    // Phones pay for every byte written per pixel. Colour fits in 4 bytes and
+    // motion in 4, instead of 8 each.
+    if (this.packed) {
+      const colour = scenePass.getTexture('output'), motion = scenePass.getTexture('velocity');
+      colour.format = THREE.RGBFormat;
+      motion.format = THREE.RGFormat; motion.type = THREE.HalfFloatType;
+    }
     const depth = scenePass.getTextureNode('depth');
 
     const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
