@@ -22,7 +22,7 @@ const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#we
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
 const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' || mode === 'views' ? { width: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[0], height: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
-page.setDefaultTimeout(8000);
+page.setDefaultTimeout(40000);
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });

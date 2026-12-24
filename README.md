@@ -80,7 +80,7 @@ If frames start to come late, the game draws a little more coarsely (from 70% of
 
 | | Highest | On a frame that redraws shadows | Limit |
 |---|---|---|---|
-| Draw calls | 118 | 145 | 200 |
-| Triangles | about 596,000 | about 891,000 | 1,000,000 |
+| Draw calls | 118 | 147 | 200 |
+| Triangles | about 597,000 | about 890,000 | 1,000,000 |
 
 First load: about 130 MB of 150 MB.
