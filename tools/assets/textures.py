@@ -139,7 +139,14 @@ elif WHAT in ("props", "cliff"):
     I = json.load(open(f"{WORK}/{WHAT}.json")); size = 512 if WHAT == "props" else 2048
     write(f"{WHAT}_c", [mips(read(i["diff"], size)) for i in I], True, 1.5); write(f"{WHAT}_n", [mips(np.dstack([read(i["nor"], size // (1 if WHAT == "props" else 2))[..., :2], read(i["rough"], size // (1 if WHAT == "props" else 2), True)]), None, False) for i in I], False, 2)
 elif WHAT == "animals":
-    OUT = "public/people"; a = np.asarray(Image.open(f"{WORK}/animals_c.png").convert("RGBA"), np.float32) / 255; write("animals_c", [mips(a[..., :3], a[..., 3], True, (4, 4), .42)], True, 1.5)
+    OUT = "public/people"; a = np.asarray(Image.open(f"{WORK}/animals_c.png").convert("RGBA"), np.float32).copy() / 255
+    for t in (0, 1, 3, 4):                                         # deer coats: brick red to autumn brown, and the stag's black mane opened up
+        y, x = t // 4 * 512, t % 4 * 512; q = a[y:y + 512, x:x + 512, :3]; dark = (t < 2); q = q ** (.74 if dark else .95); l = q @ np.array([.35, .5, .15], np.float32)
+        a[y:y + 512, x:x + 512, :3] = np.clip(q * .42 + l[..., None] * np.array([1.24, 1.0, .74], np.float32) * .58, 0, 1) * (.92 if dark else .90)
+    a[1024:1536, 512:1024, :3] = np.array([.075, .048, .034], np.float32)    # dark eyes
+    solid = [t for t in range(10) if t != 6]                       # only fur is cut out by its picture
+    for t in solid: a[t // 4 * 512:t // 4 * 512 + 512, t % 4 * 512:t % 4 * 512 + 512, 3] = 1
+    write("animals_c", [mips(a[..., :3], a[..., 3], True, (4, 4), .42)], True, 1.5)
 elif WHAT == "people":                                            # skins, hair, eyes, boots and weaves; see people_tex.py for the order
     from sheets import SHEETS
     OUT = "public/people"; os.makedirs(OUT, exist_ok=True); D = f"{WORK}/people_tex/"; C, N = [], []

@@ -1,5 +1,6 @@
 """Packs shapes, maps and the layout into the map's own folder, public/maps/autumn (game axes, y up)."""
 import gzip
+from scipy.spatial import cKDTree
 from blend import *
 
 blob = bytearray(); index = {}
@@ -22,9 +23,18 @@ def shape(name, V, N, U, F, w=None, layer=None):
     put(name + ".i", F, 1, "u32" if len(V) > 65535 else "u16")
 
 
+def off_branch(z, L, k):
+    """Thinning a crown sometimes welds two twigs into one big flat triangle. Finds the ones that stand clear of the scan."""
+    V0, F0, V, F = z["v0"], z["f0"].reshape(-1, 3), z[f"v{L}"], z[f"f{L}"].reshape(-1, 3); T, t = V0[F0], V[F]; low = V0[:, 2].min(); high = np.ptp(V0[:, 2]); size = high / 19.13; g = np.random.default_rng(1)
+    A = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1); i = g.choice(len(T), 400000, p=A / A.sum()); a, b = g.random((2, len(i))); m = a + b > 1; a[m], b[m] = 1 - a[m], 1 - b[m]
+    near = cKDTree(T[i, 0] + (T[i, 1] - T[i, 0]) * a[:, None] + (T[i, 2] - T[i, 0]) * b[:, None]); at = np.stack([t.mean(1), (t[:, 0] + t[:, 1]) / 2, (t[:, 1] + t[:, 2]) / 2, (t[:, 2] + t[:, 0]) / 2], 1)
+    d = near.query(at.reshape(-1, 3))[0].reshape(-1, 4).max(1); h = (t[:, :, 2].mean(1) - low) / high; return d > np.where(h < .22, .32, (0, .12, .13, .17)[L]) * (size if k == "spread" else size * 1.7)
+
+
 info = {}
 for k in ("maple", "spread", "shrub", "shrub2"):
-    z = np.load(f"{WORK}/tree_{k}.npz")
+    z = dict(np.load(f"{WORK}/tree_{k}.npz"))
+    for L in (1, 2, 3): bad = off_branch(z, L, k); z[f"f{L}"] = z[f"f{L}"].reshape(-1, 3)[~bad].reshape(z[f"f{L}"][~bad].shape if z[f"f{L}"].ndim == 2 else -1); print(k, L, "stray triangles left out:", int(bad.sum()), "of", len(bad))
     for L in range(4): shape(f"{k}{L}", turn(z[f"v{L}"]), turn(z[f"n{L}"]), z[f"u{L}"], z[f"f{L}"], z[f"a{L}"], z[f"y{L}"])
     n = len(z["card_pos"]); g = np.random.default_rng(1)
     put(k + ".card", np.column_stack([turn(z["card_pos"]), z["card_size"]]), 4, "f32")
