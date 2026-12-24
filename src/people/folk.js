@@ -73,7 +73,7 @@ class Person {
       job.left -= dt; const s = job.spot; face = run ? Math.atan2(job.from[0] - this.x, job.from[1] - this.z) : s.yaw ?? null; if (run) pose.stand = this.fear > 0.35 ? 'cower' : 'idle';
       if (job.kind === 'carry' && !s.back && job.left < 0) { const t = town.spot('door', this); if (t) { this.leave(); job.spot = { ...t, taken: undefined, back: true }; job.left = 3; this.path = town.paths.find(this.x, this.z, t.x, t.z) ?? []; this.there = false; } } if (job.left <= 0 && this.path.length === 0) { pose.stand = 'idle'; this.wait = 0.7 + Math.random(); this.choose(); }
     }
-    const by = face === null ? 0 : turn(face - this.yaw); this.yaw += clamp(by, -5 * dt, 5 * dt) * Math.min(1, 0.3 + Math.abs(by)); want *= clamp(1.25 - Math.abs(by) * 0.9, 0.12, 1); this.speed += (want - this.speed) * ease(dt, want > this.speed ? 3.5 : 7); this.x += Math.sin(this.yaw) * this.speed * dt; this.z += Math.cos(this.yaw) * this.speed * dt;
+    const by = face === null ? 0 : turn(face - this.yaw); this.spin = (this.spin ?? 0) + (clamp(by * 5, -4, 4) - (this.spin ?? 0)) * ease(dt, 12); this.yaw += this.spin * dt; want *= clamp(1.25 - Math.abs(by) * 0.9, 0.12, 1); this.speed += (want - this.speed) * ease(dt, want > this.speed ? 3.5 : 7); this.x += Math.sin(this.yaw) * this.speed * dt; this.z += Math.cos(this.yaw) * this.speed * dt;
     // Room for each other, and for you.
     if (this.speed > 0.2) for (const o of town.folk) if (o !== this) { const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz); if (d < 0.75 && d > 1e-3) { const k = (0.75 - d) * 3 * dt; this.x += dx / d * k + dz / d * k * 0.6; this.z += dz / d * k - dx / d * k * 0.6; } } if (dm < 0.6 && dm > 1e-3) { this.x += (this.x - me.x) / dm * (0.6 - dm); this.z += (this.z - me.z) / dm * (0.6 - dm); }
     // --- where they look: at you if you are near, or at whoever is talking ----
@@ -96,7 +96,7 @@ class Person {
     this.speed = 0; this.show(dt, false, h, down ? -0.72 * (1 - Math.abs(it.tilt?.w ?? 1)) / 0.25 : 0);
   }
   show(dt, far, h, sink = 0) {
-    const { pose, folk } = this; pose.x = this.x; pose.y = this.y + Math.max(-0.72, sink); pose.z = this.z; pose.yaw = this.yaw; pose.speed = this.speed; this.late = (this.late ?? 0) + dt; if (far && (folk.tick + Math.floor(this.seed)) % far) { return; } pose.update(Math.min(this.late, 0.1), this.off ? () => pose.y : folk.ground, this.wind); this.late = 0;
+    const { pose, folk } = this; pose.x = this.x; pose.y = this.y + Math.max(-0.72, sink); pose.z = this.z; pose.yaw = this.yaw; pose.speed = this.speed; this.late = (this.late ?? 0) + dt; if (far && (folk.tick + Math.floor(this.seed)) % far) { return; } pose.update(Math.min(this.late, 0.25), this.off ? () => pose.y : folk.ground, this.wind); this.late = 0;
   }
   shift(dx, dz) { this.x -= dx; this.z -= dz; for (const p of this.path) { p[0] -= dx; p[1] -= dz; } if (this.job) { const s = this.job.spot; if (s.taken === undefined && !s.shared) { s.x -= dx; s.z -= dz; } if (this.job.from) { this.job.from[0] -= dx; this.job.from[1] -= dz; } } }
 }
@@ -134,7 +134,7 @@ export class Folk {
   update(dt, me) {
     this.tick++; const { ground, V } = this.map;
     if (this.tick % 20 === 1) V.layout.hamlets.forEach((h, n) => { const d = Math.hypot(h.x - ground.ox - me.x, h.z - ground.oz - me.z), t = this.towns.get(n); if (!t && d < NEAR && ground.has(h.x - ground.ox - HALF, h.z - ground.oz - HALF) && ground.has(h.x - ground.ox + HALF, h.z - ground.oz + HALF)) this.towns.set(n, new Town(this, h, n)); else if (t && d > FAR) { t.close(); this.towns.delete(n); } });
-    const { camera } = this.stage; for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), seen = this.map.frustum.intersectsSphere(p.it.ball); p.update(dt, me, d > 90 ? 6 : !seen && d > 6 ? 4 : d > 45 ? 3 : d > 24 ? 2 : 0); }
+    const { camera } = this.stage; for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), seen = this.map.frustum.intersectsSphere(p.it.ball); p.update(dt, me, d > 90 || (!seen && d > 14) ? 3 : d > 40 ? 2 : 0); }
   }
   // Frightens everyone within reach of a place.
   alarm(x, z, reach, power = 1) { for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); } }

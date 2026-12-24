@@ -193,6 +193,11 @@ def pack(P, levels, name, scale_by=None):
     return out, info
 
 
+def stockings(P, tint):
+    """Legs under a long robe or skirt: out of sight until its wearer runs."""
+    g = lambda *b: P.W[:, [BONES.index(x) for x in b]].sum(1); J = P.J; keep = (g("thighL", "thighR", "shinL", "shinR", "hips") > .5) & (g("footL", "footR", "toeL", "toeR") < .75) & (P.p[:, 1] < J["hips"][1] - .17 * (J["hips"][1] - J["footL"][1]) / .85) & (P.p[:, 1] > J["footL"][1] - .01); q = P.skin(keep, "wool", tint, "stockings", .010); q["uv"] = [[[c[0] * 6, c[1] * 6] for c in u] for u in q["uv"]]; q["levels"] = (.6, .5, .5, .4); return q
+
+
 # --- the magus -----------------------------------------------------------------
 def beard(P, sheet_uv, rng, length=.24, n=150):
     """Locks combed down from the chin, the jaw and the upper lip."""
@@ -260,6 +265,7 @@ def magus():
     remap(P.skin(head | (hands > .5) | (arms > .62), "oldman", 0), skinuv)
     # a linen shirt close to the body: seen at the chest and inside the sleeves
     chest = (g("chest", "clavL", "clavR", "mid") > .5) & (P.p[:, 1] < J["neck"][1] + .015) & (np.abs(P.p[:, 0]) < .17) & (P.p[:, 2] > -.10); fore = (arms > .5) & (hands < .25); remap(P.skin(chest | fore, "linen", 1, "shirt", .007), lambda u, v: [u * 9, v * 9])
+    stockings(P, 5)
     robe = P.wear("outfit_mindfront_kimono", "velvet", 2, "robe"); co = robe["co"]; comp = islands(len(co), robe["faces"]); sizes = {c: (comp == c).sum() for c in np.unique(comp)}; print("robe pieces", sorted(sizes.values())[::-1][:8]); uv = np.array(robe["uv"]).mean(1); strip = (uv[:, 1] > .945) | ((uv[:, 0] > .575) & (uv[:, 0] < .625))
     kind = np.where(strip, 1, 0); robe["kind"] = kind; waist = J["spine"][1] + .02; y = co[:, 1]; belt = np.array([comp[f[0]] for f in robe["faces"]]); top = np.clip((y - waist + .10) / .10, 0, 1); sleeve = np.clip(sum(P_w(robe["W"], b) for b in ("foreL", "foreR", "twistL", "twistR", "handL", "handR")) * 1.2, 0, 1); pin = np.clip(top * (1 - sleeve * .97), 0, 1)
     was = robe["co"].copy(); kinds = kind.copy(); drape(robe, pin, 40, .12, 6, .012); robe["kind"] = np.repeat(kinds, [len(f) for f in P_faces(P, "outfit_mindfront_kimono")]); low = robe["co"][:, 1] < waist + .02
@@ -437,6 +443,7 @@ def villager(who):
         band(P, over, waist, .045 * size, "leather", D["leather"], "belt")
         if C.get("vest"): layer(P, tunic, "vest", "leather", D["extra"], lambda co: low(co[:, 1] - waist + .13 * size, .172 * size - np.abs(co[:, 0]), high(J["spine"][2] - co[:, 2], np.abs(co[:, 0]) - .03 * size - np.clip(co[:, 1] - J["mid"][1], 0, 1) * .22)), .009)
     else:
+        stockings(P, D["legs"])
         n, rows = 72, 22; r0 = ring_at(BVHTree.FromPolygons(np.concatenate([p[:13380], shirt["co"]]).tolist(), base_f + [[v + 13380 for v in f] for f in shirt["faces"]]), J["spine"], waist, n) + .008; long = waist - J["footL"][1] + (.0 if who == "granny" else -.03); pts, F, U = [], [], []
         for r in range(rows + 1):
             for k in range(n): a = 2 * np.pi * k / n; v = r / rows; R = r0[k] + v * long * (.40 + .06 * np.cos(9 * a)); pts.append((J["spine"][0] + np.sin(a) * R, waist - v * long * .93, J["spine"][2] + np.cos(a) * R))
@@ -445,6 +452,7 @@ def villager(who):
         skirt = P.add("skirt", pts, F, U, np.zeros((len(pts), len(P.bones))), "wool", D["legs"]); skirt["W"][:, BONES.index("hips")] = 1; pin = np.zeros(len(pts)); pin[:n] = 1; pin[n:2 * n] = .7; drape(skirt, pin, 60, .02, 14, .03, .3, cut=0); solid(mesh("skirt", skirt["co"], skirt["faces"]), .004); hem = skirt["co"][:, 1].min()
         W2, hold = around(P, skirt["co"], waist - .10 * size, hem + .02, 8, 2, "skirt", "hips"); W = np.pad(skirt["W"], ((0, 0), (0, len(P.bones) - skirt["W"].shape[1]))); skirt["W"] = W * hold[:, None] + W2
         top = J["armL"][1] - .055 * size; x = lambda co: np.abs(co[:, 0]); bod = layer(P, shirt, "bodice", "wool", D["tunic"], lambda co: low(co[:, 1] - waist + .04 * size, .20 * size - x(co), high(top - np.clip(.06 - x(co), 0, 1) * .8 * (co[:, 2] > J["spine"][2]) - co[:, 1], .024 * size - np.abs(x(co) - .098 * size))), .007); over = [bod, skirt]
+        tail = [i for i, f in enumerate(shirt["faces"]) if shirt["co"][list(f), 1].max() > waist - .035 * size]; shirt["faces"] = [shirt["faces"][i] for i in tail]; shirt["uv"] = [shirt["uv"][i] for i in tail]    # a tucked-in tail would show through when she strides
         band(P, [bod], waist, .03 * size, "leather", D["leather"], "belt", .010)
     if C.get("apron") and woman:                                               # an apron that follows the folds of the skirt beneath it
         c = J["spine"]; long = (waist - J["shinL"][1]) * .92; weave(layer(P, skirt, "apron", C["apron"], D["extra"], lambda co: low(co[:, 1] - waist + long, .80 * size * .26 + (waist - co[:, 1]) * .20 - np.abs(co[:, 0] - c[0]), co[:, 2] - c[2] - .02), .011), 1)

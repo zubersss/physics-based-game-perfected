@@ -1,5 +1,7 @@
 // What a body bumps into: trunks, walls, big stones and cliffs near the
 // player. Kept as simple upright shapes and gathered afresh every few steps.
+export const SLIM = 0.6;                                                        // a trunk thinner than this can be looked past
+
 export class Solids {
   constructor(map) { this.map = map; this.posts = []; this.boxes = []; }
   gather(x, z) {
@@ -16,8 +18,9 @@ export class Solids {
     for (const o of this.posts) { if (p.y > o.y1 - 0.25 || p.y < o.y0) continue; const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), R = o.r + r; if (d < R && d > 1e-4) { p.x += dx / d * (R - d); p.z += dz / d * (R - d); } }
     for (const b of this.boxes) { if (p.y > b.y1 || p.y < b.y0) continue; const [u, v] = this.local(b, p.x, p.z), a = b.hx + r - Math.abs(u), c = b.hz + r - Math.abs(v); if (a <= 0 || c <= 0) continue; const du = a < c ? Math.sign(u) * a : 0, dv = a < c ? 0 : Math.sign(v) * c; p.x += du * b.c + dv * b.s; p.z += -du * b.s + dv * b.c; }
   }
-  hit(x, y, z, r) {
-    for (const o of this.posts) if (y < o.y1 && y > o.y0 && Math.hypot(x - o.x, z - o.z) < o.r + r) return o; for (const b of this.boxes) { if (y > b.y1 || y < b.y0) continue; const [u, v] = this.local(b, x, z); if (Math.abs(u) < b.hx + r && Math.abs(v) < b.hz + r) return b; } return null;
+  // What a ball touches; only things as wide as a wall if `big`.
+  hit(x, y, z, r, big = false) {
+    for (const o of this.posts) if (!(big && o.r < SLIM) && y < o.y1 && y > o.y0 && Math.hypot(x - o.x, z - o.z) < o.r + r) return o; for (const b of this.boxes) { if (y > b.y1 || y < b.y0) continue; const [u, v] = this.local(b, x, z); if (Math.abs(u) < b.hx + r && Math.abs(v) < b.hz + r) return b; } return null;
   }
   shift(dx, dz) { for (const o of [...this.posts, ...this.boxes]) { o.x -= dx; o.z -= dz; } }
 }

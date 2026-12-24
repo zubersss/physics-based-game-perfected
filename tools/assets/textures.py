@@ -46,6 +46,7 @@ def mips(c, a=None, colour=True, cells=None, cut=.5):
                     for x in range(gx):
                         s = np.s_[y * H // gy:(y + 1) * H // gy, x * W // gx:(x + 1) * W // gx]
                         t = np.quantile(al[s], 1 - want[y][x]) if want[y][x] > 0 else 1
+                        if want[y][x] > .9: t = min(t, cut)                # what is solid stays solid
                         al[s] = np.clip(al[s] * cut / max(t, 1e-3), 0, 1)
             px = np.dstack([srgb(c) if colour else c, al])
         else: px = srgb(c) if colour else c

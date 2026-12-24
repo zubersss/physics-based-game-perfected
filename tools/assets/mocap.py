@@ -19,8 +19,8 @@ def smooth(q, k):
     w = np.hanning(k + 2)[1:-1]; w /= w.sum(); p = np.concatenate([np.repeat(q[:1], k // 2, 0), q, np.repeat(q[-1:], k // 2, 0)]); return unit(sum(p[i:i + len(q)] * w[i] for i in range(k)))
 
 
-def read(clip):
-    """names, parents, rest offsets, root path and every joint's own turn, at 30 frames a second; metres."""
+def read(clip, rate=30):
+    """names, parents, rest offsets, root path and every joint's own turn, at so many frames a second; metres."""
     s = clip.split("_")[0].zfill(3); names, par, off, chan, stack = [], [], [], [], []; lines = open(f"{CMU}/{s}/{clip}.bvh").read().split("\n"); i = 0
     while not lines[i].startswith("MOTION"):
         t = lines[i].split(); i += 1
@@ -32,7 +32,7 @@ def read(clip):
         elif t[0] == "OFFSET": off[cur] = [float(v) for v in t[1:4]]
         elif t[0] == "CHANNELS": chan.append((cur, t[2:]))
     n = int(lines[i + 1].split()[1]); dt = float(lines[i + 2].split()[-1]); D = np.array([l.split() for l in lines[i + 3:i + 3 + n]], float)
-    step = max(1, round(1 / 30 / dt)); D = D[::step]; k = 0; q = np.zeros((len(D), len(names), 4)); q[..., 3] = 1; root = np.zeros((len(D), 3)); scale = .056444      # their unit in metres
+    step = max(1, round(1 / rate / dt)); D = D[::step]; k = 0; q = np.zeros((len(D), len(names), 4)); q[..., 3] = 1; root = np.zeros((len(D), 3)); scale = .056444      # their unit in metres
     for j, ch in chan:
         for c in ch:
             v = D[:, k]; k += 1

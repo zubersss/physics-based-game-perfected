@@ -18,7 +18,7 @@ for s in "LR": PARENT.update({"clav" + s: "chest", "arm" + s: "clav" + s, "fore"
 # name: (clip, from, to, kind). A stride is cut to one whole cycle; a loop has
 # its end melted into its start; a gesture plays through once.
 CLIPS = {
-    "idle": ("77_02", .6, 7.6, "loop"), "walk": ("07_01", .3, 9, "stride"), "stroll": ("07_04", .3, 9, "stride"), "jog": ("02_03", .15, 9, "stride"), "run": ("35_22", .1, 9, "stride"),
+    "idle": ("77_02", .6, 7.6, "loop"), "stroll": ("12_02", 0, 0, "stride"), "walk": ("08_02", 0, 0, "stride"), "jog": ("16_36", 0, 0, "stride"), "run": ("16_46", 0, 0, "stride"),
     "throw": ("13_28", 18.5, 21.7, "once"), "raise": ("14_26", 9.7, 13.0, "once"), "circle": ("13_26", 9.35, 11.9, "once"), "call": ("14_26", 7.6, 10.0, "once"),
     # what villagers do all day
     "sweep": ("13_23", 4.5, 10.5, "loop"), "chop": ("79_01", .45, 2.95, "loop"), "rake": ("79_04", 1.0, 5.1, "loop"), "sit": ("13_04", 23.2, 27.6, "loop"), "rest": ("82_05", 1.2, 7.0, "loop"), "talk": ("19_08", 1.2, 10.4, "loop"), "listen": ("18_08", 1.2, 9.3, "loop"),
@@ -26,41 +26,74 @@ CLIPS = {
 }
 
 
+def straight(clip, rate=30):
+    """A capture as whole-body turns of our bones, its legs measured from hanging straight down."""
+    n, par, off, root, q = M.read(clip, rate); g, p = M.world(par, off, root, q); at = {k: n.index(v) for k, v in FROM.items()}
+    # The capture's own resting figure stands with its legs spread some twenty
+    # degrees. Our turns are measured from legs hanging straight down, so that
+    # spread is put into them; left out, he walks with his legs crossed.
+    for S in "LR":
+        for up, low in (("thigh", "shin"), ("shin", "foot")): j = at[up + S]; g[:, j] = M.qmul(g[:, j], M.between([0, -1., 0], off[at[low + S]])[None])
+    leg = np.linalg.norm(off[at["shinL"]]) + np.linalg.norm(off[at["footL"]]); ground = np.percentile(p[2:, [at["toeL"], at["toeR"]], 1], 4); stand = p[0, 0, 1] - p[0, [at["toeL"], at["toeR"]], 1].mean() + ground      # hips when standing straight
+    return at, g, p, leg, ground, stand
+
+
+def local(G): return np.stack([M.qmul(M.qinv(G[:, BONES.index(PARENT[k])]), G[:, x]) if PARENT[k] else G[:, x] for x, k in enumerate(BONES)], 1)
+
+
+OTHER = [BONES.index(b[:-1] + "LR"["RL".index(b[-1])]) if b[-1] in "LR" and b != "hipsL" else i for i, b in enumerate(BONES)]
+STEPS = 32
+
+
+def stride(clip):
+    """One perfect cycle of a gait: left foot down at 0, right foot down at a half,
+    both sides alike, and no seam anywhere. Read at 120 frames a second."""
+    R = 120; at, g, p, leg, ground, stand = straight(clip, R); G = np.stack([g[:, at[k]] for k in BONES], 1); hip = p[:, 0].copy(); ends = p[:, [[at["footL"], at["toeL"]], [at["footR"], at["toeR"]]]]; go = hip[-8] - hip[8]; turn = M.qaxis([0, 1, 0], np.array(-np.arctan2(go[0], go[2]))); G = M.qmul(turn[None, None], G); hip = M.qrot(turn[None], hip); ends = M.qrot(turn[None, None, None], ends); L = local(G)
+    for i in range(1, len(L)): L[i] = np.where((L[i] * L[i - 1]).sum(-1, keepdims=True) < 0, -L[i], L[i])
+    best = None                                                                # where it repeats itself best
+    for lag in range(66, min(190, len(L) - 12)):
+        a, b = L[6:len(L) - lag - 6], L[6 + lag:len(L) - 6]; e = (1 - np.abs((a * b).sum(-1)).mean(1)) + 1.5e-2 * np.abs(hip[6:len(L) - lag - 6, 1] - hip[6 + lag:len(L) - 6, 1]); e = np.convolve(e, np.ones(9) / 9, "same") if len(e) > 9 else e; k = int(np.argmin(e[4:-4])) + 4 if len(e) > 9 else int(np.argmin(e))
+        if best is None or e[k] < best[0]: best = (e[k], k + 6, k + 6 + lag)
+    _, i, j = best; n = j - i; v = (hip[j, 2] - hip[i, 2]) / n * R; t = np.arange(n)[:, None] / n; H = hip[i:j] - (hip[j] - hip[i]) * t; H[:, 1] -= stand; H[:, [0, 2]] -= H[:, [0, 2]].mean(0); gap = M.qmul(L[j], M.qinv(L[i])); one = np.broadcast_to([0, 0, 0, 1.], gap.shape); Q = np.stack([M.qmul(M.nlerp(one, M.qinv(gap), k / n), L[i + k]) for k in range(n)])
+    # When each foot bears weight: low, and near enough standing still.
+    rest = np.percentile(ends[..., 1], 6, 0); low = (ends[i:j + 1, ..., 1] - rest[None]).min(-1); slow = np.linalg.norm(np.gradient(ends[..., [0, 2]], axis=0), axis=-1).min(-1)[i:j + 1] * R; down = ((low < .045) & (slow < max(.45, .30 * v)))[:n]; marks = []
+    for s in range(2):
+        d = np.tile(down[:, s], 3); runs, k = [], 0
+        while k < len(d):
+            if d[k]:
+                m = k
+                while m < len(d) and d[m]: m += 1
+                if n <= k < 2 * n: runs.append((m - k, k % n))
+                k = m
+            else: k += 1
+        ln, k = max(runs); marks.append((k, ln / n))
+    (sl, dl), (sr, dr) = marks; duty = (dl + dr) / 2; skew = ((sr - sl) / n) % 1 - .5; f = np.arange(64) / 64; tau = ((sl / n + f + skew * (1 - np.cos(2 * np.pi * f)) / 2) % 1) * n; a = np.floor(tau).astype(int) % n; b = (a + 1) % n; w = (tau - np.floor(tau))[:, None]; Q = M.nlerp(Q[a], Q[b], w[..., None]); H = H[a] * (1 - w) + H[b] * w
+    # Both sides alike: averaged with its own mirror image, half a cycle on.
+    half = np.roll(Q[:, OTHER] * [1, -1, -1, 1], -32, 0); Q = M.nlerp(Q, half, .5); H = (H + np.roll(H * [-1, 1, 1], -32, 0)) / 2; ref = Q.mean(0); Q = np.where((Q * ref).sum(-1, keepdims=True) < 0, -Q, Q)
+    def clean(x, keep=9): F = np.fft.rfft(x, axis=0); F[keep:] = 0; return np.fft.irfft(F, len(x), axis=0)                    # nothing quicker than a joint can move
+    Q, H = M.unit(clean(Q)), clean(H); Q, H = Q[::64 // STEPS], H[::64 // STEPS]; ph = np.arange(STEPS) / STEPS; hold = np.stack([ph < duty, (ph - .5) % 1 < duty], 1)
+    return Q, H / leg, v / leg, hold, dict(beat=n / R, duty=round(float(duty), 3), sides=[round(dl, 2), round(dr, 2), round(float(skew), 3)], fit=float(best[0]))
+
+
 def cut(name, clip, a, b, kind):
-    n, par, off, root, q = M.read(clip); g, p = M.world(par, off, root, q); at = {k: n.index(v) for k, v in FROM.items()}; f0, f1 = round(a * 30), min(round(b * 30), len(q) - 1)
-    leg = np.linalg.norm(off[at["shinL"]]) + np.linalg.norm(off[at["footL"]]); ground = np.percentile(p[2:, [at["toeL"], at["toeR"]], 1], 4)
-    stand = p[0, 0, 1] - p[0, [at["toeL"], at["toeR"]], 1].mean() + ground      # hips when standing straight
-    G = np.stack([g[:, at[k]] for k in BONES], 1)[f0:f1 + 1]; hip = p[f0:f1 + 1, 0].copy(); foot = p[f0:f1 + 1][:, [at["toeL"], at["toeR"]]]
-    go = hip[-1] - hip[0]; face = M.qrot(G[:, 0], np.array([0, 0, 1.])).mean(0); d = go if kind == "stride" else face; turn = M.qaxis([0, 1, 0], np.array(-np.arctan2(d[0], d[2])))
-    G = M.qmul(turn[None, None], G); hip = M.qrot(turn[None], hip); foot = M.qrot(turn[None, None], foot)
-    if kind == "stride":
-        # One cycle, from left foot farthest forward to the next time it is.
-        z = foot[:, 0, 2] - hip[:, 2]; tops = [i for i in range(3, len(z) - 3) if z[i] == z[i - 3:i + 4].max() and z[i] > z.mean()]; best = None
-        for i in tops:
-            for j in tops:
-                if 14 <= j - i <= 60: e = 1 - np.abs((G[i] * G[j]).sum(-1)).mean(); best = min(best or (9, 0, 0), (e, i, j))
-        _, i, j = best; v = (hip[j, 2] - hip[i, 2]) / (j - i) * 30
-    else: i, j, v = 0, len(G) - 1, 0
-    L = np.stack([M.qmul(M.qinv(G[:, BONES.index(PARENT[k])]), G[:, x]) if PARENT[k] else G[:, x] for x, k in enumerate(BONES)], 1); L = M.smooth(L, 3)
-    n = j - i; Q, H = L[i:j].copy(), hip[i:j].copy(); H[:, 1] -= stand
-    if kind == "stride":
-        drift = np.linspace(0, 1, n + 1)[:-1, None]; H -= (hip[j] - hip[i]) * drift; H[:, [0, 2]] -= H[:, [0, 2]].mean(0); m = max(3, n // 5)
-        gap = M.qmul(L[j], M.qinv(L[i])); one = np.array([0, 0, 0, 1.])
-        for k in range(n): Q[k] = M.qmul(M.nlerp(np.broadcast_to(one, gap.shape), M.qinv(gap), k / n), L[i + k])         # spread the mismatch over the whole step
-    elif kind == "loop":
+    if kind == "stride": return stride(clip)
+    at, g, p, leg, ground, stand = straight(clip); f0, f1 = round(a * 30), min(round(b * 30), len(g) - 1); G = np.stack([g[:, at[k]] for k in BONES], 1)[f0:f1 + 1]; hip = p[f0:f1 + 1, 0].copy(); foot = p[f0:f1 + 1][:, [at["toeL"], at["toeR"]]]
+    d = M.qrot(G[:, 0], np.array([0, 0, 1.])).mean(0); turn = M.qaxis([0, 1, 0], np.array(-np.arctan2(d[0], d[2]))); G = M.qmul(turn[None, None], G); hip = M.qrot(turn[None], hip); foot = M.qrot(turn[None, None], foot)
+    i, j = 0, len(G) - 1; L = M.smooth(local(G), 3); n = j - i; Q, H = L[i:j].copy(), hip[i:j].copy(); H[:, 1] -= stand
+    if kind == "loop":
         H[:, [0, 2]] -= H[:, [0, 2]].mean(0); m = min(20, n // 4); Q, H = Q[:n - m].copy(), H[:n - m].copy(); T, U = L[i + n - m:i + n], hip[i + n - m:i + n].copy(); U[:, 1] -= stand; U[:, [0, 2]] -= hip[i:j][:, [0, 2]].mean(0)
         for k in range(m): w = (k + 1) / (m + 1); w = w * w * (3 - 2 * w); Q[k] = M.nlerp(T[k], Q[k], w); H[k] = U[k] * (1 - w) + H[k] * w
     else: H[:, [0, 2]] -= H[0, [0, 2]]
     if name == "idle":                                                     # he was reading the floor; lift his eyes
         for b in ("neck", "head"): k = BONES.index(b); one = np.broadcast_to(np.array([0, 0, 0, 1.]), Q[:, k].shape); Q[:, k] = M.nlerp(Q[:, k], one, .72)
-    fv = np.linalg.norm(np.gradient(foot, axis=0), axis=-1)[i:i + len(Q)] * 30; low = foot[i:i + len(Q), :, 1] - ground; hold = (low < .07) & (fv < (.9 if kind == "stride" else .35))
-    return Q, H / leg, v / leg, hold
+    fv = np.linalg.norm(np.gradient(foot, axis=0), axis=-1)[i:i + len(Q)] * 30; low = foot[i:i + len(Q), :, 1] - ground; hold = (low < .07) & (fv < .35)
+    return Q, H / leg, 0, hold, dict(beat=len(Q) / 30)
 
 
 if __name__ == "__main__":
     out, info = {}, {}
     for name, (clip, a, b, kind) in CLIPS.items():
-        Q, H, v, hold = cut(name, clip, a, b, kind); info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
-        jump = 1 - np.abs((Q[0] * Q[-1]).sum(-1)).mean() if kind != "once" else 0; print(f"{name:8s} {clip} {len(Q):4d} frames  {v:5.2f} legs/s  hips {H[:, 1].mean():.2f}  held L {hold[:, 0].mean():.2f} R {hold[:, 1].mean():.2f}  seam {jump:.4f}")
+        Q, H, v, hold, more = cut(name, clip, a, b, kind); info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip, beat=round(more["beat"], 4), **({"duty": more["duty"]} if kind == "stride" else {})); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
+        jump = 1 - np.abs((Q[0] * Q[-1]).sum(-1)).mean() if kind != "once" else 0; print(f"{name:8s} {clip} {len(Q):4d} frames  {v:5.2f} legs/s  hips {H[:, 1].mean():.2f}  held L {hold[:, 0].mean():.2f} R {hold[:, 1].mean():.2f}  seam {jump:.4f}", more if kind == "stride" else "")
     np.savez("assets/raw/work/moves.npz", **out); json.dump(dict(bones=BONES, parent=PARENT, clips=info), open("assets/raw/work/moves.json", "w"))
     print(sum(v.nbytes for v in out.values()) // 1024, "KB")

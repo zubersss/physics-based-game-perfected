@@ -71,7 +71,7 @@ export class Powers {
   }
 
   // --- casting ---------------------------------------------------------------------
-  gesture(name, hold = null, grip = 'open') { const { me } = this.me; me.pose.play(name, { legs: true, hold, from: 0.12, fade: 0.07 }); me.pose.grip.L = me.pose.grip.R = grip; this.me.casting = true; this.calm = hold === null ? 0.75 : 1e9; }
+  gesture(name, hold = null, grip = 'open') { const { me } = this.me; me.pose.play(name, { legs: true, hold, from: 0.12, fade: 0.11 }); me.pose.grip.L = me.pose.grip.R = grip; this.me.casting = true; this.calm = hold === null ? 0.75 : 1e9; }
   palm(out = hand) { return this.me.hand('R', out); }
   cast(sx, sy) { if (this.on) return; const a = this.aim(sx, sy); this[`${this.chosen}Tap`](a); this.last = a; }
   begin(sx, sy) { if (this.on) return; const a = this.aim(sx, sy); this.on = { power: this.chosen, t: 0, sx, sy, a, x: a.x, y: a.y, z: a.z }; this[`${this.chosen}Start`]?.(this.on, a); }

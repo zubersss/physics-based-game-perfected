@@ -1,7 +1,7 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
@@ -44,6 +44,24 @@ const brushwork = (picture, depth) => Fn(() => {
   return painted.mul(float(1).sub(relief.clamp(-1, 1).mul(0.07)));
 })();
 const STROKE = uniform(1.5);
+
+// The upscaler judges whether a point is still the one it knew as if nothing
+// in the world but the camera moved. Somebody the camera follows then loses his
+// history every frame, and runs about in raw jagged pixels. And it holds on to
+// old specks of colour, to keep twigs sharp, which leaves dots behind on moving
+// hands and hems. So whatever moves by itself is compared with how far off it
+// was a frame ago, and nothing old is held on to there.
+function keepsPace(taau) {
+  const R = taau._reprojection, uvOf = R.getHistoryUV, depthOf = R.getPreviousDepth, near = taau.depthThreshold; let at = null, was = null;
+  R.getHistoryUV = function (uvNode, texel) { at = texel; return was = uvOf.call(this, uvNode, texel).toVar(); };
+  R.getPreviousDepth = function (uvNode, range) {
+    const now = projectionDepth(this.depthNode.load(at).r, range.x, range.y).toVar(), then = projectionDepth(this.previousDepthNode.sample(uvNode).r, range.x, range.y).toVar(), here = this.cameraWorldMatrix.mul(vec4(getViewPosition(uv(), now, this.cameraProjectionMatrixInverse), 1));
+    const old = this.previousCameraProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(here.xyz, 1))).toVar(), still = old.xy.div(old.w).mul(vec2(0.5, -0.5)).add(0.5), goes = still.sub(was).mul(screenSize).length().greaterThan(1.2);
+    // Close by, nothing is too thin to draw: there it need not hold on either, and a passing shadow leaves no specks.
+    const world = depthOf.call(this, uvNode, range).toVar(), before = goes.select(then, world), thin = goes.not().and(now.greaterThan(range.x.div(10).oneMinus()));
+    return thin.select(world, now.sub(before).greaterThan(near).select(before, now.add(near * 4)));
+  };
+}
 
 export class Stage {
   stroke = STROKE;                                          // how long the brush strokes are, in pixels
@@ -149,7 +167,7 @@ export class Stage {
 
     const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
     upscaled.currentFrameWeight = uniform(0.05);
-    this.upscaler = upscaled;
+    upscaled.depthThreshold = 0.0008; this.upscaler = upscaled; keepsPace(upscaled);
     let rgb = brushwork(upscaled.getTextureNode(), depth);
 
     if (this.shafts) {
