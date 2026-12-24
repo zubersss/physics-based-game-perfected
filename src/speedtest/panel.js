@@ -33,7 +33,7 @@ export class Panel {
       pick('heat', 'Heat test', '15 minutes. Shows whether 30 fps holds when hot.')));
     if (/; wv\)/.test(navigator.userAgent)) body.append(el('p', { className: 'hint', textContent: 'You are inside the Claude app. For a fair result, paste this page\u2019s link into Chrome.' }));
     if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
-    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 3);
+    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 4);
     const q = last('quick'), h = last('heat');
     if (q || h) body.append(this.handover());
     if (h) body.append(heatCard(h));
@@ -45,7 +45,7 @@ export class Panel {
     const box = el('div', { className: 'handover' });
     const note = el('span', { textContent: this.saved ? 'Saved. Claude can read it.' : 'Copy the numbers and paste them into the chat.' });
     const b = el('button', { textContent: 'Copy results' });
-    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 3)).filter(Boolean));
+    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 4)).filter(Boolean));
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(text()); note.textContent = 'Copied. Paste it into the chat.'; }
       catch {

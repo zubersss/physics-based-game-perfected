@@ -12,6 +12,7 @@ const WITHOUT = [
   ['far', 'Without far woods', (v) => [v.trees.pictures]],
   ['stones', 'Without stones', (v) => [v.stones.group]],
   ['people', 'Without the magus', (v) => [v.people.group]],
+  ['bits', 'Without flying leaves', (v) => v.bits.meshes],
   ['water', 'Without the stream and its mirror', (v) => [v.water.mesh]],
 ];
 
@@ -31,7 +32,7 @@ export class SpeedTest {
     return (dt) => {
       t += dt; const p = here(...ring[i]), d = Math.hypot(p.x - me.pos.x, p.z - me.pos.z); stuck = d > near - 0.02 ? stuck + dt : 0; near = Math.min(near, d); if (d < 2.5 || stuck > 3) { i = (i + 1) % ring.length; near = 1e9; stuck = 0; }
       const want = Math.atan2(-(p.x - me.pos.x), -(p.z - me.pos.z)) + Math.sin(t * 0.7) * 0.35, by = Math.atan2(Math.sin(want - me.tYaw), Math.cos(want - me.tYaw)); me.tYaw += by * Math.min(1, dt * 1.2);
-      me.update(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } }); this.valley.update(dt); me.send();
+      me.update(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } }); this.valley.update(dt); me.send(); this.valley.simulate(dt);
     };
   }
 
@@ -41,11 +42,11 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.walker.send();
-    const total = WITHOUT.length + SCALES.length + 4;
-    const out = { kind: 'quick', stage: 3, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
+    const total = WITHOUT.length + SCALES.length + 5;
+    const out = { kind: 'quick', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
     let done = 0;
     const say = (name) => { console.debug('test:', name); onStep?.(name, done++ / total); };
-    const frame = (dt, show) => stage.drawFrame({ dt, toScreen: show });
+    const frame = (dt, show) => { valley.simulate(dt); return stage.drawFrame({ dt, toScreen: show }); };
     const time = async (id, name, f = frame) => { say(name); out.cases[id] = { name, ...await saturate(stage, f, { signal }) }; };
     try {
       stage.renderScale = FULL_SCALE;
@@ -55,6 +56,7 @@ export class SpeedTest {
         p.forEach((o) => { o.visible = false; });
         try { await time(id, name); } finally { p.forEach((o, i) => { o.visible = was[i]; }); }
       }
+      await time('sim', 'Without wind and water moving', (dt, show) => stage.drawFrame({ dt, toScreen: show }));
       await time('shadow', 'Redrawing the shadows every frame', (dt, show) => { valley.light.sun.shadow.needsUpdate = true; return frame(dt, show); });
       for (const scale of SCALES) {
         say(`The whole view, ${Math.round(stage.outputSize[1] * scale)} lines`);
@@ -81,7 +83,7 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.walker.send();
-    const out = { kind: 'heat', stage: 3, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
+    const out = { kind: 'heat', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
     const onHide = () => { if (document.hidden) out.hidden++; };
     document.addEventListener('visibilitychange', onHide);
     const wasStep = pacer.step, go = this.stroll(), gov = pacer.governor;

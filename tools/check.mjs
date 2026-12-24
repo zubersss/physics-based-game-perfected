@@ -20,7 +20,7 @@ const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#we
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
-const page = await browser.newPage({ viewport: mode === 'shot' ? { width: +(process.argv[5] ?? '915x412').split('x')[0], height: +(process.argv[5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
+const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' ? { width: +(process.argv[5] ?? '915x412').split('x')[0], height: +(process.argv[5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
 page.setDefaultTimeout(8000);
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
@@ -38,13 +38,13 @@ if (!await page.evaluate(() => !!globalThis.__magus)) { console.log(problems.joi
 
 // Software drawing is far too slow for live play at full size, so pictures are
 // made by stopping the clock and stepping the frames by hand.
-const still = async (name, frames = 14) => {
-  const took = await page.evaluate(async (n) => {
-    const { stage, pacer, walker } = __magus; pacer.stop();
+const still = async (name, frames = 14, live = false) => {
+  const took = await page.evaluate(async ([n, live]) => {
+    const { stage, pacer, game } = __magus; pacer.stop();
     const t = performance.now();
     stage.pipeline(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
     // Average the frames evenly: a few dozen then look like seconds of live play.
-    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); }
+    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
     cw.value = was;
     // Screenshots cannot see a WebGPU canvas in this setup, so the finished
     // picture is read back and laid over the canvas as a plain 2D one.
@@ -58,7 +58,7 @@ const still = async (name, frames = 14) => {
     c.width = w; c.height = h; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
     c.getContext('2d').putImageData(img, 0, 0);
     return Math.round((performance.now() - t) / n);
-  }, frames);
+  }, [frames, live]);
   await page.screenshot({ path: join(out, name + '.png'), timeout: 20_000 });
   console.log(at(), name, took, 'ms a frame here (software)');
 };
@@ -67,6 +67,18 @@ if (mode === 'shot') {
   if (process.argv[7]) console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[7], 'utf8'))));
   await still(process.argv[4] ?? 'shot', +(process.argv[6] ?? 10));
   console.log(JSON.stringify(await page.evaluate(() => { const i = __magus.stage.renderer.info.render; return { draws: i.drawCalls, triangles: i.triangles, grass: __magus.valley.grass.mesh.geometry.instanceCount }; })));
+} else if (mode === 'film') {
+  // film <out> <name> <WxH> <script> <times>: plays the game at 30 steps a
+  // second and takes a picture at each of the given moments. The script may set
+  // __act(t), called before every step.
+  await page.evaluate(() => { __magus.pacer.stop(); document.getElementById('start').remove(); document.getElementById('turn')?.remove(); globalThis.__clock = { t: 0, input: { x: 0, y: 0, look: { x: 0, y: 0 } } }; });
+  if (process.argv[6]) console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[6], 'utf8'))));
+  for (const t of process.argv[7].split(',').map(Number)) {
+    const n = +(process.env.LIVE ?? 7);
+    await page.evaluate(([to, n]) => { const c = __clock; while (c.t < to - n / 30 - 1e-4) { globalThis.__act?.(c.t += 1 / 30); __magus.game.step(1 / 30, c.input); } }, [t, n]);
+    await still(`${process.argv[4]}_${t}`, n, true);
+  }
+  if (process.env.SAY) console.log(JSON.stringify(await page.evaluate(process.env.SAY)));
 } else if (mode === 'eval') {
   await page.evaluate(() => __magus.pacer.stop());
   console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[4], 'utf8')), null, 1));

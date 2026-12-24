@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin, shadow as shadowOf,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin, fract, shadow as shadowOf,
 } from 'three/tsl';
 import { SHADOW_LAYER } from './shadows.js';
 
@@ -45,7 +45,13 @@ export const lightCentre = uniform(new THREE.Vector3());
 const five = () => uniformArray(Array.from({ length: 5 }, () => new THREE.Vector4()), 'vec4');
 export const tables = { ground: five(), air: five() };
 const air = {};
-export function useGround(maps) { Object.assign(air, maps); }
+let sheetOfSky = null;
+export function useGround(maps, sky = null) { Object.assign(air, maps); sheetOfSky = sky; }
+// What the weather and the powers have left on things hereabouts: wet, frost,
+// swept bare, scorched. See sim/wind.js.
+let marks = null;
+export const useMarks = (field) => { marks = field; };
+export const marksAt = (P) => (marks ? marks.at(P.xz) : vec4(0));
 const decode = (t, table) => max(table.element(0).rgb.add(table.element(1).rgb.mul(t.x)).add(table.element(2).rgb.mul(t.y)).add(table.element(3).rgb.mul(t.z)).add(table.element(4).rgb.mul(t.w)), 0);
 export const onWindow = (P) => P.xz.div(512);                                          // the fine ground, which wraps
 export const onMap = (P) => P.xz.add(lens.origin).div(lens.size).add(0.5);             // the whole map, coarsely
@@ -74,8 +80,9 @@ export const skyAt = (sheet, dir, level = null) => {
 
 // Two looks into the shadow map where three.js takes five. The pattern turns
 // every frame, and the picture rebuild blends the frames into a soft edge.
-export const flicker = uniform(0);
-const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
+export const flicker = uniform(0), sway = uniform(new THREE.Vector4());        // how far leaf shade has drifted: x, y, and its pace
+const softShadow = Fn(({ depthTexture, shadowCoord: coord, shadow }) => {
+  const w = positionWorld.xz.mul(0.7), wander = vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y).div(float(shadow.camera.right).mul(2)), shadowCoord = coord.add(vec3(wander, 0));
   const turn = interleavedGradientNoise(screenCoordinate.xy.add(flicker.mul(5.588238))).mul(Math.PI * 2), d = vec2(cos(turn), sin(turn)).mul(2.1 / shadow.mapSize.x);
   const look = (o) => texture(depthTexture, shadowCoord.xy.add(o)).compare(shadowCoord.z);
   return look(d).add(look(d.mul(-0.62))).mul(0.5);
@@ -132,6 +139,14 @@ export class Surface extends THREE.LightingModel {
 
 export function surface(o, props = {}) {
   const m = new THREE.NodeMaterial();
+  if (marks && !o.dry) {
+    // Small things read their marks at the corners. Wet darkens and shines;
+    // frost settles on what faces up; scorch blackens.
+    const at = o.foot ?? positionWorld, k = o.small || o.foot ? varying(marksAt(at)) : marksAt(at).toVar(), up = o.normal.y.mul(0.5).add(0.5), wet = k.x.mul(o.drinks ?? 1), ice = smoothstep(0.08, 0.7, k.y.mul(up.mul(0.75).add(0.4)));
+    const c = o.colour.rgb.mul(wet.mul(0.42).oneMinus()).mul(k.w.mul(0.86).oneMinus()), grain = fract(at.x.mul(7.31).add(at.z.mul(5.17)).add(at.y.mul(3.3))).mul(0.2).add(0.72);
+    o.colour = vec4(mix(c, vec3(0.80, 0.93, 1.06).mul(o.small ? 0.85 : grain), ice.mul(0.88)), o.colour.a);
+    if (!o.small) { o.gloss = max(o.gloss ?? float(0), max(wet.mul(0.75), ice.mul(0.5))); o.rough = mix(o.rough ?? float(0.5), float(0.2), wet.mul(0.8)); o.sky ??= sheetOfSky; }
+  }
   m.lights = true;
   m.colorNode = o.colour;
   m.normalNode = vec3(0, 0, 1);                  // the real normal goes straight to Surface

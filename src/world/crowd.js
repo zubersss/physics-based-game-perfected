@@ -2,11 +2,11 @@
 // tree is one row in a list saying where it stands and how it looks. The eye,
 // the mirror and the shadows all draw from the same shapes with their own lists.
 import * as THREE from 'three/webgpu';
-import { attribute, vec3, vec4, dot, normalize, positionGeometry, smoothstep } from 'three/tsl';
+import { attribute, vec2, vec3, vec4, dot, normalize, positionGeometry, smoothstep, sin, length } from 'three/tsl';
 
 export const KINDS = ['maple', 'spread', 'shrub', 'shrub2'];
 export const SHARE = [0.68, 0.42, 0.27, 0.18], GROW = [0.9, 1.1, 1.36, 1.65];   // fewer, larger leaf cards with distance
-const ROW = 28;
+const ROW = 36;
 
 // One tree's row: its placing (three rows of a matrix), then leaf colours,
 // tint, foot height, size, and the live state the wind and the powers change.
@@ -15,9 +15,18 @@ export const row = {
   leafy: attribute('leafy', 'vec4'),       // leaf colour a, colour b, share of b, extra trunk width
   hue: attribute('hue', 'vec4'),           // tint, foot height
   live: attribute('live', 'vec4'),         // size, card growth, share of leaves gone, sway phase
-  push: attribute('push', 'vec4'),         // a shove from a power: direction x, z, strength, wetness
+  push: attribute('push', 'vec4'),         // how far the top leans now (x, z), and a moment ago (x, z)
+  stir: attribute('stir', 'vec4'),         // how hard the leaves are stirred now and a moment ago, wetness, fire
 };
 export const place = (p) => { const q = vec4(p, 1); return vec3(dot(row.r0, q), dot(row.r1, q), dot(row.r2, q)); };
+// A tree leans from the foot, more and more toward the top, and lies back by
+// as much as its own length allows. Boughs swing a little by themselves.
+const curve = (p, lean, stir, t) => {
+  const h = p.y.sub(row.hue.w).max(0), k = h.mul(h).div(h.add(6)).mul(0.16), far = p.xz.sub(vec2(row.r0.w, row.r2.w)), out = length(far).mul(h.min(3)).mul(0.012), beat = sin(t.mul(1.9).add(row.live.w).add(far.x.mul(0.55)).add(far.y.mul(0.37))), s = lean.mul(k).add(vec2(beat, sin(t.mul(1.43).add(row.live.w.mul(2)).add(far.y.mul(0.5)))).mul(out).mul(stir.mul(0.5).add(0.12)));
+  return p.add(vec3(s.x, dot(s, s).div(h.max(1)).mul(-0.5).add(beat.mul(out).mul(stir).mul(0.35)), s.y));
+};
+export const swayed = (p, now = true) => (now ? curve(p, row.push.xy, row.stir.x, air.time) : curve(p, row.push.zw, row.stir.y, air.was));
+export const air = {};                      // the wind's clock, set by trees.js
 export const turned = (v) => normalize(vec3(dot(row.r0.xyz, v), dot(row.r1.xyz, v), dot(row.r2.xyz, v)));
 export const woodShape = () => positionGeometry.add(attribute('norm', 'vec4').xyz.mul(row.leafy.w.mul(smoothstep(3.4, 0.6, positionGeometry.y))));
 
@@ -46,7 +55,7 @@ export class Batch {
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage);
     const g = this.geometry = new THREE.InstancedBufferGeometry();
     for (const a in attributes) g.setAttribute(a, attributes[a]);
-    ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
+    ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push', 'stir'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     g.setIndex(index); g.instanceCount = 0;
     if (share !== null) g.setDrawRange(0, share * 6);
     const m = this.mesh = new THREE.Mesh(g, material);
@@ -62,7 +71,7 @@ export class Batch {
     d[o++] = t.a; d[o++] = t.b; d[o++] = t.mix; d[o++] = (t.wide - 1) * 0.11;
     d[o++] = c.x; d[o++] = c.y; d[o++] = c.z; d[o++] = t.y;
     d[o++] = t.scale; d[o++] = this.grow; d[o++] = p.bare; d[o++] = p.phase;
-    d[o++] = p.push.x; d[o++] = p.push.y; d[o++] = p.push.z; d[o] = p.wet;
+    d[o++] = p.lx; d[o++] = p.lz; d[o++] = p.ox; d[o++] = p.oz; d[o++] = p.stir; d[o++] = p.stirred; d[o++] = p.wet; d[o] = p.fire;
   }
   done() {
     this.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0;

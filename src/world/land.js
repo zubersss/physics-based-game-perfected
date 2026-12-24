@@ -118,8 +118,10 @@ export function buildStones(stage, V, ground) {
     });
     return null;
   };
+  // How far a stone reaches from its middle.
+  const reach = V.rocks.map((r) => { let m = 0; const { p } = r[3]; for (let i = 0; i < p.length; i += 3) m = Math.max(m, Math.hypot(p[i], p[i + 2])); return m * 0.85; });
   const api = {
-    group, cells, stale: false, get busy() { return waiting > 0; },
+    size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
     pick(x, z) {
       this.stale = false;
       for (const c of cells.values()) {

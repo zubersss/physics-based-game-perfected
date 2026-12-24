@@ -2,7 +2,7 @@
 // grows and stands on it, its water and its light.
 import * as THREE from 'three/webgpu';
 import { loadMap } from './load.js';
-import { buildLight, useGround, day, flicker, lens } from './light.js';
+import { buildLight, useGround, day, flicker, sway, lens } from './light.js';
 import { Ground } from './window.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
@@ -12,31 +12,49 @@ import { buildWater } from './water.js';
 import { buildPlaces } from './places.js';
 import { Hours } from './hours.js';
 import { Solids } from './solids.js';
+import { Wind } from '../sim/wind.js';
+import { Stream } from '../sim/stream.js';
+import { Bits, KIND } from '../sim/bits.js';
 
 const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export async function buildValley(stage, dir = 'maps/autumn/') {
   const V = await loadMap(stage, dir), before = new Set(stage.scene.children);
-  const ground = new Ground(stage, V); useGround(ground.maps);
+  const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky);
+  const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
-  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground), grass = buildGrass(stage, V, land), fallen = buildFallen(stage, V, land), water = buildWater(stage, V, ground), places = buildPlaces(stage, V, ground);
+  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind), fallen = buildFallen(stage, V, land, wind), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream);
   light.casts(buildTreeShadows(stage, V, trees));
   const [ex, ez, ey] = V.layout.eye, home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
-  ground.on('shift', (dx, dz) => { grass.field.shift(dx, dz); fallen.field.shift(dx, dz); water.shift(dx, dz); light.shift(dx, dz); places.shift(); it.solids.shift(dx, dz); for (const f of it.onShift) f(dx, dz); });
+  ground.on('shift', (dx, dz) => { grass.field.shift(dx, dz); fallen.field.shift(dx, dz); water.shift(dx, dz); light.shift(dx, dz); places.shift(); it.solids.shift(dx, dz); wind.shift(dx, dz); stream.shift(dx, dz); bits.shift(dx, dz); for (const f of it.onShift) f(dx, dz); });
   ground.on('tile', (t) => { const { x, z } = stage.camera.position; if (Math.abs(t.x + 64 - x) < 150 && Math.abs(t.z + 64 - z) < 150) { grass.field.forget(); fallen.field.forget(); } });
-  let lx = 1e9, lz = 0;
+  let lx = 1e9, lz = 0, tick = 0, calm = 0; const air = [0, 0, 0], spot = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   const it = {
-    light, frustum: fr, land, stones, trees, grass, fallen, water, places, home, V, ground, hours, day, haze: day.haze, onShift: new Set(),
+    light, frustum: fr, land, stones, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, haze: day.haze, onShift: new Set(),
     // A place on the map, in the scene's metres, and back.
     here: (wx, wz) => ({ x: wx - ground.ox, z: wz - ground.oz }), where: (p) => ({ x: p.x + ground.ox, z: p.z + ground.oz }),
     update(dt, force = false) {
       const { camera } = stage, fresh = ground.update(camera, dt), { x, z } = camera.position, moved = force || fresh || stones.stale || Math.hypot(x - lx, z - lz) > 1.5;
-      water.time.value += dt; flicker.value = (flicker.value + 1) % 64;
-      if (moved) { lx = x; lz = z; trees.pick(x, z); stones.pick(x, z); places.pick(x, z); water.pick(x, z, force); it.solids.gather(x, z); }
+      flicker.value = (flicker.value + 1) % 64;
+      if (moved) { lx = x; lz = z; trees.pick(x, z); stones.pick(x, z); places.pick(x, z); water.pick(x, z, force); it.solids.gather(x, z); stream.pick(x, z, stones, force || fresh); if (force || fresh || (tick++ & 3) === 0) bits.pick(trees.close, water.reaches); }
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
-      land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
+      it.sway = trees.blow(dt); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
       grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
       hours.update(dt); light.follow(camera, force || fresh || hours.moved); hours.moved = false;
+    },
+    // Runs the live air, grass, water and flying bits on the graphics chip.
+    simulate(dt) {
+      wind.at(lens.eye.value.x, lens.eye.value.z, air); const v = Math.hypot(air[0], air[2]); sway.value.x += dt * (1.2 + v * 0.5); sway.value.y += (0.012 + v * 0.008 - sway.value.y) * Math.min(1, dt * 3);
+      // Falling water throws up spray and mist.
+      for (const f of water.falls) if (Math.random() < dt * 9) { const a = (Math.random() - 0.5) * 1.6 * f[3], b = (Math.random() - 0.5) * 1.6 * f[3]; bits.toss(KIND.mist, 2, { x: f[0] + a, y: f[1] - 0.1, z: f[2] + b, spread: 0.9, vy: 0.7, wild: 0.5, life: 2.6 }); bits.toss(KIND.spray, 9, { x: f[0] + b, y: f[1], z: f[2] + a, spread: 0.6, vy: 1.7, wild: 1.1, life: 0.7 }); }
+      wind.update(dt); stream.update(); const wet = stream.wet && water.distance < 44, run = bits.update(dt), fields = wet ? [...wind.fields, stream.waves] : wind.fields;
+      if (stage.webgpu) stage.renderer.compute([...fields.flatMap((f) => f.steps), ...run]); else { for (const f of fields) f.draw(); stage.renderer.compute(run); }
+    },
+    // What there is to hear around the ear.
+    listen(sound, camera, yaw) {
+      sound.hear(camera, yaw); const { x, z } = camera.position; wind.at(x, z, air); const v = Math.hypot(air[0], air[2]) + Math.abs(air[1]); calm += (Math.min(v, calm + 6) - calm) * 0.2; let b = 99, at = null, f = 99, fat = null;
+      for (const r of water.reaches) { const d = Math.max(0, Math.hypot(r[0] - x, r[2] - z) - r[3]); if (d < b) { b = d; at = spot[0]; at.x = r[0]; at.y = r[1]; at.z = r[2]; } } for (const r of water.falls) { const d = Math.hypot(r[0] - x, r[2] - z); if (d < f) { f = d; fat = spot[1]; fat.x = r[0]; fat.y = r[1]; fat.z = r[2]; } }
+      sound.air({ wind: calm, brook: b, brookAt: at, fall: f, fallAt: fat, rain: wind.rain.value });
     },
     // Resolves when the ground and the stones around the player are all there.
     async ready() { const { x, z } = stage.camera.position; ground.want(x, z); for (let i = 0; i < 900; i++) { it.update(0, i === 0); if (!ground.asked.size && !ground.arrived.length && !stones.busy) break; await new Promise((r) => setTimeout(r, 12)); } ground.settle(stage.camera.position.x, stage.camera.position.z, 1); it.update(0, true); },
@@ -44,7 +62,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
     async travel(wx, wz, yaw = null) { const p = it.here(wx, wz), c = stage.camera; c.position.x = p.x; c.position.z = p.z; if (yaw !== null) c.rotation.set(0, yaw, 0, 'YXZ'); ground.update(c, 0); await it.ready(); c.position.y = land.height(c.position.x, c.position.z) + 1.62; it.update(0, true); },
     // Lets go of everything this map holds, so another can be loaded in its place.
     close() {
-      ground.close(); light.close(); for (const t of [places.pieces.mids, places.pieces.now, places.pieces.before]) t.dispose(); water.mirror.dispose?.();
+      ground.close(); light.close(); for (const t of [places.pieces.mids, places.pieces.now, places.pieces.before]) t.dispose(); water.mirror.dispose?.(); wind.dispose(); stream.dispose(); bits.dispose();
       for (const o of [...stage.scene.children]) if (!before.has(o)) { o.traverse((q) => { q.geometry?.dispose(); for (const m of [q.material ?? []].flat()) m.dispose(); }); stage.scene.remove(o); }
       stage.scene.backgroundNode = stage.scene.fogNode = null; V.dispose(); stage.dropPipelines();
     },

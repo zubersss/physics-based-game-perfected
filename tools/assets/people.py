@@ -210,6 +210,26 @@ def beard(P, sheet_uv, rng, length=.24, n=150):
     W = np.concatenate(W); return P.add("beard", np.concatenate(co), F, U, np.clip(W, 0, 1), "hair", 6, levels=(1, 1, .9, .7))
 
 
+def locks(P, sheet_uv, rng, tint, n=250, length=.40, name="hair", part=.012, bones=("hair1", "hair2")):
+    """Long hair combed back over the skull from a parting, lock by lock."""
+    from mathutils.kdtree import KDTree
+    N = P.normals(); p = P.p[:13380]; J = P.J["head"]; head = np.nonzero(P.W[:13380, BONES.index("head")] > .5)[0]; top = p[head, 1].max(); mid = np.array([0, (top + J[1] + .06) / 2, p[head, 2].mean()]); face = p[head, 2].max(); tree = KDTree(13380); [tree.insert(q, i) for i, q in enumerate(p)]; tree.balance()
+    scalp = head[(p[head, 1] > top - .135 + np.clip(p[head, 2] - mid[2], -.1, .2) * .95) & (p[head, 2] < face - .035) & ~((p[head, 2] > mid[2] + .01) & (p[head, 1] < top - .085))]; co, F, U, W = [], [], [], []; b = [P.bones.index(x) for x in bones]; hd = BONES.index("head"); total = 0
+    for k in range(n):
+        i = rng.choice(scalp); L = length * rng.uniform(.72, 1.08); at = p[i] + N[i] * rng.uniform(.004, .013); s = np.sign(at[0] - part) or 1; d = np.array([s * .5, .12, -.55]); wide = rng.uniform(.013, .022); u0 = rng.uniform(.02, .80); seg = 9; pts = []; gap = rng.uniform(.006, .020)
+        ahead = np.clip((p[i, 2] - mid[2] + .02) / .09, 0, 1)
+        for j in range(seg + 1):
+            t = j / seg; q, m, _ = tree.find(at); n0 = N[m]; on = at[1] > J[1] - .02; fall = np.clip(t * 2.2, 0, 1); want = np.array([s * (.15 + .75 * ahead), -.25, -.75]) * (1 - fall) + np.array([0, -1., -.10]) * fall + rng.normal(0, .06, 3)
+            if on: want = want - n0 * (want @ n0)                             # combed flat along the skull
+            d = d * .35 + want / (np.linalg.norm(want) + 1e-9) * .65; d /= np.linalg.norm(d); side = np.cross(d, n0 if on else [0, 0, -1.]); side /= np.linalg.norm(side) + 1e-9; w = wide * (.5 + .5 * min(1, t * 3)) * (1 - .7 * t ** 3); pts += [at - side * w, at + side * w]; at = at + d * L / seg
+            q, m, _ = tree.find(at); lie = (at - np.array(q)) @ N[m]; low = at[1] < J[1] - .06; room = gap + (.036 if low else 0)
+            if lie < room or (not low and at[1] > J[1] + .01 and lie < .06): at = at + N[m] * (room - lie)
+        pts = np.array(pts); t = np.clip((J[1] + .05 - pts[:, 1]) / .34, 0, 1); w = np.zeros((len(pts), len(P.bones))); w[:, hd] = np.clip(1 - t * 3, 0, 1); w[:, b[1]] = np.clip(t * 2 - 1, 0, 1); w[:, b[0]] = 1 - w[:, hd] - w[:, b[1]]; co.append(pts); W.append(np.clip(w, 0, 1))
+        for j in range(seg): v = lambda t: 1 - t * .97; F.append([total + 2 * j, total + 2 * j + 1, total + 2 * j + 3, total + 2 * j + 2]); U.append([sheet_uv(u, vv) for u, vv in ((u0, v(j / seg)), (u0 + .18, v(j / seg)), (u0 + .18, v((j + 1) / seg)), (u0, v((j + 1) / seg)))])
+        total += len(pts)
+    return P.add(name, np.concatenate(co), F, U, np.concatenate(W), "hair", tint, levels=(1, 1, .8, .6))
+
+
 hairuv = lambda u, v: [.02 + u * .46, .02 + v * .96]                                       # long strands: the left half of the hair sheet
 def remap(part, f): part["uv"] = [[f(*c) for c in u] for u in part["uv"]]; return part
 def skinuv(u, v): return [min(max((u - .64) / .36, 0), 1) * .5, (v - .10) / .80] if u > .635 else [.5 + u / .64 * .5, v]          # a head's half and a body's half
@@ -303,7 +323,7 @@ def magus():
     for r in range(nr):
         for c in range(nc): d = (c + 1) % nc; F.append([r * nc + c, r * nc + d, (r + 1) * nc + d, (r + 1) * nc + c]); U.append([(c / nc * 2.6, r / nr * .9), ((c + 1) / nc * 2.6, r / nr * .9), ((c + 1) / nc * 2.6, (r + 1) / nr * .9), (c / nc * 2.6, (r + 1) / nr * .9)])
     co = np.array(pts); W = np.zeros((len(co), len(P.bones))); W[:, BONES.index("chest")] = .75; W[:, BONES.index("neck")] = .25; cowl = P.add("cowl", co, F, U, W, "wool", 3); pin = np.zeros(len(co)); pin[:nc] = 1; drape(cowl, pin, 34, .06, 40, .05, .2, cut=1); print('cowl from', cowl['co'].min(0).round(2), 'to', cowl['co'].max(0).round(2), 'stretch', np.linalg.norm(cowl['co'] - cowl['was'], axis=1).max().round(2))
-    long_hair = remap(P.wear("hair_long01", "hair", 6, "hair"), lambda u, v: hairuv(u / .625, v)); hc = long_hair["co"]; t = np.clip((J["head"][1] + .05 - hc[:, 1]) / .34, 0, 1); W = np.zeros((len(hc), len(P.bones))); W[:, BONES.index("head")] = np.clip(1 - t * 3, 0, 1); W[:, P.bones.index("hair2")] = np.clip(t * 2 - 1, 0, 1); W[:, P.bones.index("hair1")] = 1 - W.sum(1); long_hair["W"] = np.clip(W, 0, 1)
+    cap = remap(P.wear("hair_long01", "hair", 7, "cap"), lambda u, v: hairuv(u / .625, v)); keep = [i for i, f in enumerate(cap["faces"]) if cap["co"][f][:, 1].min() > J["head"][1] + .035]; cap["faces"] = [cap["faces"][i] for i in keep]; cap["uv"] = [cap["uv"][i] for i in keep]; cap["co"] = cap["co"] - (cap["co"] - (J["head"] + [0, .10, 0])) * .045; cap["W"] = np.zeros((len(cap["co"]), len(P.bones))); cap["W"][:, BONES.index("head")] = 1; locks(P, hairuv, rng, 6)
     remap(P.wear("eyebrows_eyebrow009", "hair", 7, "brows"), lambda u, v: [.5 + u * .25, .5 + v * .25]); remap(P.wear("eyes_low-poly", "eyes", 4, "eyes"), lambda u, v: [u * .5, .5 + v * .5]); remap(P.wear("eyelashes_eyelashes01", "hair", 7, "lashes"), lambda u, v: [.75 + u * .25, .5 + v * .25]); beard(P, hairuv, rng)
     # weave runs at its true size; borders are brocade
     robe = next(q for q in P.parts if q["name"] == "robe"); trim = robe["kind"] == 1; comp = islands(len(robe["co"]), robe["faces"]); sash = np.array([(comp == comp[f[0]]).sum() for f in robe["faces"]]); thin_one = sash == sash.min(); P.parts.remove(robe)
@@ -316,8 +336,11 @@ def P_w(W, bone): return W[:, BONES.index(bone)]
 def P_faces(P, item): m, a = H.pack("proxies/" + item); return tidy(a["faceVerts"].reshape(-1, 4).astype(int), a["uvs"].reshape(-1, 2)[a["faceUVs"].astype(int)].reshape(-1, 4, 2))[0]
 
 
-TINT = {"magus": [[1, 1, 1], [.52, .44, .31], [.036, .150, .056], [.052, .160, .062], [1, 1, 1], [.42, .30, .20], [.40, .385, .355], [.16, .14, .12], [.58, .29, .05]]}
+TINT = {"magus": [[1, 1, 1], [.52, .44, .31], [.036, .150, .056], [.052, .160, .062], [1, 1, 1], [.42, .30, .20], [.46, .44, .41], [.22, .20, .18], [.58, .29, .05]]}
 
 if __name__ == "__main__":
-    who = sys.argv[1] if sys.argv[1] in ("magus",) else sys.argv[sys.argv.index("--") + 1]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.gravity = (0, 0, -9.8); P = magus(); os.environ.get("STILL") and sys.exit(); shade(P); print({q["name"]: len(q["tri"]) for q in P.parts}); import pickle; pickle.dump(dict(parts=P.parts, bones=P.bones, parent=P.parent, J=P.J, tips=P.tips, chains=P.chains), open(f".cache/{who}.pkl", "wb"))
+    who = sys.argv[1] if sys.argv[1] in ("magus",) else sys.argv[sys.argv.index("--") + 1]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.gravity = (0, 0, -9.8); P = magus(); os.environ.get("STILL") and sys.exit(); shade(P)
+    for q in P.parts:                                                        # hair is lit as one soft mass, not card by card
+        if q["name"] in ("hair", "cap") or q["name"].startswith("hair"): mid = P.J["head"] + [0, .09, .0]; o = q["co"] - mid; o[:, 1] = np.where(o[:, 1] < 0, o[:, 1] * .25, o[:, 1]); o /= np.linalg.norm(o, axis=1, keepdims=True) + 1e-9; q["N"] = o * .8 + q["N"] * np.sign((o * q["N"]).sum(1, keepdims=True) + 1e-9) * .35; q["N"] /= np.linalg.norm(q["N"], axis=1, keepdims=True)
+    print({q["name"]: len(q["tri"]) for q in P.parts}); import pickle; pickle.dump(dict(parts=P.parts, bones=P.bones, parent=P.parent, J=P.J, tips=P.tips, chains=P.chains), open(f".cache/{who}.pkl", "wb"))
     out, info = pack(P, (.46, .235, .09, .03), who); info["tint"] = TINT[who]; np.savez(WORK + f"people_{who}.npz", **out); json.dump(info, open(WORK + f"people_{who}.json", "w"))

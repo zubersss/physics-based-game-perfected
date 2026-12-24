@@ -4,7 +4,7 @@
 // piece it belongs to; when a house is broken a small texture says where each
 // of its pieces has got to. Houses built to one plan share their shape.
 import * as THREE from 'three/webgpu';
-import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, modelWorldMatrix } from 'three/tsl';
+import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, shaped, airLight, day, groundHeight } from './light.js';
 import { SHADOW_LAYER } from './shadows.js';
 
@@ -63,10 +63,10 @@ export function buildPlaces(stage, V, ground) {
   const hue = tint.reduce((a, c, i) => a.add(vec3(...c).mul(is(i))), vec3(0));
   const build = (props) => {
     const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(-0.5), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : is(9), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
-    const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.55).add(0.52).mul(vec3(1.0, 0.86, 0.62)).mul(0.80);
+    const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86);
     const dust = props ? vec3(1.25) : hue.mul(id.mul(0.22).add(0.89)), base = mix(mix(c.rgb.mul(dust), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
-    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), ao = open.mul(1.5).min(1).mul(0.75).add(0.25);
-    const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(positionWorld), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
+    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), ao = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22);
+    const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
     m.positionNode = shaped(carry(pieces.now), carry(pieces.before)); return m;
   };
   const houseMat = build(false), propMat = build(true), at = new THREE.Vector3();

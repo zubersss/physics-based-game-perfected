@@ -301,14 +301,25 @@ PLANS = [dict(W=7.6, D=5.0, H=2.35, pitch=49, roof=THATCH, door=2, windows=[(w, 
 
 
 def shade(V, F):
-    """How open each corner is to the sky, worked out by Blender with the ground in place."""
+    """How open each corner is to the sky, worked out by Blender with the ground
+    in place. Pieces fit tightly, so a corner itself always touches a neighbour:
+    each triangle is felt out a little inside its corners and just off its face."""
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
-    me = bpy.data.meshes.new("h"); me.from_pydata(V.tolist(), [], F.tolist()); o = bpy.data.objects.new("h", me); sc.collection.objects.link(o)
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; C = V[F]; mid = C.mean(1, keepdims=True); away = np.linalg.norm(mid - C, axis=2, keepdims=True)
+    T = C + (mid - C) * np.clip(.16 / np.maximum(away, 1e-4), .3, .8) + n[:, None] * .02
+    me = bpy.data.meshes.new("h"); me.from_pydata(V.tolist(), [], F.tolist()); sc.collection.objects.link(bpy.data.objects.new("h", me))
+    me = bpy.data.meshes.new("t"); me.from_pydata(T.reshape(-1, 3).tolist(), [], np.arange(len(F) * 3).reshape(-1, 3).tolist()); o = bpy.data.objects.new("t", me); sc.collection.objects.link(o)
     g = bpy.data.meshes.new("g"); g.from_pydata([(-20, -20, .05), (20, -20, .05), (20, 20, .05), (-20, 20, .05)], [], [(0, 1, 2, 3)]); sc.collection.objects.link(bpy.data.objects.new("g", g))
     a = me.color_attributes.new("ao", "FLOAT_COLOR", "POINT"); me.color_attributes.active_color = a; sc.world.light_settings.distance = 1.6; sc.cycles.samples = 24
     bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
-    c = np.empty(len(V) * 4, np.float32); a.data.foreach_get("color", c); return c[::4]
+    c = np.empty(len(F) * 12, np.float32); a.data.foreach_get("color", c); c = c[::4]; top = np.zeros(len(V)); num = np.zeros(len(V)); np.add.at(top, F.ravel(), c); np.add.at(num, F.ravel(), 1); return np.where(num > 0, top / np.maximum(num, 1), 1)
 
+
+if "--shade" in sys.argv:                                                     # only the shading again, for houses already built
+    z = dict(np.load(f"{WORK}/houses.npz"))
+    for i in range(int(z["n"]) - 1):
+        for L in range(4): z[f"h{i}a{L}"] = shade(z[f"h{i}v{L}"].astype(float), z[f"h{i}f{L}"]).astype(np.float32)
+    np.savez_compressed(f"{WORK}/houses.npz", **z); y = z["h0y0"]; print("shade of walls", [round(float(z[f"h0a{L}"][z[f"h0y{L}"] == 1].mean()), 2) for L in range(4)]); sys.exit()
 
 res = {}; summary = []
 for i, plan in enumerate(PLANS):

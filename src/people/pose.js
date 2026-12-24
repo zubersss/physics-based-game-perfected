@@ -38,7 +38,7 @@ export const UPPER = new Set(['spine', 'mid', 'chest', 'neck', 'head', 'clavL', 
 export class Pose {
   constructor(build, moves, seed = 0) {
     this.B = build; this.M = moves; const n = build.n; this.local = new Float64Array(22 * 4); this.hip = new Float64Array(3); this.g = new Float64Array(n * 4); this.p = new Float64Array(n * 3); this.mat = new Float32Array(n * 12);
-    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.feet = [0, 1].map(() => ({ lift: 0, hold: 0, x: 0, z: 0 })); this.sink = 0; this.held = [0, 0]; this.stand = 'idle';
+    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.feet = [0, 1].map(() => ({ lift: 0, hold: 0, x: 0, z: 0 })); this.sink = 0; this.held = [0, 0]; this.stand = 'idle'; this.fell = 0;       // which foot has just come down
     this.cloth = build.info.chains.length ? new Loose(build, this) : null; this.fresh = true;
   }
   // Starts a gesture on top of whatever the legs are doing.
@@ -96,7 +96,7 @@ export class Pose {
     this.sink = this.fresh ? -low : this.sink + (-low - this.sink) * k;
     for (let i = 0; i < 2; i++) {
       const S = 'LR'[i], t = at[`thigh${S}`], n = at[`shin${S}`], f = at[`foot${S}`], F = this.feet[i], down = this.held[i] > 0.5; let tx = p[f * 3], ty = p[f * 3 + 1] + this.sink + F.lift, tz = p[f * 3 + 2];
-      if (down && !this.fresh) { if (F.hold <= 0) { F.x = tx; F.z = tz; } F.hold = Math.min(1, F.hold + dt * 12); } else F.hold = Math.max(0, F.hold - dt * 7);
+      if (down && !this.fresh) { if (F.hold <= 0) { F.x = tx; F.z = tz; if (this.speed > 0.4) this.fell = i + 1; } F.hold = Math.min(1, F.hold + dt * 12); } else F.hold = Math.max(0, F.hold - dt * 7);
       if (F.hold > 0) { const dx = F.x - tx, dz = F.z - tz, d = Math.hypot(dx, dz), w = F.hold * clamp(1.6 - d / 0.14); if (w <= 0) F.hold = 0; tx += dx * w; tz += dz * w; }
       // Bend the knee so that the ankle gets there.
       const T = t * 3, N = n * 3, O = f * 3, l1 = B.thigh, l2 = B.shin; let dx = tx - p[T], dy = ty - p[T + 1], dz = tz - p[T + 2], d = Math.hypot(dx, dy, dz); const max = (l1 + l2) * 0.998; if (d > max) { dx *= max / d; dy *= max / d; dz *= max / d; d = max; } const ux = dx / d, uy = dy / d, uz = dz / d;

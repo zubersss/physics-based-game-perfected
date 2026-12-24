@@ -26,7 +26,7 @@ export class Settings {
     }
     const t = el('input', { type: 'range', min: 0, max: 23.9, step: 0.1, value: game.hourNow(), id: 'hour' }), label = el('output', { htmlFor: 'hour' }), say = () => { label.textContent = `${hourName(+t.value)}, ${clock(+t.value)}`; }; say(); t.oninput = () => { say(); game.hour(+t.value); };
     const s = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: prefs.sound, id: 'loud' }); s.oninput = () => { prefs.sound = +s.value; savePrefs(); game.sound(prefs.sound); };
-    const z = el('input', { type: 'checkbox', checked: prefs.buzz, id: 'buzz' }); z.onchange = () => { prefs.buzz = z.checked; savePrefs(); if (z.checked) navigator.vibrate?.(30); };
+    const z = el('input', { type: 'checkbox', checked: prefs.buzz, id: 'buzz' }); z.onchange = () => { prefs.buzz = z.checked; savePrefs(); game.buzz(z.checked); if (z.checked) navigator.vibrate?.(30); };
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
     this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), test);

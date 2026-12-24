@@ -5,15 +5,16 @@ import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
 import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
-import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch } from './crowd.js';
+import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air } from './crowd.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
 // gold, orange, red, green
 const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
-const fr = new THREE.Frustum(), pv = new THREE.Matrix4();
+const puff = [0, 0, 0], fr = new THREE.Frustum(), pv = new THREE.Matrix4();
 
-export function buildTrees(stage, V, ground) {
+export function buildTrees(stage, V, ground, wind) {
+  air.time = wind.time; air.was = wind.was;
   const { leaves_c, leaves_n, wood_c, wood_n, far_c, far_n } = V.tex, info = V.layout.info;
   const world = turned, inWorld = place;
 
@@ -31,7 +32,7 @@ export function buildTrees(stage, V, ground) {
   const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
   const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.34, 1.14, 0.98)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
   const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
-  woodMat.positionNode = placed(inWorld(woodShape()));
+  const stood = inWorld(woodShape()).toVar(); woodMat.positionNode = placed(swayed(stood), swayed(stood, false));
 
   // --- leaves: each card is a twig picture; its shape follows the crown ---
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4');
@@ -47,7 +48,10 @@ export function buildTrees(stage, V, ground) {
   const lc = leaf.rgb.mul(tint);
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
   const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
-  leafMat.positionNode = placed(inWorld(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size)))));
+  // Each twig nods on its stalk, faster and wider as the wind gets up.
+  const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
+  const twig = (t, stir) => { const n = nod(t, stir); return card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.add(face.xyz.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
+  leafMat.positionNode = placed(swayed(inWorld(twig(wind.time, row.stir.x))), swayed(inWorld(twig(wind.was, row.stir.y)), false));
 
   // Trees near the eye: one list for each kind and detail. The mirror has its
   // own, plainer ones, for the few trees whose picture would not do.
@@ -67,7 +71,7 @@ export function buildTrees(stage, V, ground) {
     const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
     const base = TINT[t.a], b = 0.86 + r(1.3) * 0.3, g = 0.92 + r(2.1) * 0.16, tint = new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);
     const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
-    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, phase: r(3.7) * 6.283, push: new THREE.Vector3() };
+    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
   const relist = () => { plants = [...byTile.values()].flat(); woods.stale = true; };
   ground.on('tile', (t) => { byTile.set(t, t.plants.map(make)); relist(); });
@@ -131,7 +135,8 @@ export function buildTrees(stage, V, ground) {
   const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), fraw = pic.rgb.mul(hueOf), away = varying(smoothstep(45, 190, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(0.8), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(Aw))).add(vec3(0, fq.y.mul(Aw), 0)));
+  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw), far = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
+  farMat.positionNode = placed(far(wind.time), far(wind.was));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 
   return {
@@ -144,6 +149,15 @@ export function buildTrees(stage, V, ground) {
         const d = Math.hypot(p.x - x, p.z - z); p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9); if (!p.near) continue;
         const L = STEPS[p.t.kind].findIndex((s) => d < s); p.level = L < 0 ? 3 : L; close.push(p);
       }
+    },
+    // Every near tree is a spring in the wind: slow and heavy when tall.
+    blow(dt) {
+      const h = Math.min(dt, 1 / 30); let most = 0;
+      for (const p of close) {
+        wind.at(p.x, p.z, puff, p.y > -1e8 ? 3 : 0); const v = Math.hypot(puff[0], puff[2]), f = 0.028 + v * 0.0075, tx = puff[0] * f, tz = puff[2] * f; p.ox = p.lx; p.oz = p.lz; p.stirred = p.stir;
+        p.vx += ((tx - p.lx) * p.stiff - p.vx * 1.5) * h; p.vz += ((tz - p.lz) * p.stiff - p.vz * 1.5) * h; p.lx = Math.max(-5, Math.min(5, p.lx + p.vx * h)); p.lz = Math.max(-5, Math.min(5, p.lz + p.vz * h)); p.stir += (Math.min(1.6, v * 0.14) - p.stir) * Math.min(1, h * 5); most = Math.max(most, Math.abs(p.lx - p.ox) + Math.abs(p.lz - p.oz));
+      }
+      return most;
     },
     // Lists the near trees in view. Runs every frame: a few dozen rows.
     show(camera, frustum, yaw, pitch) {

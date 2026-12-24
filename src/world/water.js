@@ -4,12 +4,12 @@
 // as a whole.
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, reflector, texture, positionWorld, positionGeometry, cameraPosition, vec2, vec3, vec4, float, normalize, dot, clamp, pow, mix, exp, max, smoothstep, uniform, screenUV, length, abs, varying } from 'three/tsl';
-import { hazeNode, groundHeight, skyAt, shaped, lens, day } from './light.js';
+import { hazeNode, groundHeight, skyAt, shaped, lens, day, marksAt } from './light.js';
 
 const CLOSE = 120;                                          // metres of stream drawn with a real mirror
 
-export function buildWater(stage, V, ground) {
-  const time = uniform(0), level = uniform(0), P = positionWorld;
+export function buildWater(stage, V, ground, wind, stream) {
+  const { time } = wind, level = uniform(0), P = positionWorld;
   const mirror = reflector({ resolutionScale: 0.4, bounces: false });
   mirror.target.rotateX(-Math.PI / 2); stage.scene.add(mirror.target);
   mirror.reflector.getVirtualCamera(stage.camera).layers.set(2);          // the mirror sees only what is marked for it
@@ -19,10 +19,17 @@ export function buildWater(stage, V, ground) {
     m.lights = false; m.fog = false; m.colorNode = vec4(0, 0, 0, 1);
     const fall = varying(attribute('fall', 'float'));
     m.outputNode = Fn(() => {
-      const flow = vec2(0.05, 0.22).mul(time);
-      const r1 = texture(V.tex.ripples, P.xz.mul(169 / 512).add(flow.mul(0.33))).xy.mul(2).sub(1), r2 = texture(V.tex.ripples, P.zx.mul(435 / 512).add(flow.mul(0.5))).xy.mul(2).sub(1);
+      // The live square of water around the player: waves, currents and foam.
+      const off = P.xz.sub(lens.eye.xz).abs(), live = real ? smoothstep(29, 24, max(off.x, off.y)).toVar() : float(0);
+      const drift = real ? mix(vec2(0.05, 0.22), stream.flowAt(P.xz).xy, live).toVar() : vec2(0.05, 0.22);
+      // Small ripples ride the current. Two copies take turns, so none is ever
+      // stretched far before it starts afresh.
+      const t1 = time.mul(0.45).fract(), t2 = time.mul(0.45).add(0.5).fract(), w2 = abs(t1.mul(2).sub(1)), run = (scale, turned) => { const look = (t, k) => { const q = P.xz.sub(drift.mul(t.sub(0.5).mul(2.2))).mul(scale / 512).add(k); return texture(V.tex.ripples, turned ? q.yx : q); }; return mix(look(t1, 0), look(t2, 0.37), w2); };
+      const c1 = run(169, false), c2 = run(435, true), r1 = c1.xy.mul(2).sub(1), r2 = c2.xy.mul(2).sub(1), pace = length(drift);
       const far = length(P.sub(cameraPosition)), calm = float(1).div(far.mul(0.05).add(1));
-      const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)).mul(fall.mul(2.5).add(1)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
+      const wave = real ? stream.waves.at(P.xz).toVar() : vec4(0), dx = stream.waves.cell, slope = real ? vec2(wave.x.sub(stream.waves.at(P.xz.add(vec2(dx, 0))).x), wave.x.sub(stream.waves.at(P.xz.add(vec2(0, dx))).x)).div(dx).clamp(-1.4, 1.4).mul(live) : vec2(0);
+      const ice = real ? smoothstep(0.12, 0.5, marksAt(P).y).toVar() : float(0);
+      const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)).mul(fall.mul(2.5).add(1)).mul(pace.mul(0.9).add(0.72)).mul(ice.mul(0.85).oneMinus()).add(slope.mul(0.55)).toVar(), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
       const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.72).add(0.28).toVar();
       const R = Vd.negate().reflect(N), open = skyAt(V.tex.sky, normalize(vec3(R.x, max(R.y, 0.06), R.z)), 3), woods = day.skyLight.mul(vec3(0.16, 0.12, 0.07)).add(day.sun.mul(vec3(0.030, 0.017, 0.006)));
       const guess = mix(woods, open, smoothstep(0.10, 0.45, R.y)).toVar();
@@ -40,51 +47,57 @@ export function buildWater(stage, V, ground) {
       const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = day.skyLight.mul(vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
       const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());
       // White water where it falls.
-      const churn = texture(V.tex.ripples, P.xz.mul(vec2(0.9, 0.9)).add(vec2(0.1, 0.9).mul(time))).x.add(texture(V.tex.ripples, P.zx.mul(1.7).add(vec2(0.7, 0.2).mul(time))).y).mul(0.5), foam = smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85);
+      const churn = c1.z.mul(0.55).add(c2.z.mul(0.45)), foam = max(smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85), smoothstep(churn.mul(0.9).add(0.02), churn.mul(0.9).add(0.42), wave.z.mul(live)).mul(0.8));
       const lit = day.skyLight.mul(0.55).add(day.sun.mul(0.10));
-      const air = hazeNode(), cover = max(clamp(T.mul(fresnel.oneMinus()).oneMinus()), foam);
-      return vec4(mix(mix(shine.mul(fresnel).add(body), lit, foam), air.rgb.mul(cover), air.a), cover);
+      const cracks = smoothstep(0.045, 0.0, abs(c1.z.sub(0.5))).mul(0.5), sheet = day.skyLight.mul(vec3(0.40, 0.50, 0.54)).add(day.sun.mul(0.045)).mul(cracks.add(c2.z.mul(0.35)).add(0.72)).add(shine.mul(0.35));
+      const air = hazeNode(), cover = max(max(clamp(T.mul(fresnel.oneMinus()).oneMinus()), foam), ice.mul(0.94));
+      return vec4(mix(mix(mix(shine.mul(fresnel).add(body), lit, foam), sheet, ice), air.rgb.mul(cover), air.a), cover);
     })();
     // Past the fine ground the coarse one stands a little higher, so the far
     // water is raised to stay in sight.
     const lift = smoothstep(lens.reach.sub(20), lens.reach.add(40), length(positionGeometry.xz.add(attribute('home', 'vec2')).sub(lens.eye.xz)));
-    m.positionNode = shaped(positionGeometry.add(vec3(0, lift.mul(1.35), 0)));
+    const rise = (field) => { const q = positionGeometry.xz.sub(lens.eye.xz).abs(); return field.x.mul(smoothstep(29, 24, max(q.x, q.y))); }, stand = positionGeometry.add(vec3(0, lift.mul(1.35), 0));
+    m.positionNode = real ? shaped(stand.add(vec3(0, rise(stream.waves.at(positionGeometry.xz)), 0)), stand.add(vec3(0, rise(stream.waves.was(positionGeometry.xz)), 0))) : shaped(stand);
     return m;
   };
   const show = (mat, name) => { const o = new THREE.Mesh(new THREE.BufferGeometry(), mat); o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = 5; o.name = name; o.visible = false; stage.scene.add(o); return o; };
   const near = show(material(true), 'water'), far = show(material(false), 'far water');
 
-  // Ribbons along the streams within sight of a place, drawn in the scene's own metres.
+  // Ribbons along the streams within sight of a place, drawn in the scene's own
+  // metres. Close by they are fine enough to carry waves.
   const ribbon = (o, x, z, from, to, stride) => {
-    const pos = [], fall = [], idx = []; let nearest = 1e9, at = 0;
+    const pos = [], fall = [], idx = [], reaches = [], falls = []; let nearest = 1e9, at = 0; const fine = stride === 1, across = fine ? 10 : 1;
     for (const L of ground.atlas.rivers) {
       const n = L.length / 4; let last = -9;
+      const line = (k, f) => { const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1), c = Math.min(n - 1, k + 1), d = Math.min(n - 1, k + 2), v = (i) => L[k * 4 + i] + (L[c * 4 + i] - L[k * 4 + i]) * f; let dx = (L[b * 4] - L[a * 4]) * (1 - f) + (L[d * 4] - L[k * 4]) * f, dz = (L[b * 4 + 1] - L[a * 4 + 1]) * (1 - f) + (L[d * 4 + 1] - L[k * 4 + 1]) * f; const l = Math.hypot(dx, dz) || 1; return [v(0) - ground.ox, v(1) - ground.oz, v(2) + 1.6, v(3), dx / l, dz / l]; };
+      const row = ([px, pz, w, y, dx, dz], steep) => { const v = pos.length / 3; for (let i = 0; i <= across; i++) { const s = 1 - 2 * i / across; pos.push(px + dz * w * s, y + steep * 0.10, pz - dx * w * s); fall.push(steep); } return v; };
+      const tie = (u, v) => { for (let i = 0; i < across; i++) idx.push(u + i, v + i, u + i + 1, u + i + 1, v + i, v + i + 1); };
       for (let k = 0; k < n; k += 1) {
         const px = L[k * 4] - ground.ox, pz = L[k * 4 + 1] - ground.oz, d = Math.hypot(px - x, pz - z); if (d < nearest) { nearest = d; at = L[k * 4 + 3]; }
-        const steep = L[Math.max(0, k - 1) * 4 + 3] - L[Math.min(n - 1, k + 1) * 4 + 3] > 0.08; if (d < from || d > to || (stride > 1 && k % stride && k !== n - 1)) continue;
-        const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1), dx = L[b * 4] - L[a * 4], dz = L[b * 4 + 1] - L[a * 4 + 1], l = Math.hypot(dx, dz) || 1, w = L[k * 4 + 2] + 1.6, y = L[k * 4 + 3], v = pos.length / 3;
-        pos.push(px + dz / l * w, y, pz - dx / l * w, px - dz / l * w, y, pz + dx / l * w); fall.push(steep ? 1 : 0, steep ? 1 : 0);
-        if (k - last === stride || (last >= 0 && k - last <= stride)) idx.push(v - 2, v, v - 1, v - 1, v, v + 1); last = k;
+        const steep = L[Math.max(0, k - 1) * 4 + 3] - L[Math.min(n - 1, k + 1) * 4 + 3] > 0.08 ? 1 : 0; if (d < from || d > to || (stride > 1 && k % stride && k !== n - 1)) continue; if (steep && d < 60) falls.push([px, L[k * 4 + 3], pz, L[k * 4 + 2]]); if (d < 34) reaches.push([px, L[k * 4 + 3], pz, L[k * 4 + 2] * 0.8]);
+        const v = row(line(k, 0), steep); if (last >= 0 && k - last <= stride && !(fine && k - last > 1)) { if (this_.end >= 0) tie(this_.end, v); } this_.end = v; last = k;
+        if (fine && k + 1 < n) { const step = Math.hypot(L[k * 4 + 4] - L[k * 4], L[k * 4 + 5] - L[k * 4 + 1]), m = d < 38 ? Math.max(1, Math.round(step / 0.5)) : 1; for (let q = 1; q < m; q++) { const u = row(line(k, q / m), steep); tie(this_.end, u); this_.end = u; } }
       }
+      this_.end = -1;
     }
-    o.visible = idx.length > 0; o.geometry.dispose(); const g = o.geometry = new THREE.BufferGeometry(); if (!idx.length) return { nearest, at };
+    o.visible = idx.length > 0; o.geometry.dispose(); const g = o.geometry = new THREE.BufferGeometry(); if (!idx.length) return { nearest, at, reaches, falls };
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('fall', new THREE.Float32BufferAttribute(fall, 1)); g.setAttribute('home', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx);
-    return { nearest, at };
-  };
+    return { nearest, at, reaches, falls };
+  }, this_ = { end: -1 };
   let bx = 1e9, bz = 0, distance = 1e9; const box = new THREE.Vector3();
   return {
-    mesh: near, far, time, mirror, level, get distance() { return distance; },
+    mesh: near, far, mirror, level, reaches: [], falls: [], get distance() { return distance; },
     pick(x, z, force) {
       if (!force && Math.hypot(x - bx, z - bz) < 14) return; bx = x; bz = z;
-      const r = ribbon(near, x, z, 0, CLOSE + 24, 1); ribbon(far, x, z, CLOSE + 16, 2600, 3); distance = r.nearest; level.value = r.at; mirror.target.position.y = r.at; mirror.target.updateMatrixWorld();
+      const r = ribbon(near, x, z, 0, CLOSE + 24, 1); ribbon(far, x, z, CLOSE + 16, 2600, 3); distance = r.nearest; this.reaches = r.reaches; this.falls = r.falls; level.value = r.at; mirror.target.position.y = r.at; mirror.target.updateMatrixWorld();
       day.floor.value += (r.at - day.floor.value) * (force ? 1 : 0.15);
     },
     // The mirror is a second look at the scene, so it is drawn only when near water is in view.
     show(camera, frustum) {
       if (!near.geometry.index) { near.visible = false; return; } const p = near.geometry.getAttribute('position'); let seen = false;
-      for (let i = 0; i < p.count && !seen; i += 2) { box.fromBufferAttribute(p, i); seen = frustum.containsPoint(box) || box.distanceToSquared(camera.position) < 100; }
+      for (let i = 0; i < p.count && !seen; i += 11) { box.fromBufferAttribute(p, i); seen = frustum.containsPoint(box) || box.distanceToSquared(camera.position) < 100; }
       near.visible = seen;
     },
-    shift(dx, dz) { bx = 1e9; for (const o of [near, far]) { const p = o.geometry.getAttribute('position'); if (p) { for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) - dx, p.getY(i), p.getZ(i) - dz); p.needsUpdate = true; } } },
+    shift(dx, dz) { bx = 1e9; for (const r of [...this.reaches, ...this.falls]) { r[0] -= dx; r[2] -= dz; } for (const o of [near, far]) { const p = o.geometry.getAttribute('position'); if (p) { for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) - dx, p.getY(i), p.getZ(i) - dz); p.needsUpdate = true; } } },
   };
 }
