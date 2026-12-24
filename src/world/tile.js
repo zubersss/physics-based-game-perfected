@@ -96,6 +96,7 @@ export class TileMaker {
     if (Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME) for (const t of [...A.home.trees, ...A.home.shrubs]) { if (t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE) list.push(t); }
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const t = A.tree(i * n + a, j * n + b, C); if (!t || (Math.abs(t.x) < 125 && Math.abs(t.z) < 125) || !clear(t.x, t.z, t.kind === 'spread' ? 2.4 : 1.2)) continue;
+      if (chance(i * n + a, j * n + b, 11)() < 0.66 * smooth(30, 8, this.edge(t.x, t.z))) continue;      // woods open up along the streams, so the hills show
       list.push(t); const r = chance(i * n + a, j * n + b, 9); if (r() > 0.27) continue;
       const w = r() * 6.283, q = 1 + r() * 2.5, x = t.x + Math.cos(w) * q, z = t.z + Math.sin(w) * q; if (!clear(x, z, 0.3)) continue;
       list.push({ kind: r() < 0.5 ? 'shrub' : 'shrub2', x, z, scale: 0.5 + r() * 0.5, yaw: r() * 6.283, a: r() < 0.6 ? t.a : r() < 0.5 ? 1 : 2, b: 1, mix: 0.35, wide: 1 });
@@ -161,6 +162,16 @@ export class TileMaker {
       const a = r(), x = x0 + (u + r()) * STEP, z = z0 + (v + r()) * STEP; if (inHome(x, z)) continue;
       if (e > -0.45 && e < 0.42 && a < 0.30) add(r, x, z, clamp(Math.exp(-2.75 + 0.4 * bell(r)), 0.035, 0.16), 0.25);
       else if (a > 0.962) add(r, x, z, clamp(Math.exp(-1.9 + 0.55 * bell(r)), 0.07, 0.55), 0.2);
+    }
+    // Broken rows of larger stones where the bank meets the water.
+    for (const L of A.rivers) for (let k = 0; k + 1 < L.length / 4; k++) {
+      const x = L[k * 4], z = L[k * 4 + 1]; if (x < x0 - 6 || x >= x0 + TILE + 6 || z < z0 - 6 || z >= z0 + TILE + 6) continue;
+      const tx = L[k * 4 + 4] - x, tz = L[k * 4 + 5] - z, l = Math.hypot(tx, tz) || 1, w = L[k * 4 + 2], q = chance(Math.round(x * 8), Math.round(z * 8), 12), bunch = chance(Math.floor(x / 9), Math.floor(z / 9), 13)();
+      for (const side of [1, -1]) for (let g = 0; g < l; g += 0.75) {
+        let e = w * 0.35; while (e < w + 1.2 && at(x + tx / l * g - tz / l * side * e, z + tz / l * g + tx / l * side * e) < L[k * 4 + 3] - 0.05) e += 0.12;      // out to the waterline
+        const p = q(), s = side * (e + bell(q) * 0.24), m = clamp(Math.exp(-1.35 + 0.40 * bell(q)), 0.12, 0.5), X = x + tx / l * g - tz / l * s, Z = z + tz / l * g + tx / l * s, r2 = chance(Math.round(X * 16), Math.round(Z * 16), 14); if (p > 0.16 + bunch * 0.5 || X < x0 || X >= x0 + TILE || Z < z0 || Z >= z0 + TILE) continue;
+        if (inHome(X, Z) && (Math.hypot(X - A.home.eye[0], Z - A.home.eye[1]) < 5 || A.home.rocks.some((o) => Math.hypot(o.x - X, o.z - Z) < 0.3 + (m + o.scale) * 0.9))) continue; add(r2, X, Z, m, 0.3);
+      }
     }
     // Boulders where the water drops.
     for (const L of A.rivers) for (let k = 0; k + 1 < L.length / 4; k++) {

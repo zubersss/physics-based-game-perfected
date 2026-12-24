@@ -43,9 +43,11 @@ const brushwork = (picture, depth) => Fn(() => {
   const relief = tone(picture.sample(at.add(lift)).rgb.max(0)).sub(tone(picture.sample(at.sub(lift)).rgb.max(0)));
   return painted.mul(float(1).sub(relief.clamp(-1, 1).mul(0.07)));
 })();
-const STROKE = uniform(2.1);
+const STROKE = uniform(1.5);
 
 export class Stage {
+  stroke = STROKE;                                          // how long the brush strokes are, in pixels
+  moonlit = uniform(0);                                     // 1 at night, when the eye loses colour
   constructor(canvas) {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
@@ -167,7 +169,8 @@ export class Stage {
     // colour strong (the stock ones bleach it), soft corner falloff.
     rgb = rgb.mul(this.exposure);
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
-    const l = luminance(rgb);
+    const l = luminance(rgb).toVar();
+    rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86));
     rgb = mix(vec3(l), rgb, 1.0).max(0);
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);

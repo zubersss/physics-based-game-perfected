@@ -20,6 +20,8 @@ export function buildTrees(stage, V, ground, wind) {
 
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
   const n4 = attribute('norm', 'vec4'), pack1 = varying(vec4(attribute('uv', 'vec2'), row.stir.zw)), pack2 = varying(vec4(n4.w, float(attribute('layer', 'uvec4').x), row.hue.w, row.live.w)), uv = pack1.xy, N0 = varying(world(n4.xyz)), shade = pack2.x, layer = int(pack2.y.add(0.5));      // packed: a phone passes on sixteen at most
+  // Ridges weather to a pale lilac grey, furrows stay deep and warm.
+  const barkPaint = (c) => { const l = c.dot(vec3(0.33, 0.5, 0.17)); return mix(c.mul(vec3(1.16, 0.98, 0.86)), vec3(l).mul(vec3(2.05, 1.80, 1.72)), smoothstep(0.05, 0.22, l).mul(0.8)); };
   const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(461 / 512)).depth(int(5));
   // Up close the scan's own bark is too coarse for a big trunk, so a tiling
   // bark is laid over it from the side and the front.
@@ -30,20 +32,22 @@ export function buildTrees(stage, V, ground, wind) {
   // Moss climbs from the foot, thickest where rain runs and in the bark's furrows.
   const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(pack2.w)).depth(six).x;
   const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
-  const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.34, 1.14, 0.98)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
+  const woodColour = mix(barkPaint(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
   const charred = pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.55, 0.8, run.add(rel.x.mul(0.4))));
   const woodMat = surface({ colour: vec4(woodColour.mul(mix(vec3(1), vec3(0.10, 0.085, 0.08), smoothstep(0.1, 0.6, charred))).mul(damp.mul(0.38).oneMinus()), 1), glow: vec3(5, 1.3, 0.2).mul(ember), gloss: damp.mul(0.5), rough: float(0.35), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
   const stood = inWorld(woodShape()).toVar(); woodMat.positionNode = placed(swayed(stood), swayed(stood, false));
 
   // --- leaves: each card is a twig picture; its shape follows the crown ---
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4');
-  // A card seen edge-on is a smear, so it shrinks away as it turns.
-  const at = inWorld(card.xyz), facing = abs(dot(world(face.xyz), normalize(cameraPosition.sub(at))));
-  const size = card.w.mul(row.live.y).mul(smoothstep(0.05, 0.42, facing)).mul(leafLeft(card.xyz, chanceOf(face.w, round.w))), q = positionGeometry.xy, side = cross(grow.xyz, face.xyz);
+  // Seen edge-on a spray of leaves is only a streak, so each rolls about its own
+  // twig toward the eye, and shrinks away at the turn where it would flip over.
+  const at = inWorld(card.xyz), toEye = normalize(cameraPosition.sub(at)), stalk = world(grow.xyz).toVar(), flat = world(face.xyz).toVar(), seen = dot(flat, toEye).toVar();
+  const open2 = normalize(toEye.sub(stalk.mul(dot(toEye, stalk))).add(flat.mul(0.02))), front = normalize(mix(flat, open2.mul(select(seen.lessThan(0), float(-1), float(1))), 0.72)).toVar(), side = cross(stalk, front).toVar();
+  const size = card.w.mul(row.live.y).mul(row.live.x).mul(0.84).mul(smoothstep(0.015, 0.15, abs(seen))).mul(leafLeft(card.xyz, chanceOf(face.w, round.w))), q = positionGeometry.xy;
   const second = step(round.w, row.leafy.z), col = mix(row.leafy.x, row.leafy.y, second), line = step(0.5, face.w);
   const luv = varying(vec2(col.add(0.5).add(q.x).div(4), line.add(1).sub(q.y).div(2)));
   const leaf = texture(leaves_c, luv).bias(-0.7), lrel = texture(leaves_n, luv);
-  const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(world(face.xyz)));
+  const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(front));
   const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(smoothstep(0.03, 0.30, grow.w));
   const tint = varying(row.hue.xyz).mul(dab.mul(0.42).add(0.79));
   // Fire runs through a crown leaf by leaf: a bright edge, then black, then gone.
@@ -53,8 +57,8 @@ export function buildTrees(stage, V, ground, wind) {
   const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   // Each twig nods on its stalk, faster and wider as the wind gets up.
   const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
-  const twig = (t, stir) => { const n = nod(t, stir); return card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.add(face.xyz.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
-  leafMat.positionNode = placed(swayed(inWorld(twig(wind.time, row.stir.x))), swayed(inWorld(twig(wind.was, row.stir.y)), false));
+  const twig = (t, stir) => { const n = nod(t, stir); return at.add(side.mul(q.x.mul(size))).add(stalk.add(front.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
+  leafMat.positionNode = placed(swayed(twig(wind.time, row.stir.x)), swayed(twig(wind.was, row.stir.y), false));
 
   // Trees near the eye: one list for each kind and detail. The mirror has its
   // own, plainer ones, for the few trees whose picture would not do.
