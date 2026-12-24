@@ -182,6 +182,8 @@ export class Stage {
     return p;
   }
 
+  // The next frame owes nothing to the last: after a leap, no ghosts of the old view.
+  cut() { this.upscaler?._historyRenderTarget.setSize(8, 8); }
   dropPipelines() {
     for (const p of this.pipelines.values()) {
       p.dispose();

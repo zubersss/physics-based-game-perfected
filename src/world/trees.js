@@ -50,7 +50,7 @@ export function buildTrees(stage, V, ground, wind) {
   const alight = varying(row.stir.w.mul(2.0).sub(chanceOf(round.w, face.w).mul(1.35))), black = smoothstep(0.18, 0.5, alight), burning = smoothstep(0.01, 0.07, alight).mul(smoothstep(0.24, 0.12, alight));
   const lc = leaf.rgb.mul(tint).mul(mix(vec3(1), vec3(0.09, 0.07, 0.06), black)).mul(varying(row.stir.z).mul(0.3).oneMinus());
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), glow: vec3(3.6, 0.85, 0.09).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   // Each twig nods on its stalk, faster and wider as the wind gets up.
   const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
   const twig = (t, stir) => { const n = nod(t, stir); return card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.add(face.xyz.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };

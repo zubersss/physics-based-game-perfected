@@ -28,10 +28,10 @@ export class Hours {
     // A storm overhead: the sun goes, the sky sinks to slate. A flash lights it all for a moment.
     const g = this.storm, w = this.flash; if (g > 0 || w > 0) {
       const dull = (u, r, gg, b, f) => { u.value.r = mix(u.value.r, r, f); u.value.g = mix(u.value.g, gg, f); u.value.b = mix(u.value.b, b, f); }, day0 = Math.min(1, (sun[0] + sun[1]) / 9), s = 0.35 + 0.65 * day0;
-      day.sun.value.multiplyScalar(1 - 0.90 * g); dull(day.skyLight, 0.52 * s, 0.62 * s, 0.80 * s, g * 0.85); dull(day.bounce, 0.30 * s, 0.31 * s, 0.33 * s, g * 0.85); dull(day.hazeNear, 0.155 * s, 0.18 * s, 0.225 * s, g * 0.92); dull(day.skyLow, 0.33 * s, 0.38 * s, 0.45 * s, g * 0.9); dull(day.skyTint, 0.78, 0.90, 1.08, g * 0.8); day.haze.value += 0.0045 * g; day.skyGain.value *= 1 - 0.62 * g; this.stage.exposure.value *= 1 + 0.16 * g;
+      day.sun.value.multiplyScalar(1 - 0.94 * g); dull(day.skyLight, 0.36 * s, 0.45 * s, 0.62 * s, g * 0.92); dull(day.bounce, 0.17 * s, 0.18 * s, 0.21 * s, g * 0.92); dull(day.hazeNear, 0.085 * s, 0.105 * s, 0.14 * s, g * 0.95); dull(day.skyLow, 0.20 * s, 0.25 * s, 0.32 * s, g * 0.94); dull(day.skyTint, 0.78, 0.90, 1.08, g * 0.8); day.haze.value += 0.0045 * g; day.skyGain.value *= 1 - 0.76 * g; this.stage.exposure.value *= 1 + 0.16 * g;
       if (w > 0) { day.skyLight.value.r += 2.2 * w; day.skyLight.value.g += 2.6 * w; day.skyLight.value.b += 3.6 * w; day.skyGain.value += 1.5 * w; day.hazeNear.value.r += 0.5 * w; day.hazeNear.value.g += 0.6 * w; day.hazeNear.value.b += 0.85 * w; }
     }
-    const L = this.V.layout.light; for (const w of ['ground', 'air']) tables[w].array.forEach((v, q) => { const x = L[w][a][q], y = L[w][b][q]; v.set(mix(x[0], y[0], k), mix(x[1], y[1], k), mix(x[2], y[2], k), 0); });
+    const L = this.V.layout.light, bright = Math.min(1, (sun[0] + sun[1]) / 9), gd = g * (0.3 + 0.7 * bright), T = [1 - 0.80 * gd + w * 1.1, 1 - 0.73 * gd + w * 1.3, 1 - 0.60 * gd + w * 1.8]; for (const o of ['ground', 'air']) tables[o].array.forEach((v, q) => { const x = L[o][a][q], y = L[o][b][q]; v.set(mix(x[0], y[0], k) * T[0], mix(x[1], y[1], k) * T[1], mix(x[2], y[2], k) * T[2], 0); });
     // The far shade is worked out again only when the sun has moved a little way.
     if (!this.last || this.last[0] * to[0] + this.last[1] * to[1] + this.last[2] * to[2] < 0.9996) { this.last = to; this.ground.sun = to; this.moved = true; if (this.ground.tiles.size) this.ground.relight(); }
   }

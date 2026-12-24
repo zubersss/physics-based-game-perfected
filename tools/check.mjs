@@ -43,7 +43,7 @@ const still = async (name, frames = 14, live = false) => {
   const took = await page.evaluate(async ([n, live]) => {
     const { stage, pacer, game } = __magus; pacer.stop(); if (!live) { __magus.game.send(); __magus.game.send(); }       // standing still, so nothing is on the move
     const t = performance.now();
-    stage.pipeline(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
+    stage.pipeline(); stage.cut(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
     // Average the frames evenly: a few dozen then look like seconds of live play.
     for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } else game.valley.flicker.value = (game.valley.flicker.value + 1) % 64; stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
     cw.value = was;
