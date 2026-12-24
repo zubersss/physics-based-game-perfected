@@ -2,7 +2,7 @@
 // so that only the blades stand clear, and the leaves that have come down.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, positionGeometry, vec2, vec3, vec4, float, normalize, mix, clamp, varying, sin, cos, cross, smoothstep, fract, floor } from 'three/tsl';
-import { surface, flip, placed } from './light.js';
+import { surface, flip, placed, airLight } from './light.js';
 import { Scatter } from './scatter.js';
 
 export function buildGrass(stage, V, land) {
@@ -23,11 +23,11 @@ export function buildGrass(stage, V, land) {
   const pic = texture(V.tex.plants_c, uv).bias(-0.7), rel = texture(V.tex.plants_n, uv);
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
   const tone = varying(K.w), dab = varying(fract(K.z.mul(13.7)));
-  const tint = mix(vec3(1.35, 1.24, 0.74), vec3(2.7, 1.95, 0.80), clamp(tone.add(dab.mul(0.35)).sub(0.1))).mul(dab.mul(0.35).add(0.85));
+  const tint = mix(vec3(1.40, 1.30, 1.05), vec3(2.55, 1.95, 1.10), clamp(tone.add(dab.mul(0.35)).sub(0.1))).mul(dab.mul(0.35).add(0.85));
   const colour = pic.rgb.mul(tint).mul(mix(0.42, 1.2, smoothstep(0.12, 0.62, high)));
   const mat = surface({
     colour: vec4(colour, pic.a), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35))).add(flip(varying(out)).mul(0.12))), wrap: 0.35,
-    through: colour.mul(vec3(1.1, 1.2, 0.6)), ao: rel.z.mul(0.4).add(0.6), open: mix(0.6, 1.0, high),
+    through: colour.mul(vec3(1.1, 1.2, 0.6)), ao: rel.z.mul(0.4).add(0.6), open: mix(0.55, 1.0, high), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true,
   }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   mat.positionNode = placed(A.xyz.add(across.mul(q.x.mul(size))).add(vec3(0, 1, 0).add(out.mul(lean)).mul(q.y.mul(size).mul(0.5))));
   const mesh = new THREE.Mesh(field.geometry, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.name = 'grass';
@@ -50,7 +50,7 @@ export function buildFallen(stage, V, land) {
   const X = vec3(c, t.mul(0.6), s.negate()), Y = vec3(s, t, c), n = normalize(varying(cross(Y, X))), lift = q.x.mul(q.x).mul(K.z);
   const uv = varying(vec2(K.y.mod(4).add(0.5).add(q.x.mul(0.98)), floor(K.y.div(4)).add(1).sub(q.y.mul(0.98).add(0.01))).div(4));
   const pic = texture(V.tex.fallen_c, uv).bias(-0.4), colour = pic.rgb.mul(varying(K.w.mul(0.7).add(0.9)));
-  const mat = surface({ colour: vec4(colour, pic.a), normal: flip(n), wrap: 0.3, through: colour.mul(0.7), open: float(0.85) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const mat = surface({ colour: vec4(colour, pic.a), normal: flip(n), wrap: 0.3, through: colour.mul(0.7), air: airLight(A.xyz.add(vec3(0, 0.1, 0))), farShade: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   mat.positionNode = placed(A.xyz.add(X.mul(q.x).add(Y.mul(q.y.sub(0.5))).add(vec3(0, lift, 0)).mul(K.x)));
   const mesh = new THREE.Mesh(field.geometry, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'fallen leaves';
   stage.scene.add(mesh);

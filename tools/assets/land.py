@@ -75,7 +75,7 @@ def height(x, z, e=None):
     bed = -.12 - .42 * smooth(0, 1.5, -e)
     bank = .02 + .44 * smooth(-.05, .62, e) + .32 * smooth(.4, 7, e) + .55 * smooth(5, 40, e)
     h = np.where(e < 0, bed + (.14) * smooth(.35, 0, -e), bank)
-    h = h + smooth(1.0, 9, e) * (.24 * noise(x, z, 17, 2) + .07 * noise(x, z, 5, 3))
+    h = h + smooth(1.0, 9, e) * (.24 * noise(x, z, 17, 2) + .035 * noise(x, z, 5, 3))
     # The rise the viewer stands on: left bank, looking down the stream.
     k = np.exp(-(((x - EYE[0] + 2.4) / 4.2) ** 2 + ((z - EYE[1] + .4) / 4.6) ** 2)); h = h + k * smooth(.1, 1.5, e) * 1.35
     h = h + np.maximum(hills(x, z), 0) * smooth(118, 265, np.hypot(x - EYE[0], z - EYE[1])) * smooth(3, 45, e)
@@ -97,17 +97,19 @@ def add(kind, x, d, scale, yaw, colour, second, mix=.3, wide=.86, tilt=0, to=0):
 add("maple", -2.75, 5.0, 2.7, 75, GOLD, ORANGE, .5, 1.15, 7, 90)
 add("maple", -5.6, 17.0, 2.45, 100, ORANGE, GOLD, .45, .95, 5, 90)
 add("maple", 2.75, 8.8, 2.4, 215, GOLD, ORANGE, .25, 1.0, 7, 80)
-add("maple", 5.4, 11.6, 2.2, 250, GOLD, RED, .35)
+add("maple", 3.95, 10.2, 1.3, 262, GOLD, ORANGE, .3, .8, 6, 275)                    # the low golden spray
+add("maple", 5.4, 11.6, 2.2, 250, GOLD, ORANGE, .35)
 add("maple", 5.1, 17.5, 2.5, 20, GOLD, ORANGE, .30)
-add("maple", 8.3, 13.5, 2.4, 300, ORANGE, RED, .4)
+add("maple", 8.3, 13.5, 2.4, 300, ORANGE, GOLD, .4)
 add("maple", -2.7, 27.5, 1.6, 60, ORANGE, RED, .4)
 add("maple", -1.5, 31.5, 1.6, 200, ORANGE, GOLD, .5)
 add("maple", -.1, 34.0, 1.85, 310, GOLD, ORANGE, .4)
 add("maple", 1.0, 47.0, 2.2, 120, GOLD, GREEN, .35)
-add("spread", 3.0, 41.0, .235, 40, GOLD, GREEN, .45)
-for x, d, c in [(-7.6, 29, RED), (-9.6, 31, ORANGE), (-11.6, 27, GOLD), (-13.5, 34, ORANGE), (-9.0, 40, ORANGE), (-7.0, 43, GOLD), (-16, 24, GOLD), (-12.5, 17, ORANGE), (-18.5, 32, RED),
+add("spread", 3.0, 41.0, .235, 40, GOLD, GREEN, .25)
+for x, d, c in [(-7.6, 29, RED), (-9.6, 31, ORANGE), (-11.6, 27, GOLD), (-13.5, 34, ORANGE), (-9.0, 40, ORANGE), (-7.0, 43, GOLD), (-17, 26, GOLD), (-18.5, 32, RED),
                 (9.8, 24, ORANGE), (12.6, 21, RED), (12.0, 31, GOLD), (16, 28, ORANGE), (15.5, 38, RED), (20, 34, GOLD), (13.5, 16.5, GOLD), (18, 22, ORANGE), (11.5, 45, ORANGE), (14, 58, GOLD), (8.5, 60, RED), (21, 48, RED)]:
     add("maple", x, d, rng.uniform(2.0, 2.8), rng.uniform(0, 360), c, int(rng.choice([GOLD, ORANGE, RED])), .35)
+rng = np.random.default_rng(12)                                  # fixed from here, so the view above can change alone
 # The rest of the plot: woods with clearings, thinner by the river.
 pts = np.array([[t["x"], t["z"]] for t in trees]); X = lambda p: p
 opening = lambda x, d: (-5 < x < 9 and 6 < d < 26) or (-4.5 < x < 1.8 + d * .11 and 5 < d < 30)
@@ -115,6 +117,7 @@ for _ in range(9000):
     x, z = rng.uniform(-123, 123, 2); d = EYE[1] - z; lx = x - EYE[0]
     if edge(np.array([x]), np.array([z]))[0] < 2.2 or opening(lx, d): continue
     if math.hypot(x - EYE[0], z - EYE[1]) < 7: continue
+    if -34 < lx < -7 and -8 < d < 34 and rng.random() < .62: continue             # let the sun in from the left
     dens = float(noise(np.array([x]), np.array([z]), 34, 4)[0])
     if dens < (.05 if 0 < d < 46 and abs(lx) < 24 else -.9): continue
     if np.min(np.hypot(pts[:, 0] - x, pts[:, 1] - z)) < (rng.uniform(4.5, 8.5) if d < 46 else rng.uniform(3.2, 6.2)): continue
@@ -133,6 +136,7 @@ for _ in range(1500):
     shrubs.append(dict(kind=str(rng.choice(["shrub", "shrub2"])), x=x, z=z, y=H(x, z) - .03, scale=float(rng.uniform(.5, 1.0)), yaw=float(rng.uniform(0, 6.28)), a=int(rng.choice([GOLD, ORANGE, RED, GREEN], p=[.35, .3, .2, .15])), b=ORANGE, mix=.35, wide=1.0))
     if len(shrubs) > 150: break
 
+rng = np.random.default_rng(21)
 # Stones at the river's edge: painting pixels of each stone's foot, and its width in pixels.
 SIZE = [3.37, 3.26, 2.11, 2.13, 3.0, 2.76, 2.49, 1.21, 1.63, 2.2, 1.95, 1.58, 2.09]
 painted = [(645, 697, 80), (768, 621, 70), (815, 620, 42), (718, 625, 44), (895, 652, 48), (820, 702, 50), (868, 728, 56), (868, 782, 68), (684, 852, 98), (735, 880, 50), (822, 918, 58), (970, 860, 100), (1072, 914, 172), (1132, 938, 62), (1168, 955, 58),
@@ -146,7 +150,7 @@ for _ in range(20000):
     if max(abs(x), abs(z)) > 123: continue
     e = edge(np.array([x]), np.array([z]))[0]
     if not -.7 < e < .8 or np.min(np.hypot(rp[:, 0] - x, rp[:, 1] - z)) < rng.uniform(.35, 1.7): continue
-    m = float(np.clip(rng.lognormal(-1.9, .55), .07, .55)); k = int(rng.integers(13))
+    m = float(np.clip(rng.lognormal(-1.9, .55), .07, .16 if math.hypot(x - EYE[0], z - EYE[1]) < 9 else .55)); k = int(rng.integers(13))
     rocks.append(dict(kind=k, x=x, z=z, y=H(x, z) - m * .2, scale=m, yaw=float(rng.uniform(0, 6.28)))); rp = np.vstack([rp, [x, z]])
     if len(rocks) > 420: break
 for _ in range(26000):                                           # cobbles where water meets bank

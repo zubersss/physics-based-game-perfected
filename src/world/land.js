@@ -1,7 +1,7 @@
 // The ground you walk on, the hills around it, and the stones.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, texture, positionWorld, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, modelWorldMatrix, select, cameraPosition, property } from 'three/tsl';
-import { surface, bump, day } from './light.js';
+import { Fn, attribute, texture, positionWorld, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, modelWorldMatrix, select, cameraPosition, property, positionLocal } from 'three/tsl';
+import { surface, bump, day, groundLight, airLight } from './light.js';
 import { mapReader } from './load.js';
 
 const N = 512;                                        // height map: half a metre a sample
@@ -41,7 +41,7 @@ export function buildLand(stage, V) {
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const na = texture(ground_n, uv).depth(ia), nb = texture(ground_n, uv).depth(ib), n = mix(na, nb, t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.95, 0.90, 0.66), vec3(1.65, 1.32, 0.80), g.b), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.98, 0.94, 0.86), vec3(1.65, 1.36, 1.0), g.b), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), vec3(0.72, 0.64, 0.56)));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar();
     const wet = smoothstep(0.24, 0.02, P.y).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
@@ -50,7 +50,7 @@ export function buildLand(stage, V) {
   });
   const nn = pick.n.xy.mul(2).sub(1).mul(0.9), normal = normalize(base.add(vec3(nn.x, 0, nn.y.negate())));
   const { wet } = pick;
-  const mat = surface({ colour: colour(), normal, smooth: base, open: mix(1, 0.42, pick.g.a), gloss: wet.mul(0.9), rough: pick.n.z.mul(0.55).add(0.1), sky: V.tex.sky });
+  const mat = surface({ colour: colour(), normal, smooth: base, light: groundLight(P), farShade: true, gloss: wet.mul(0.9), rough: pick.n.z.mul(0.55).add(0.1), sky: V.tex.sky });
 
   const plot = new THREE.Mesh(V.shape('plot'), mat);
   plot.receiveShadow = true; plot.castShadow = false; plot.frustumCulled = false; plot.layers.enable(2); plot.name = 'plot';
@@ -80,7 +80,7 @@ export function buildStones(stage, V, land) {
   const wet = smoothstep(0.17, 0.03, P.y), under = smoothstep(0.05, -0.15, P.y);
   const grey = c.rgb.dot(vec3(0.33, 0.45, 0.22));
   const stone = mix(vec3(grey).mul(vec3(1.14, 0.98, 0.84)), c.rgb, 0.50).mul(1.45).mul(wet.mul(0.55).oneMinus());
-  const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(0.85, 0.35, under) });
+  const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(1, 0.4, under), air: airLight(positionLocal) });
 
   const build = (cell, L) => {
     const parts = cell.stones.map((s) => {
@@ -117,6 +117,7 @@ export function buildStones(stage, V, land) {
       for (const c of cells.values()) {
         const d = Math.max(0, Math.hypot(c.x - x, c.z - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n), lv = L < 0 ? 3 : L;
         c.mesh.visible = d < 95;
+        if (d < 26) c.mesh.layers.enable(2); else c.mesh.layers.disable(2);
         if (c.level === lv || !c.mesh.visible) continue;
         c.level = lv; c.mesh.geometry = c.levels[lv] ??= build(c, lv);
       }

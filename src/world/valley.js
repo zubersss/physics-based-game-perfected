@@ -1,7 +1,7 @@
 // Stage 2: one corner of the autumn valley, laid out from painting 07.
 import * as THREE from 'three/webgpu';
 import { loadValley } from './load.js';
-import { buildLight, day } from './light.js';
+import { buildLight, useBake, day } from './light.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
 import { buildGrass, buildFallen } from './grass.js';
@@ -9,6 +9,7 @@ import { buildWater } from './water.js';
 
 export async function buildValley(stage) {
   const V = await loadValley(stage);
+  useBake(V);
   const light = buildLight(stage, V.tex.sky);
   const land = buildLand(stage, V), stones = buildStones(stage, V, land), trees = buildTrees(stage, V), grass = buildGrass(stage, V, land), fallen = buildFallen(stage, V, land), water = buildWater(stage, V, land);
   const [ex, ez, ey] = V.layout.eye;

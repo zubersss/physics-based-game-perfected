@@ -2,9 +2,9 @@
 // Past `FAR` metres: a picture of the same tree, all drawn in one go.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform,
+  Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal,
 } from 'three/tsl';
-import { surface, bump, flip, day, placed } from './light.js';
+import { surface, bump, flip, day, placed, airLight } from './light.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
 const SHARE = [0.68, 0.42, 0.27, 0.18], GROW = [0.9, 1.1, 1.36, 1.65];
@@ -26,7 +26,7 @@ export function buildTrees(stage, V) {
   const Nw = normalize(N0), foot = userData('foot', 'float'), up = positionWorld.y.sub(foot);
   const mossy = smoothstep(0.45, 0.8, Nw.y.mul(0.45).add(smoothstep(3.6, 0.4, up).mul(0.55)).add(rel.x.sub(0.5).mul(0.5)).add(dot(Nw, day.toSun).mul(-0.12)));
   const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.25, 1.02, 0.86)), moss.rgb.mul(vec3(1.5, 1.15, 0.6)), mossy.mul(0.8));
-  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(world(vec3(sideOn.oneMinus(), 0, sideOn)).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.6).add(0.4), open: float(0.95) });
+  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(world(vec3(sideOn.oneMinus(), 0, sideOn)).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz) });
   const wide = userData('wide', 'float');
   woodMat.positionNode = placed(positionGeometry.add(n4.xyz.mul(wide.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));
 
@@ -43,7 +43,7 @@ export function buildTrees(stage, V) {
   const tint = userData('tint', 'vec3').mul(dab.mul(0.42).add(0.79));
   const lc = leaf.rgb.mul(tint);
   const kind = lc.mul(1.6).add(0.75);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.62).add(0.38).mul(kind) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.55).add(0.65).mul(kind), air: airLight(modelWorldMatrix.mul(vec4(card.xyz, 1)).xyz) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   leafMat.positionNode = placed(card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.mul(q.y.mul(size))));
 
   const quad = new THREE.BufferAttribute(new Float32Array([-0.36, 0, 0, 0.36, 0, 0, 0.36, 1, 0, -0.36, 1, 0]), 3), quadIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
@@ -73,16 +73,20 @@ export function buildTrees(stage, V) {
 
   // --- pictures: every tree past FAR, and the woods on the hills -----------
   const far = V.array('far'), nf = far.length / 6, count = nf + V.layout.trees.length;
-  const spot = new Float32Array(count * 4), look = new Float32Array(count * 4), hue = new Float32Array(count * 4);
-  for (let i = 0; i < nf; i++) {
-    const [x, y, z, h, c, r] = far.subarray(i * 6, i * 6 + 6), k = r < 0.3 ? 1 : 0, K = info[k ? 'spread' : 'maple'], s = h * K.span / K.height, T = TINT[c], b = 0.8 + ((r * 91.7) % 1) * 0.35;
-    spot.set([x, y - 0.1, z, s], i * 4); look.set([k, c, (r * 57.3) % 1 * 6.283, 1], i * 4); hue.set([T[0] * b, T[1] * b, T[2] * b, 0], i * 4);
-  }
-  const fg = new THREE.InstancedBufferGeometry();
-  fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex(quadIndex);
-  const aAt = new THREE.InstancedBufferAttribute(spot, 4), aLook = new THREE.InstancedBufferAttribute(look, 4), aHue = new THREE.InstancedBufferAttribute(hue, 4);
-  for (const a of [aAt, aLook, aHue]) a.setUsage(THREE.DynamicDrawUsage);
-  fg.setAttribute('at', aAt); fg.setAttribute('look', aLook); fg.setAttribute('hue', aHue);
+  const quadFar = new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3);
+  const list = () => {
+    const data = new Float32Array(count * 12), buffer = new THREE.InstancedInterleavedBuffer(data, 12), g = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', quadFar); g.setIndex(quadIndex);
+    ['at', 'look', 'hue'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
+    let n = 0;
+    const add = (x, y, z, size, kind, colour, yaw, r, g, b) => { data.set([x, y, z, size, kind, colour, yaw, 1, r, g, b, 0], n * 12); n++; };
+    for (let i = 0; i < nf; i++) {
+      const [x, y, z, h, c, r] = far.subarray(i * 6, i * 6 + 6), k = r < 0.3 ? 1 : 0, K = info[k ? 'spread' : 'maple'], T = TINT[c], b = 0.8 + ((r * 91.7) % 1) * 0.35;
+      add(x, y - 0.1, z, h * K.span / K.height, k, c, (r * 57.3) % 1 * 6.283, T[0] * b, T[1] * b, T[2] * b);
+    }
+    return { g, start() { n = nf; }, tree({ t, tint }) { add(t.x, t.y, t.z, info[t.kind].span * t.scale, t.kind === 'spread' ? 1 : 0, t.a, t.yaw, tint.x, tint.y, tint.z); }, done() { g.instanceCount = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(nf * 12, (n - nf) * 12); buffer.needsUpdate = true; } };
+  };
+  const seen = list(), mirrored = list();
   const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), U = attribute('hue', 'vec4');
   const eye = uniform(new THREE.Vector3());               // the real eye, also while the reflection is drawn
   const to = eye.sub(A.xyz), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.z), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
@@ -93,28 +97,27 @@ export function buildTrees(stage, V) {
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
   const fc = pic.rgb.mul(varying(U.xyz));
-  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(1.2), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.35).mul(fc.mul(1.6).add(0.75)) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(1.2), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   farMat.positionNode = placed(A.xyz.add(right.mul(fq.x.mul(A.w))).add(vec3(0, fq.y.mul(A.w), 0)));
-  const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.layers.enable(2); pictures.name = 'far trees'; pictures.receiveShadow = false;
-  stage.scene.add(pictures);
+  const show = (g, name, layer) => { const o = new THREE.Mesh(g, farMat); o.frustumCulled = false; o.name = name; o.layers.set(layer); stage.scene.add(o); return o; };
+  const pictures = show(seen.g, 'far trees', 0);
+  show(mirrored.g, 'mirrored trees', 2);                    // the stream mirrors pictures of all but the nearest trees
 
   return {
     group, pictures, plants, eye,
     pick(x, z) {
-      let n = nf;
+      seen.start(); mirrored.start();
       for (const p of plants) {
-        const { t } = p, d = Math.hypot(t.x - x, t.z - z), st = STEPS[t.kind], near = d < (p.picture ? FAR : 40);
+        const { t } = p, d = Math.hypot(t.x - x, t.z - z), st = STEPS[t.kind], near = d < (p.picture ? FAR : 40), mirror = d < (p.picture ? 13 : 9);
         p.wood.visible = p.leaves.visible = near;
-        if (near) {
-          let L = st.findIndex((s) => d < s); if (L < 0) L = 3;
-          if (L !== p.level) { p.level = L; const g = kinds[t.kind][L]; p.wood.geometry = g.wood; p.leaves.geometry = g.leaves; p.leaves.userData.grow = GROW[L]; }
-        } else if (p.picture) {
-          const I = info[t.kind];
-          spot.set([t.x, t.y, t.z, I.span * t.scale], n * 4); look.set([t.kind === 'spread' ? 1 : 0, t.a, t.yaw, 1], n * 4); hue.set([p.tint.x, p.tint.y, p.tint.z, 0], n * 4); n++;
-        }
+        for (const o of [p.wood, p.leaves]) mirror ? o.layers.enable(2) : o.layers.disable(2);
+        if (p.picture && !near) seen.tree(p);
+        if (p.picture && !mirror) mirrored.tree(p);
+        if (!near) continue;
+        let L = st.findIndex((s) => d < s); if (L < 0) L = 3;
+        if (L !== p.level) { p.level = L; const g = kinds[t.kind][L]; p.wood.geometry = g.wood; p.leaves.geometry = g.leaves; p.leaves.userData.grow = GROW[L]; }
       }
-      fg.instanceCount = n;
-      for (const a of [aAt, aLook, aHue]) { a.clearUpdateRanges(); a.addUpdateRange(nf * 4, (n - nf) * 4); a.needsUpdate = true; }
+      seen.done(); mirrored.done();
     },
   };
 }

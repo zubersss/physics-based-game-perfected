@@ -2,7 +2,7 @@
 // bed you can see through the shallows.
 import * as THREE from 'three/webgpu';
 import { Fn, reflector, texture, positionWorld, cameraPosition, vec2, vec3, vec4, float, normalize, dot, clamp, pow, mix, exp, max, smoothstep, uniform, screenUV, length } from 'three/tsl';
-import { hazeNode } from './light.js';
+import { hazeNode, groundHeight } from './light.js';
 
 export function buildWater(stage, V, land) {
   const river = V.array('river'), n = river.length / 3, pos = [], idx = [];
@@ -15,7 +15,7 @@ export function buildWater(stage, V, land) {
   const time = uniform(0), P = positionWorld;
   const mirror = reflector({ resolutionScale: 0.4, bounces: false });
   mirror.target.rotateX(-Math.PI / 2); stage.scene.add(mirror.target);
-  mirror.reflector.getVirtualCamera(stage.camera).layers.set(2);
+  mirror.reflector.getVirtualCamera(stage.camera).layers.set(2);          // the mirror sees only what is marked for it
 
   const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = true; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
   m.lights = false; m.fog = false;
@@ -27,8 +27,8 @@ export function buildWater(stage, V, land) {
     const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
     const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).mul(0.80).add(0.20).toVar();
     const shift = vec2(tilt.x, tilt.y.mul(1.6)).mul(0.35);
-    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(0.80, 0.86, 0.95));
-    const bed = texture(land.slopeMap, P.xz.div(256).add(0.5)).b.mul(3).sub(1.5), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
+    const glass = mirror.sample(screenUV.flipX().add(shift)).rgb.mul(vec3(1.12, 1.14, 1.18));
+    const bed = groundHeight(P), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
     const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = vec3(0.060, 0.075, 0.050), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
     const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());
     const air = hazeNode(), cover = clamp(T.mul(fresnel.oneMinus()).oneMinus());
