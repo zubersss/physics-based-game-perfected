@@ -21,6 +21,7 @@ export function server() {
       return [{ tile: t }, [t.height.buffer, t.high.buffer, t.ground.buffer, t.slope.buffer, t.glow.buffer, t.up.buffer, t.down.buffer]];
     }
     if (q.shade) { const s = maker.shade(q.shade[0], q.shade[1], q.sun); return [{ shade: s }, [s.buffer]]; }
+    if (q.relit) { const t = maker.relit(...q.relit, q.lost); return [{ relit: t }, t.glow ? [t.glow.buffer, t.up.buffer, t.down.buffer] : []]; }
     if (q.hills) { const s = hillShade(atlas, q.sun); return [{ hills: s }, [s.buffer]]; }
     if (q.stones) { const g = joinStones(q.stones, q.level, rocks, layer, q.x, q.z); return [{ stones: g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]]; }
     return [{}];

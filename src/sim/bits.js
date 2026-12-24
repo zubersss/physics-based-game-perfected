@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, Loop, instancedArray, instanceIndex, uniform, uniformArray, texture, positionGeometry, vec2, vec3, vec4, float, int, sin, cos, cross, exp, max, min, mix, smoothstep, length, normalize, fract, floor, varying, select, step, hash, cameraPosition } from 'three/tsl';
 import { surface, placed, airLight, groundHeight, hazeNode, day, lens } from '../world/light.js';
 
-export const KIND = { leaf: 0, splinter: 1, straw: 2, chip: 3, dust: 0, spray: 1, mist: 2, smoke: 3, spark: 4, snow: 5 };
+export const KIND = { leaf: 0, splinter: 1, straw: 2, chip: 3, dust: 0, spray: 1, mist: 2, smoke: 3, spark: 4, snow: 5, flame: 6, glint: 7 };
 const TOSSES = 10, CROWNS = 24, FALLING = 900, RIDING = 420, SOLID = 3072, SOFT = 1792;
 const four = (n) => { const a = Array.from({ length: n }, () => new THREE.Vector4()); return { list: a, node: uniformArray(a, 'vec4') }; };
 
@@ -19,11 +19,11 @@ export class Bits {
   }
   // One pool: what each bit is and where, a list of handfuls thrown this frame, and the rule all follow.
   pool(n, first, solid) {
-    const P = instancedArray(n, 'vec4'), W = instancedArray(n, 'vec4'), t = [four(TOSSES), four(TOSSES), four(TOSSES)], nToss = uniform(0, 'int'), { wind, stream } = this, { dt, time } = wind, pool = { n, first, next: first, P, W, t, nToss, queue: [], quiet: 0, lasts: 0 };
+    const P = instancedArray(n, 'vec4'), W = instancedArray(n, 'vec4'), t = [four(TOSSES), four(TOSSES), four(TOSSES)], nToss = uniform(0, 'int'), { wind, stream } = this, { time } = wind, pool = { n, first, next: first, P, W, t, nToss, queue: [], quiet: 0, lasts: 0 };
     const rnd = (k) => hash(instanceIndex.add(this.frame.mul(7919)).add(k * 31337));
     pool.rule = Fn(() => {
       // P: place, and seconds left to live. W: speed, and kind * 16 + picture.
-      const i = int(instanceIndex), p = P.element(instanceIndex).toVar(), w = W.element(instanceIndex).toVar(), kind = floor(w.w.div(16)).toVar(), me = hash(instanceIndex.add(77)).toVar();
+      const i = int(instanceIndex), p = P.element(instanceIndex).toVar(), w = W.element(instanceIndex).toVar(), dt = wind.dt.mul(wind.slowAt(p.xz)).toVar(), kind = floor(w.w.div(16)).toVar(), me = hash(instanceIndex.add(77)).toVar();
       If(p.w.greaterThan(0), () => {
         const g = groundHeight(p.xyz).toVar(), f = stream.flowAt(p.xz).toVar(), water = f.z.greaterThan(0.5).and(stream.levelAt(p.xz).greaterThan(g)).toVar(), floor0 = select(water, stream.levelAt(p.xz), g).toVar(), over = max(p.y.sub(floor0), 0).toVar(), field = wind.air.at(p.xz);
         const blow = vec3(field.x, field.z, field.y).mul(exp(over.mul(-0.12))).toVar(); blow.xz.addAssign(wind.roam(p.xz).mul(smoothstep(0, 3, over).mul(0.75).add(0.25)));
@@ -41,7 +41,7 @@ export class Bits {
           });
           If(length(p.xz.sub(lens.eye.xz)).greaterThan(58), () => { p.w.assign(0); });
         } else {
-          const cling = select(kind.equal(1), 0.35, select(kind.equal(4), 1.2, 2.2)), pull = select(kind.equal(1), 9.8, select(kind.equal(0), 0.35, select(kind.equal(3), -1.1, select(kind.equal(4), 2.5, select(kind.equal(5), 1.1, 0.05)))));
+          const cling = select(kind.equal(1), 0.35, select(kind.equal(4), 1.2, 2.2)), pull = select(kind.equal(1), 9.8, select(kind.equal(0), 0.35, select(kind.equal(3), -1.1, select(kind.equal(4), 2.5, select(kind.equal(5), 1.1, select(kind.equal(6), -3.4, select(kind.equal(7), -0.25, 0.05)))))));
           const s = p.xyz.mul(0.9).add(vec3(0, time.mul(-0.5), me.mul(9))), curl = vec3(sin(s.y.mul(2.1).add(s.z)).add(sin(s.z.mul(1.3))), sin(s.x.mul(1.7).add(s.z.mul(1.1))), sin(s.x.mul(2.3).add(s.y))).mul(select(kind.equal(1), 0, 0.9));
           w.xyz.addAssign(blow.add(curl).sub(w.xyz).mul(cling).sub(vec3(0, pull, 0)).mul(dt)); p.xyz.addAssign(w.xyz.mul(dt)); p.w.subAssign(dt); If(p.y.lessThan(floor0), () => { p.y.assign(floor0); w.xyz.mulAssign(vec3(0.5, -0.2, 0.5)); If(kind.equal(1), () => { p.w.assign(min(p.w, 0.08)); }); });
         }
@@ -91,15 +91,15 @@ export class Bits {
   }
   puffs(stage) {
     const P = this.soft.P.toAttribute(), W = this.soft.W.toAttribute(), q = positionGeometry.xy.sub(vec2(0, 0.5)), me = hash(instanceIndex.add(77)), kind = floor(W.w.div(16)), is = (k) => select(kind.equal(k), 1, 0), left = P.w, speed = length(W.xyz);
-    const born = smoothstep(0, 0.12, left), size = is(0).mul(float(1.5).sub(left.min(1.4)).mul(0.55).add(0.18)).add(is(1).mul(0.035)).add(is(2).mul(float(2.2).sub(left.min(2)).mul(0.9).add(0.5))).add(is(3).mul(float(3).sub(left.min(2.8)).mul(0.6).add(0.4))).add(is(4).mul(0.03)).add(is(5).mul(0.035)).mul(me.mul(0.7).add(0.65));
+    const born = smoothstep(0, 0.12, left), size = is(0).mul(float(1.5).sub(left.min(1.4)).mul(0.55).add(0.18)).add(is(1).mul(0.035)).add(is(2).mul(float(2.2).sub(left.min(2)).mul(0.9).add(0.5))).add(is(3).mul(float(3).sub(left.min(2.8)).mul(0.6).add(0.4))).add(is(4).mul(0.03)).add(is(5).mul(0.035)).add(is(6).mul(smoothstep(0, 0.6, left).mul(0.30).add(0.07))).add(is(7).mul(0.045)).mul(me.mul(0.7).add(0.65));
     const see = normalize(cameraPosition.sub(P.xyz)), right = normalize(cross(vec3(0, 1, 0), see)), up = cross(see, right), along = W.xyz.div(max(speed, 0.01)), side = normalize(cross(along, see).add(vec3(1e-4, 0, 0))), streak = is(1).add(is(4)).min(1), long = speed.mul(0.028).add(0.03);
-    const flat = right.mul(q.x).add(up.mul(q.y)).mul(size), line = side.mul(q.x.mul(size)).add(along.mul(q.y.mul(long))), alive = step(0.001, left), at = P.xyz.add(mix(flat, line, streak).mul(alive).mul(born));
+    const flat = right.mul(q.x).add(up.mul(q.y.mul(is(6).mul(1.1).add(1)))).mul(size), line = side.mul(q.x.mul(size)).add(along.mul(q.y.mul(long))), alive = step(0.001, left), at = P.xyz.add(mix(flat, line, streak).mul(alive).mul(born));
     const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = false; m.lights = false; m.fog = false; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.colorNode = vec4(0, 0, 0, 1);
-    const v = varying(q), k = varying(kind), lit = airLight(P.xyz), glow = varying(day.sun.mul(0.10).add(mix(lit.down, lit.up, 0.6).mul(day.fill).mul(0.7))), strength = varying(is(0).mul(smoothstep(0, 1.1, left)).mul(0.34).add(is(1).mul(0.75)).add(is(2).mul(smoothstep(0, 1.4, left)).mul(0.17)).add(is(3).mul(smoothstep(0, 1.8, left)).mul(0.42)).add(is(4).mul(smoothstep(0, 0.5, left))).add(is(5).mul(0.9)).mul(alive)), seed = varying(me.mul(40));
+    const v = varying(q), k = varying(kind), lit = airLight(P.xyz), glow = varying(day.sun.mul(0.10).add(mix(lit.down, lit.up, 0.6).mul(day.fill).mul(0.7))), strength = varying(is(0).mul(smoothstep(0, 1.1, left)).mul(0.34).add(is(1).mul(0.75)).add(is(2).mul(smoothstep(0, 1.4, left)).mul(0.17)).add(is(3).mul(smoothstep(0, 1.8, left)).mul(0.42)).add(is(4).mul(smoothstep(0, 0.5, left))).add(is(5).mul(0.9)).add(is(6).mul(smoothstep(0, 0.35, left)).mul(0.62)).add(is(7).mul(smoothstep(0, 0.6, left))).mul(alive)), seed = varying(me.mul(40));
     const tone = varying(is(0).mul(0).add(1)), hue = varying(mix(mix(mix(mix(mix(vec3(0.42, 0.33, 0.24), vec3(0.85, 0.95, 1.05), is(1)), vec3(0.80, 0.88, 0.95), is(2)), vec3(0.10, 0.09, 0.09), is(3)), vec3(1), is(5)), vec3(1), is(4)));
     m.outputNode = Fn(() => {
-      const r = length(v).mul(2), wisp = sin(v.x.mul(9).add(seed)).mul(sin(v.y.mul(8).add(seed.mul(1.7)))).mul(0.22), soft = smoothstep(1, 0.15, r.add(select(k.equal(0).or(k.equal(2)).or(k.equal(3)), wisp, 0))), a = soft.mul(strength).toVar(), air = hazeNode(), spark = select(k.equal(4), 1, 0);
-      const c = mix(mix(hue.mul(glow).mul(tone), air.rgb, air.a), vec3(9, 3.6, 0.9), spark); return vec4(c.mul(a), a.mul(spark.mul(0.7).oneMinus()));
+      const r = length(vec2(v.x.mul(select(k.equal(6), v.y.add(0.5).mul(1.9).add(0.75), 1)), v.y)).mul(2), wisp = sin(v.x.mul(9).add(seed)).mul(sin(v.y.mul(8).add(seed.mul(1.7)))).mul(0.22), soft = smoothstep(1, 0.15, r.add(select(k.equal(0).or(k.equal(2)).or(k.equal(3)).or(k.equal(6)), wisp, 0))), a = soft.mul(strength).toVar(), air = hazeNode(), spark = select(k.equal(4).or(k.greaterThan(5.5)), 1, 0), hot = select(k.equal(7), vec3(2.4, 1.9, 1.0), select(k.equal(6), mix(vec3(2.3, 0.34, 0.03), vec3(3.6, 1.35, 0.22), smoothstep(0.6, 0.1, r.add(v.y.mul(0.5)))), vec3(9, 3.6, 0.9)));
+      const c = mix(mix(hue.mul(glow).mul(tone), air.rgb, air.a), hot, spark); return vec4(c.mul(a), a.mul(spark.mul(0.7).oneMinus()));
     })();
     m.positionNode = placed(at); const g = this.quad(); g.instanceCount = SOFT; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 8; mesh.name = 'spray and dust'; mesh.visible = false; stage.scene.add(mesh); return mesh;
   }

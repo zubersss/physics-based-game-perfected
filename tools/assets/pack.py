@@ -48,6 +48,9 @@ for kind in ("props", "cliff"):
     z = np.load(f"{WORK}/{kind}.npz"); names = json.load(open(f"{WORK}/{kind}.json")); info[kind] = [dict(name=n["name"], size=n["size"]) for n in names]
     for k in range(len(names)):
         for L in range(4): shape(f"{kind}{k}_{L}", turn(z[f"p{k}v{L}"]), turn(z[f"p{k}n{L}"]), z[f"p{k}u{L}"], z[f"p{k}f{L}"])
+z = np.load(f"{WORK}/breaks.npz")                                    # torn wood, for snapped and split trunks
+for n in ("snap", "cleft"):
+    for L in range(4): shape(f"{n}_{L}", turn(z[f"{n}v{L}"]), turn(z[f"{n}n{L}"]), z[f"{n}u{L}"], z[f"{n}f{L}"])
 z = np.load(f"{WORK}/rocks.npz")
 info["rockLayer"] = [int(z[f"r{k}layer"]) for k in range(13)]
 

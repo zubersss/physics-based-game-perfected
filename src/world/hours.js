@@ -14,7 +14,7 @@ const ORDER = ['morning', 'noon', 'day', 'sunset', 'night'];
 const mix = (a, b, t) => a + (b - a) * t, lerp = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
 
 export class Hours {
-  constructor(stage, V, ground) { this.stage = stage; this.V = V; this.ground = ground; this.time = 15.5; this.speed = 0; this.moved = false; this.lamp = null; this.last = null; }
+  constructor(stage, V, ground) { this.stage = stage; this.V = V; this.ground = ground; this.time = 15.5; this.speed = 0; this.moved = false; this.lamp = null; this.last = null; this.storm = 0; this.flash = 0; }
   // An hour by name, or by the clock.
   set(when) { this.time = typeof when === 'string' ? HOURS[when].at : ((when % 24) + 24) % 24; this.apply(); }
   apply() {
@@ -24,7 +24,13 @@ export class Hours {
     // Between sun and moon the light fades out low, turns, and fades in again.
     let to, dim = 1; if (night) { const half = k < 0.5 ? (b === 'night' ? A : HOURS.night) : b === 'night' ? HOURS.night : B; to = [...half.to]; dim = Math.abs(k - 0.5) * 2; } else to = lerp(A.to, B.to, k);
     const l = Math.hypot(...to); to = to.map((v) => v / l); const sun = night ? (k < 0.5 ? A.sun : B.sun).map((v) => v * dim) : c('sun');
-    day.toSun.value.set(...to); day.sun.value.setRGB(...sun); day.skyLight.value.setRGB(...c('sky')); day.bounce.value.setRGB(...c('bounce')); day.hazeNear.value.setRGB(...c('haze')); day.skyLow.value.setRGB(...c('low')); day.fill.value = n('fill'); day.haze.value = n('thick'); day.skyGain.value = n('gain'); day.skyTint.value.setRGB(...c('tint')); this.stage.exposure.value = n('expose'); day.lamp.value = n('lamp');
+    day.toSun.value.set(...to); day.sun.value.setRGB(...sun); day.skyLight.value.setRGB(...c('sky')); day.bounce.value.setRGB(...c('bounce')); day.hazeNear.value.setRGB(...c('haze')); day.skyLow.value.setRGB(...c('low')); day.fill.value = n('fill'); day.haze.value = n('thick'); day.skyGain.value = n('gain'); day.skyTint.value.setRGB(...c('tint')); this.stage.exposure.value = n('expose'); day.lamp.value = Math.max(n('lamp'), this.storm * 0.9);
+    // A storm overhead: the sun goes, the sky sinks to slate. A flash lights it all for a moment.
+    const g = this.storm, w = this.flash; if (g > 0 || w > 0) {
+      const dull = (u, r, gg, b, f) => { u.value.r = mix(u.value.r, r, f); u.value.g = mix(u.value.g, gg, f); u.value.b = mix(u.value.b, b, f); }, day0 = Math.min(1, (sun[0] + sun[1]) / 9), s = 0.35 + 0.65 * day0;
+      day.sun.value.multiplyScalar(1 - 0.90 * g); dull(day.skyLight, 0.52 * s, 0.62 * s, 0.80 * s, g * 0.85); dull(day.bounce, 0.30 * s, 0.31 * s, 0.33 * s, g * 0.85); dull(day.hazeNear, 0.155 * s, 0.18 * s, 0.225 * s, g * 0.92); dull(day.skyLow, 0.33 * s, 0.38 * s, 0.45 * s, g * 0.9); dull(day.skyTint, 0.78, 0.90, 1.08, g * 0.8); day.haze.value += 0.0045 * g; day.skyGain.value *= 1 - 0.62 * g; this.stage.exposure.value *= 1 + 0.16 * g;
+      if (w > 0) { day.skyLight.value.r += 2.2 * w; day.skyLight.value.g += 2.6 * w; day.skyLight.value.b += 3.6 * w; day.skyGain.value += 1.5 * w; day.hazeNear.value.r += 0.5 * w; day.hazeNear.value.g += 0.6 * w; day.hazeNear.value.b += 0.85 * w; }
+    }
     const L = this.V.layout.light; for (const w of ['ground', 'air']) tables[w].array.forEach((v, q) => { const x = L[w][a][q], y = L[w][b][q]; v.set(mix(x[0], y[0], k), mix(x[1], y[1], k), mix(x[2], y[2], k), 0); });
     // The far shade is worked out again only when the sun has moved a little way.
     if (!this.last || this.last[0] * to[0] + this.last[1] * to[1] + this.last[2] * to[2] < 0.9996) { this.last = to; this.ground.sun = to; this.moved = true; if (this.ground.tiles.size) this.ground.relight(); }

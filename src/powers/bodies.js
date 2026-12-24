@@ -1,0 +1,62 @@
+// Big loose things: beams, wall panels, trunks, boulders, barrels. A rigid
+// body engine moves these and nothing else; everything smaller is worked out
+// more cheaply elsewhere. The engine only knows the 90 m around the player.
+import { Quaternion, Vector3 } from 'three/webgpu';
+
+const CELLS = 60, SPAN = 90, MOST = 96, v = new Vector3(), q = new Quaternion();
+let R = null;
+
+export class Bodies {
+  constructor(map, fields) { this.map = map; this.fields = fields; this.things = []; this.fixed = []; this.x = 1e9; this.z = 0; this.stale = true; this.left = 0; this.me = null; this.world = null; this.awake = 0; }
+  async open() {
+    R ??= await import('@dimforge/rapier3d-simd-compat').then(async (m) => { await m.init(); return m; }); if (this.closed) return;
+    this.world = new R.World({ x: 0, y: -9.81, z: 0 }); this.world.timestep = 1 / 60; this.rock = this.world.createRigidBody(R.RigidBodyDesc.fixed()); this.me = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0)); this.world.createCollider(R.ColliderDesc.capsule(0.55, 0.34).setFriction(0.3), this.me);
+  }
+  close() { this.closed = true; this.world?.free(); this.world = null; }
+  get full() { return this.things.length >= MOST; }
+
+  // What stands still: the ground, trunks, big stones, houses as far as they still stand.
+  settle(x, z) {
+    const { world, rock, map, fixed } = this; for (const c of fixed) world.removeCollider(c, false); fixed.length = 0; this.x = x; this.z = z; this.stale = false; const H = new Float32Array((CELLS + 1) ** 2), step = SPAN / CELLS;
+    for (let i = 0; i <= CELLS; i++) for (let j = 0; j <= CELLS; j++) H[j + i * (CELLS + 1)] = map.ground.height(x - SPAN / 2 + i * step, z - SPAN / 2 + j * step);
+    const put = (d) => fixed.push(world.createCollider(d, rock)), near = (a, b, r = 40) => Math.abs(a - x) < r && Math.abs(b - z) < r; put(R.ColliderDesc.heightfield(CELLS, CELLS, H, { x: SPAN, y: 1, z: SPAN }).setTranslation(x, 0, z).setFriction(0.9));
+    for (const p of map.trees.plants) if (p.picture && near(p.x, p.z) && !p.hidden) { const s = p.t.scale, h = p.cut ? p.cut[1] * s * 0.5 : 2.2 * s, r = p.t.kind === 'spread' ? 0.85 * s : 0.09 * s; put(R.ColliderDesc.cylinder(h, r).setTranslation(p.x, p.y + h, p.z).setFriction(0.8)); }
+    for (const c of map.stones.cells.values()) if (near(c.cx - map.ground.ox, c.cz - map.ground.oz, 48)) for (const s of c.stones) { const r = map.stones.size(s); if (r > 0.4) put(R.ColliderDesc.ball(r * 0.72).setTranslation(s.x - map.ground.ox, s.y, s.z - map.ground.oz)); }
+    for (const h of map.places.homes) if (near(h.lx, h.lz, 46)) this.house?.(h, (at, half, turn) => put(R.ColliderDesc.cuboid(...half).setTranslation(...at).setRotation(turn).setFriction(0.8)));
+    for (const c of map.places.cliffs) if (near(c.lx, c.lz, 60)) { const s = map.V.layout.info.cliff[c.kind].size; put(R.ColliderDesc.cuboid(s[0] * c.scale * 0.4, s[2] * c.scale * 0.46, s[1] * c.scale * 0.3).setTranslation(c.lx, c.y + s[2] * c.scale * 0.46, c.lz).setRotation(q.setFromAxisAngle(v.set(0, 1, 0), c.yaw))); }
+  }
+
+  // A thing: where it is, how it is turned, and the shapes it is made of, in
+  // its own axes. `density` in kilos a cubic metre.
+  add({ x, y, z, turn = null, shapes, density = 600, vx = 0, vy = 0, vz = 0, spin = 0, friction = 0.75, bounce = 0.08, drag = 0.05, ...more }) {
+    if (!this.world) return null; if (this.full) { const old = this.things.find((t) => t.still > 3 && !t.keep) ?? null; if (!old) return null; this.remove(old); old.rest?.(); }
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setRotation(turn ?? { x: 0, y: 0, z: 0, w: 1 }).setLinvel(vx, vy, vz).setAngvel({ x: (Math.random() - 0.5) * spin, y: (Math.random() - 0.5) * spin, z: (Math.random() - 0.5) * spin }).setLinearDamping(drag).setAngularDamping(0.25));
+    for (const s of shapes) { const d = s.box ? R.ColliderDesc.cuboid(...s.box) : s.ball ? R.ColliderDesc.ball(s.ball) : s.rod ? R.ColliderDesc.capsule(s.rod[0], s.rod[1]) : R.ColliderDesc.convexHull(s.hull); if (!d) continue; if (s.at) d.setTranslation(...s.at); if (s.q) d.setRotation(s.q); this.world.createCollider(d.setDensity(density * (s.dense ?? 1)).setFriction(friction).setRestitution(bounce), body); }
+    const t = { body, x, y, z, q: new Quaternion().copy(turn ?? { x: 0, y: 0, z: 0, w: 1 }), vx, vy, vz, pace: 1, heavy: 1, still: 0, age: 0, hits: 0, mass: body.mass(), size: 0.5, ...more }; this.things.push(t); return t;
+  }
+  remove(t) { const i = this.things.indexOf(t); if (i < 0) return; this.things.splice(i, 1); this.world.removeRigidBody(t.body); t.body = null; }
+  // A sudden change of speed.
+  kick(t, vx, vy, vz, spin = 0) { const b = t.body, l = b.linvel(), a = b.angvel(), k = t.pace, r = () => (Math.random() - 0.5) * spin * k; b.setLinvel({ x: l.x + vx * k, y: l.y + vy * k, z: l.z + vz * k }, true); if (spin) b.setAngvel({ x: a.x + r(), y: a.y + r(), z: a.z + r() }, true); t.still = 0; }
+  // Draws a thing toward a speed; `k` from 0 to 1 is how firmly.
+  steer(t, vx, vy, vz, k, calm = 0) { const b = t.body, l = b.linvel(), p = t.pace; b.setLinvel({ x: l.x + (vx * p - l.x) * k, y: l.y + (vy * p - l.y) * k, z: l.z + (vz * p - l.z) * k }, true); if (calm) { const a = b.angvel(); b.setAngvel({ x: a.x * (1 - calm), y: a.y * (1 - calm), z: a.z * (1 - calm) }, true); } t.still = 0; }
+  move(t, x, y, z) { t.body.setTranslation({ x, y, z }, true); t.x = x; t.y = y; t.z = z; }
+
+  update(dt, me) {
+    const { world, things } = this; if (!world || !things.length) { if (world) this.stale = true; return; }
+    if (this.stale || Math.hypot(me.x - this.x, me.z - this.z) > 18) this.settle(me.x, me.z); this.me.setNextKinematicTranslation({ x: me.x, y: me.y + 0.92, z: me.z });
+    // Where time runs slowly a thing keeps its path and only takes longer over it.
+    for (const t of things) {
+      const k = this.fields.pace(t.x, t.z), w = this.fields.weight(t.x, t.z, t.y) * (t.lift ?? 1); if (k !== t.pace) { const f = k / t.pace, l = t.body.linvel(), a = t.body.angvel(); t.body.setLinvel({ x: l.x * f, y: l.y * f, z: l.z * f }, true); t.body.setAngvel({ x: a.x * f, y: a.y * f, z: a.z * f }, true); t.pace = k; } const g = w * k * k; if (g !== t.heavy) { t.body.setGravityScale(g, true); t.heavy = g; }
+      // Water bears wood up and slows everything.
+      const s = this.map.stream.surface(t.x, t.z); if (s !== null && t.y < s + 0.1) { const l = t.body.linvel(), deep = Math.min(1, (s + 0.1 - t.y) / Math.max(0.2, t.size)), f = this.map.stream.current(t.x, t.z); if (!t.wet && l.y < -1.5) { const p = Math.min(4, t.size * 3); this.map.stream.drop(t.x, t.z, 0.5 + t.size, -2.2, 0.9); this.map.splash?.(t.x, s, t.z, p); } t.wet = true; const up = t.floats ? 19 : 5; t.body.setLinvel({ x: l.x + (f[0] - l.x) * deep * 0.08, y: l.y * (1 - deep * 0.12) + up * deep * dt, z: l.z + (f[1] - l.z) * deep * 0.08 }, true); } else t.wet = false;
+    }
+    this.left = Math.min(0.05, this.left + dt); const crowd = things.length > 55, h = crowd ? 1 / 30 : 1 / 60; world.timestep = h; while (this.left >= h * 0.98) { world.step(); this.left -= h; }
+    this.awake = 0;
+    for (const t of things) {
+      t.age += dt; if (t.body.isSleeping()) { t.still += dt; t.moved = false; continue; } this.awake++; t.moved = true; const p = t.body.translation(), r = t.body.rotation(), l = t.body.linvel(), k = 1 / t.pace, dv = Math.hypot(l.x * k - t.vx, l.y * k - t.vy + 9.81 * t.heavy * k * k * dt, l.z * k - t.vz); t.x = p.x; t.y = p.y; t.z = p.z; t.q.set(r.x, r.y, r.z, r.w); if (dv > 1.3 && t.age > 0.07) t.hit?.(dv, l); t.vx = l.x * k; t.vy = l.y * k; t.vz = l.z * k; const fast = Math.hypot(l.x, l.y, l.z); t.still = fast < 0.08 ? t.still + dt : 0;
+      if (p.y < this.map.ground.height(p.x, p.z) - 3) { this.move(t, p.x, this.map.ground.height(p.x, p.z) + t.size, p.z); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+    }
+    for (const t of [...things]) if (t.gone || Math.hypot(t.x - me.x, t.z - me.z) > 85) { this.remove(t); t.rest?.(); }
+  }
+  shift(dx, dz) { this.x -= dx; this.z -= dz; this.stale = true; for (const t of this.things) { t.x -= dx; t.z -= dz; t.body.setTranslation({ x: t.x, y: t.y, z: t.z }, false); } }
+}

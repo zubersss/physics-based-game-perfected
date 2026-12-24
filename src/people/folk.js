@@ -134,10 +134,10 @@ export class Folk {
   update(dt, me) {
     this.tick++; const { ground, V } = this.map;
     if (this.tick % 20 === 1) V.layout.hamlets.forEach((h, n) => { const d = Math.hypot(h.x - ground.ox - me.x, h.z - ground.oz - me.z), t = this.towns.get(n); if (!t && d < NEAR && ground.has(h.x - ground.ox - HALF, h.z - ground.oz - HALF) && ground.has(h.x - ground.ox + HALF, h.z - ground.oz + HALF)) this.towns.set(n, new Town(this, h, n)); else if (t && d > FAR) { t.close(); this.towns.delete(n); } });
-    const { camera } = this.stage; for (const t of this.towns.values()) for (const p of t.folk) { const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), seen = this.map.frustum.intersectsSphere(p.it.ball); p.update(dt, me, d > 90 ? 6 : !seen && d > 6 ? 4 : d > 45 ? 3 : d > 24 ? 2 : 0); }
+    const { camera } = this.stage; for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), seen = this.map.frustum.intersectsSphere(p.it.ball); p.update(dt, me, d > 90 ? 6 : !seen && d > 6 ? 4 : d > 45 ? 3 : d > 24 ? 2 : 0); }
   }
   // Frightens everyone within reach of a place.
-  alarm(x, z, reach, power = 1) { for (const t of this.towns.values()) for (const p of t.folk) { const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); } }
+  alarm(x, z, reach, power = 1) { for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); } }
   shift(dx, dz) { for (const t of this.towns.values()) t.shift(dx, dz); }
   close() { for (const t of this.towns.values()) t.close(); this.towns.clear(); }
 }

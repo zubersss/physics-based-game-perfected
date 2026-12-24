@@ -2,7 +2,7 @@
 // tree is one row in a list saying where it stands and how it looks. The eye,
 // the mirror and the shadows all draw from the same shapes with their own lists.
 import * as THREE from 'three/webgpu';
-import { attribute, vec2, vec3, vec4, dot, normalize, positionGeometry, smoothstep, sin, length } from 'three/tsl';
+import { attribute, vec2, vec3, vec4, dot, normalize, positionGeometry, smoothstep, sin, length, select, step, fract } from 'three/tsl';
 
 export const KINDS = ['maple', 'spread', 'shrub', 'shrub2'];
 export const SHARE = [0.68, 0.42, 0.27, 0.18], GROW = [0.9, 1.1, 1.36, 1.65];   // fewer, larger leaf cards with distance
@@ -16,6 +16,7 @@ export const row = {
   hue: attribute('hue', 'vec4'),           // tint, foot height
   live: attribute('live', 'vec4'),         // size, card growth, share of leaves gone, sway phase
   push: attribute('push', 'vec4'),         // how far the top leans now (x, z), and a moment ago (x, z)
+  cut: attribute('cut', 'vec4'),           // what is left of a broken tree, see `broken`
   stir: attribute('stir', 'vec4'),         // how hard the leaves are stirred now and a moment ago, wetness, fire
 };
 export const place = (p) => { const q = vec4(p, 1); return vec3(dot(row.r0, q), dot(row.r1, q), dot(row.r2, q)); };
@@ -28,7 +29,17 @@ const curve = (p, lean, stir, t) => {
 export const swayed = (p, now = true) => (now ? curve(p, row.push.xy, row.stir.x, air.time) : curve(p, row.push.zw, row.stir.y, air.was));
 export const air = {};                      // the wind's clock, set by trees.js
 export const turned = (v) => normalize(vec3(dot(row.r0.xyz, v), dot(row.r1.xyz, v), dot(row.r2.xyz, v)));
-export const woodShape = () => positionGeometry.add(attribute('norm', 'vec4').xyz.mul(row.leafy.w.mul(smoothstep(3.4, 0.6, positionGeometry.y))));
+// A broken tree is drawn from the same shape as a whole one. Snapped: only what
+// lies between two heights is left (x, y), the rest folds away into the middle
+// of the break (z, w). Split down its length (x below -50): only one side is
+// left of an upright plane, `y` metres out along (z, w).
+const parted = () => { const c = row.cut, side = select(c.x.lessThan(-65), -1, 1); return { c, side, split: c.x.lessThan(-50), out: (p) => dot(p.xz, c.zw).sub(c.y).mul(side) }; };
+const broken = (p) => { const { c, side, split, out } = parted(), d = out(p), flat = p.xz.sub(c.zw.mul(side).mul(d)), high = p.y.greaterThan(1.75); return select(split, select(d.lessThan(0), select(high, vec3(c.z.mul(c.y), 1.75, c.w.mul(c.y)), vec3(flat.x, p.y, flat.y)), p), select(p.y.lessThan(c.x), vec3(c.z, c.x, c.w), select(p.y.greaterThan(c.y), vec3(c.z, c.y, c.w), p))); };
+// How much of a leaf card is there: none on the lost part, fewer as leaves fall or burn.
+export const leafLeft = (at, chance) => { const { c, split, out } = parted(), there = select(split, step(0, out(at)), step(c.x, at.y).mul(step(at.y, c.y))); return there.mul(step(row.live.z.add(smoothstep(0.75, 1.1, row.stir.w)), chance.mul(0.98).add(0.01))); };
+export const woodShape = () => broken(positionGeometry.add(attribute('norm', 'vec4').xyz.mul(row.leafy.w.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));
+export const chanceOf = (a, b) => fract(a.mul(13.7).add(b.mul(5.13)).add(0.31));
+export const WHOLE = [-40, 1e4, 0, 0];
 
 // Every leaf card of a kind as one plain shape, four corners a card. The cards
 // are stored in a shuffled order, so the first few of them are a thinner crown.
@@ -55,7 +66,7 @@ export class Batch {
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage);
     const g = this.geometry = new THREE.InstancedBufferGeometry();
     for (const a in attributes) g.setAttribute(a, attributes[a]);
-    ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push', 'stir'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
+    ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push', 'stir', 'cut'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     g.setIndex(index); g.instanceCount = 0;
     if (share !== null) g.setDrawRange(0, share * 6);
     const m = this.mesh = new THREE.Mesh(g, material);
@@ -66,12 +77,13 @@ export class Batch {
   start() { this.count = 0; }
   add(p) {
     if (this.count >= this.room) return;
-    const e = p.matrix.elements, { t, tint: c } = p, d = this.data; let o = this.count++ * ROW;
+    const e = p.matrix.elements, { t, tint: c } = p, d = this.data, k = p.cut ?? WHOLE; let o = this.count++ * ROW;
     d[o++] = e[0]; d[o++] = e[4]; d[o++] = e[8]; d[o++] = e[12]; d[o++] = e[1]; d[o++] = e[5]; d[o++] = e[9]; d[o++] = e[13]; d[o++] = e[2]; d[o++] = e[6]; d[o++] = e[10]; d[o++] = e[14];
     d[o++] = t.a; d[o++] = t.b; d[o++] = t.mix; d[o++] = (t.wide - 1) * 0.11;
-    d[o++] = c.x; d[o++] = c.y; d[o++] = c.z; d[o++] = t.y;
+    d[o++] = c.x; d[o++] = c.y; d[o++] = c.z; d[o++] = p.foot ?? t.y;
     d[o++] = t.scale; d[o++] = this.grow; d[o++] = p.bare; d[o++] = p.phase;
-    d[o++] = p.lx; d[o++] = p.lz; d[o++] = p.ox; d[o++] = p.oz; d[o++] = p.stir; d[o++] = p.stirred; d[o++] = p.wet; d[o] = p.fire;
+    d[o++] = p.lx; d[o++] = p.lz; d[o++] = p.ox; d[o++] = p.oz; d[o++] = p.stir; d[o++] = p.stirred; d[o++] = p.wet; d[o++] = p.fire;
+    d[o++] = k[0]; d[o++] = k[1]; d[o++] = k[2]; d[o] = k[3];
   }
   done() {
     this.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0;

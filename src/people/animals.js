@@ -59,7 +59,7 @@ export class Animals {
 
   update(dt, me) {
     const { map, stage } = this, { land } = map, going = Math.hypot(me.vx ?? 0, me.vz ?? 0); if (this.tick++ % 30 === 0) this.settle(me);
-    for (const a of this.all) {
+    for (const a of this.all) { if (a.limbo) continue;
       const { ways } = a, d = Math.hypot(me.x - a.x, me.z - a.z), pace = this.pace(a.x, a.z), t = dt * pace; let h = land.height(a.x, a.z), pitch = 0; a.d = d; const wary = ways.shy * (going > 3 ? 1.45 : going > 0.3 ? 1 : 0.55);
       if (a.mode === 'fall') { this.fall(a, t, h); this.write(a, t); continue; } if (d < wary && a.mode !== 'run' && a.mode !== 'fly') this.bolt(a, me.x, me.z, 0.7);
       map.wind.at(a.x, a.z, wind, 0.6); const blow = Math.hypot(wind[0], wind[2]); if (blow > 15 && a.mode !== 'fly') this.shove(a, wind[0] * 0.05 * (1 + (a.kind === 'hen') * 2), 1.4, wind[2] * 0.05 * (1 + (a.kind === 'hen') * 2));

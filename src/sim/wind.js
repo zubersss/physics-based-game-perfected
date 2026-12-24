@@ -13,11 +13,13 @@ const four = (n) => { const a = Array.from({ length: n }, () => new THREE.Vector
 
 export class Wind {
   constructor(stage, ground) {
-    this.stage = stage; this.ground = ground; this.time = uniform(0); this.was = uniform(0); this.dt = uniform(1 / 30); this.dir = uniform(new THREE.Vector2(0.86, 0.51)); this.speed = uniform(1.7); this.rain = uniform(0); this.gusts = []; this.queue = []; this.bodies = [];
+    this.stage = stage; this.ground = ground; this.time = uniform(0); this.was = uniform(0); this.dt = uniform(1 / 30); this.dir = uniform(new THREE.Vector2(0.86, 0.51)); this.speed = uniform(1.7); this.rain = uniform(0); this.slow = uniform(new THREE.Vector4(0, 0, 0, 1)); this.gusts = []; this.queue = []; this.bodies = [];
     this.g0 = four(GUSTS); this.g1 = four(GUSTS); this.g2 = four(GUSTS); this.b0 = four(BODIES); this.b1 = four(BODIES); this.p0 = four(PAINTS); this.p1 = four(PAINTS); this.nGust = uniform(0, 'int'); this.nBody = uniform(0, 'int'); this.nPaint = uniform(0, 'int');
     this.air = new Field(stage, { name: 'air', size: 128, n: 256 }); this.bend = new Field(stage, { name: 'bend', size: 128, n: 256 }); this.marks = new Field(stage, { name: 'marks', size: 128, n: 256 }); useMarks(this.marks);
     this.rules();
   }
+  // Inside a bubble of slowed time everything here takes longer: x, z, how wide, and the pace.
+  slowAt(xz) { return mix(this.slow.w, 1, smoothstep(this.slow.z.mul(0.9), this.slow.z, length(xz.sub(this.slow.xy)))); }
   // The gusts that roam the valley, as the graphics chip sees them ...
   roam(xz, t = this.time) {
     const q = xz.add(lens.origin).sub(this.dir.mul(t.mul(5.2))), a = sin(q.x.mul(0.071).add(sin(q.y.mul(0.053).add(0.6)).mul(1.7))).mul(sin(q.y.mul(0.083).add(sin(q.x.mul(0.047)).mul(1.3)))), b = sin(q.x.mul(0.23).add(sin(q.y.mul(0.19)).mul(2))).mul(sin(q.y.mul(0.27).add(sin(q.x.mul(0.21)).mul(1.5))));
@@ -39,8 +41,8 @@ export class Wind {
   body(x, y, z, r, vx = 0, vz = 0, vy = 0) { if (this.bodies.length < BODIES) this.bodies.push([x, y, z, r, vx, vz, vy]); }
 
   rules() {
-    const { dt } = this;
     this.air.rule(({ P, old, oldAt, inside }) => {
+      const dt = this.dt.mul(this.slowAt(P)).toVar();
       const here = old(), L = old(-1, 0), R = old(1, 0), D = old(0, -1), U = old(0, 1), k = 1 / (2 * this.air.cell), C2 = 46;
       const moved = oldAt(P.sub(here.xy.add(this.dir.mul(this.speed).mul(0.5)).mul(dt))), soft = mix(moved, L.add(R).add(D).add(U).mul(0.25), 0.22).toVar();
       const v = soft.xy.sub(vec2(R.w.sub(L.w), U.w.sub(D.w)).mul(k).mul(dt)).toVar(), p = soft.w.sub(R.x.sub(L.x).add(U.y).sub(D.y).mul(k).mul(dt).mul(C2)).toVar(), lift = soft.z.toVar();
@@ -49,13 +51,14 @@ export class Wind {
       return vec4(clamp(v, -30, 30), clamp(lift, -20, 24), clamp(p, -160, 160)).mul(inside);
     });
     this.bend.rule(({ P, old, inside }) => {
+      const dt = this.dt.mul(this.slowAt(P)).toVar();
       const s = old(), wind = this.roam(P).add(this.air.at(P).xy), speed = length(wind), want = wind.mul(float(0.055).add(speed.mul(0.010)).div(speed.mul(0.012).add(1))).toVar(), stiff = float(64).toVar();
       Loop({ start: 0, end: this.nBody, type: 'int' }, ({ i }) => { const b = this.b0.node.element(i), v = this.b1.node.element(i), d = P.sub(b.xz), l = max(length(d), 0.05), w = smoothstep(b.w.mul(1.5).add(0.25), b.w.mul(0.4), l).mul(v.w); want.addAssign(d.div(l).mul(2.2).add(v.xy.mul(0.35)).mul(w)); stiff.addAssign(w.mul(260)); });
       const v = s.zw.add(want.sub(s.xy).mul(stiff).sub(s.zw.mul(stiff.sqrt().mul(0.72))).mul(dt)).toVar(), b = s.xy.add(v.mul(dt));
       return mix(vec4(this.roam(P).mul(0.055), 0, 0), vec4(clamp(b, -5, 5), clamp(v, -40, 40)), inside);
     });
     this.marks.rule(({ P, old, inside }) => {
-      const m = old().toVar(), blow = length(this.air.at(P).xy).add(this.air.at(P).z.abs());
+      const dt = this.dt, m = old().toVar(), blow = length(this.air.at(P).xy).add(this.air.at(P).z.abs());
       m.x.addAssign(this.rain.mul(dt).mul(0.12)); m.x.mulAssign(exp(dt.mul(-0.012))); m.y.subAssign(dt.mul(0.018)); m.z.addAssign(smoothstep(4.5, 9, blow).mul(dt).mul(6)); m.z.subAssign(dt.mul(0.012)); m.w.subAssign(dt.mul(0.004));
       Loop({ start: 0, end: this.nPaint, type: 'int' }, ({ i }) => { const a = this.p0.node.element(i), b = this.p1.node.element(i), d = P.sub(a.xy), rag = sin(P.x.mul(3.1).add(sin(P.y.mul(2.3)).mul(2))).mul(sin(P.y.mul(3.7).add(sin(P.x.mul(1.9)).mul(2)))).mul(0.16).add(1); m.addAssign(b.mul(smoothstep(a.z, a.z.mul(0.55), length(d).mul(rag)))); });
       return clamp(m, 0, 1).mul(inside);

@@ -1,6 +1,6 @@
 // The ground you see, from your feet to the far ridges, and the stones on it.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, fract } from 'three/tsl';
+import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, fract, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach } from './light.js';
 import { SHADOW_LAYER } from './shadows.js';
 
@@ -86,7 +86,7 @@ export function buildLand(stage, V, ground) {
 const CELL = 16, NEAR = [9, 22, 48];
 export function buildStones(stage, V, ground) {
   const cells = new Map(), group = new THREE.Group(); group.name = 'stones'; stage.scene.add(group);
-  const uv = varying(attribute('uv', 'vec2')), n0 = attribute('norm', 'vec4'), N = normalize(varying(n0.xyz)), layer = int(varying(step(0.5, n0.w)).add(0.5));
+  const uv = varying(attribute('uv', 'vec2')), n0 = attribute('norm', 'vec4'), N = normalize(varying(modelWorldMatrix.mul(vec4(n0.xyz, 0)).xyz)), layer = int(varying(step(0.5, n0.w)).add(0.5));
   const c = texture(V.tex.rock_c, uv).bias(-0.5).depth(layer), d = texture(V.tex.rock_n, uv).depth(layer), P = positionWorld, edge = varying(texture(ground.maps.ground, onWindow(P)).level(0).r.sub(0.5).mul(8)), up = varying(P.y.sub(groundHeight(P)));
   // Wet near the stream's edge and close to the water, dry above.
   const wet = smoothstep(0.35, -0.1, edge).mul(smoothstep(0.62, 0.40, up.add(smoothstep(0.6, -0.4, edge).oneMinus().mul(0.45)))), under = smoothstep(-0.15, -0.6, edge).mul(smoothstep(0.5, 0.3, up));
@@ -121,7 +121,7 @@ export function buildStones(stage, V, ground) {
   // How far a stone reaches from its middle.
   const reach = V.rocks.map((r) => { let m = 0; const { p } = r[3]; for (let i = 0; i < p.length; i += 3) m = Math.max(m, Math.hypot(p[i], p[i + 2])); return m * 0.85; });
   const api = {
-    size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
+    mat, size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
     pick(x, z) {
       this.stale = false;
       for (const c of cells.values()) {

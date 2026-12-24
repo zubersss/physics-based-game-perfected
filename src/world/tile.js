@@ -181,20 +181,27 @@ export class TileMaker {
     const pad = 28, n = LIGHT + pad * 2, c = this.canopy(trees, x0, z0, n, 1, pad), blur = (a, r) => { for (let k = 0; k < 2; k++) for (const along of [1, n]) { const across = along === 1 ? n : 1, out = new Float32Array(n * n); for (let q = 0; q < n; q++) { let s = 0; const at = (p) => a[q * across + clamp(p, 0, n - 1) * along]; for (let p = -r; p <= r; p++) s += at(p); for (let p = 0; p < n; p++) { out[q * across + p * along] = s / (2 * r + 1); s += at(p + r + 1) - at(p - r); } } a = out; } return a; };
     return { n, pad, c0: blur(c, 1), c1: blur(c, 4), c2: blur(c, 13) };
   }
+  // The light of a tile once more, without the trees and houses that have gone.
+  relit(i, j, lost) {
+    const x0 = i * TILE, z0 = j * TILE, list = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const t of this.trees(i + a, j + b)) if (t.x > x0 - 30 && t.x < x0 + TILE + 30 && t.z > z0 - 30 && t.z < z0 + TILE + 30 && !lost.some((q) => Math.hypot(q[0] - t.x, q[1] - t.z) < 0.3)) list.push(t);
+    return this.light(i, j, list, Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, lost);
+  }
   static terms(f, o, out) { const a = f.c0[o], b = f.c1[o], c = f.c2[o]; out[0] = 1; out[1] = a; out[2] = b; out[3] = c; out[4] = b * b; out[5] = c * c; out[6] = a * c; out[7] = b * c; return out; }
 
   // The four light numbers for each metre of ground, and for the air above it
   // at five heights: Blender's own over the hand-made plot, and elsewhere what
   // Blender's light turned out to depend on.
-  light(i, j, trees, home) {
+  light(i, j, trees, home, lost = []) {
     const A = this.atlas, fit = A.fit; if (!fit) return {}; const x0 = i * TILE, z0 = j * TILE, f = this.features(trees, x0, z0), t = new Float32Array(8), glow = new Uint8Array(LIGHT * LIGHT * 4), air = [new Uint8Array(AIR * AIR * 5 * 4), new Uint8Array(AIR * AIR * 5 * 4)];
+    // Blender's own answer no longer holds where something has been knocked down.
+    const kept = (x, z) => { let k = 1; for (const q of lost) k = Math.min(k, smooth(q[2] * 0.6, q[2] * 1.3, Math.hypot(q[0] - x, q[1] - z))); return k; };
     const work = (w, k) => { let s = 0; for (let q = 0; q < 8; q++) s += w[k * 8 + q] * t[q]; return clamp(s) * 255 + 0.5; };
     for (let v = 0; v < LIGHT; v++) for (let u = 0; u < LIGHT; u++) {
-      TileMaker.terms(f, (v + f.pad) * f.n + u + f.pad, t); const o = (v * LIGHT + u) * 4, x = x0 + u + 0.5, z = z0 + v + 0.5, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) : 0;
+      TileMaker.terms(f, (v + f.pad) * f.n + u + f.pad, t); const o = (v * LIGHT + u) * 4, x = x0 + u + 0.5, z = z0 + v + 0.5, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) * kept(x, z) : 0;
       for (let k = 0; k < 4; k++) { const g = own < 1 ? work(fit.ground, k) : 0; glow[o + k] = own > 0 ? mix(g, A.home.glow[(clamp(Math.floor(z + HOME), 0, 255) * 256 + clamp(Math.floor(x + HOME), 0, 255)) * 4 + k], own) : g; }
     }
     for (let v = 0; v < AIR; v++) for (let u = 0; u < AIR; u++) {
-      TileMaker.terms(f, (v * 4 + 2 + f.pad) * f.n + u * 4 + 2 + f.pad, t); const x = x0 + u * 4 + 2, z = z0 + v * 4 + 2, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) : 0;
+      TileMaker.terms(f, (v * 4 + 2 + f.pad) * f.n + u * 4 + 2 + f.pad, t); const x = x0 + u * 4 + 2, z = z0 + v * 4 + 2, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) * kept(x, z) : 0;
       for (let s = 0; s < 2; s++) for (let h = 0; h < 5; h++) { const w = fit.air.subarray((s * 5 + h) * 32), o = ((h * AIR + v) * AIR + u) * 4, p = (((s * 5 + h) * 64 + clamp(Math.floor((z + HOME) / 4), 0, 63)) * 64 + clamp(Math.floor((x + HOME) / 4), 0, 63)) * 4; for (let k = 0; k < 4; k++) { const g = own < 1 ? work(w, k) : 0; air[s][o + k] = own > 0 ? mix(g, A.home.air[p + k], own) : g; } }
     }
     return { glow, up: air[0], down: air[1] };

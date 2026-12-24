@@ -37,6 +37,10 @@ export const lens = {
   eye: uniform(new THREE.Vector3()), reach: uniform(1), origin: uniform(new THREE.Vector2()), size: uniform(10240),
   jump: uniform(new THREE.Vector3()),            // how far everything was moved back this frame, see window.js
 };
+// Light the powers throw: a bolt, a fire, a rift. Two at a time, each with a
+// place, a reach in metres and a colour.
+export const lamps = [0, 1].map(() => ({ at: uniform(new THREE.Vector4(0, -1e4, 0, 1)), colour: rgb(0, 0, 0) }));
+const lampLight = (P, N) => lamps.reduce((sum, { at, colour }) => { const d = at.xyz.sub(P), q = dot(d, d), near = q.div(at.w.mul(at.w)); return sum.add(colour.mul(clamp(dot(N, d).mul(q.add(0.01).inverseSqrt()).mul(0.65).add(0.35))).div(near.mul(6).add(1).mul(near.add(1)))); }, vec3(0));
 export const lightCentre = uniform(new THREE.Vector3());
 
 // The baked light. Blender worked it out for five hours of the day; boiled
@@ -128,7 +132,7 @@ export class Surface extends THREE.LightingModel {
     const { air: near, light: given } = this.o;
     const base = given ?? (near ? mix(near.down, near.up, up) : mix(day.bounce, day.skyLight, up));
     const light = base.mul(day.fill).mul(given ? 1 : mix(0.62, 1.32, beside)).mul(ao).mul(open);
-    context.reflectedLight.indirectDiffuse.addAssign(light.mul(diffuseColor.rgb));
+    context.reflectedLight.indirectDiffuse.addAssign(light.add(lampLight(positionWorld, normal)).mul(diffuseColor.rgb));
     if (this.o.glow) context.reflectedLight.indirectSpecular.addAssign(this.o.glow);
     if (gloss && sky) {
       const V = normalize(cameraPosition.sub(positionWorld)), R = V.negate().reflect(normal), f = float(0.04).add(pow(clamp(dot(V, normal)).oneMinus(), 5).mul(0.6));

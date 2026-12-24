@@ -1,5 +1,5 @@
 // The settings page: which map, what hour, how strong the buzz and the sound,
-// and the speed test. Reached from the power wheel.
+// and the speed test. Reached from the powers' fan.
 import { MAPS } from '../maps.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -8,7 +8,7 @@ export const hourName = (t) => NAMES.find(([to]) => t < to)[1];
 const clock = (t) => `${Math.floor(t)}:${String(Math.floor((t % 1) * 60 / 5) * 5).padStart(2, '0')}`;
 
 const KEEP = 'magus-settings';
-export const prefs = { map: 'autumn', hour: 15.5, sound: 0.8, buzz: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}'); } catch { return {}; } })() };
+export const prefs = { map: 'autumn', hour: 15.5, sound: 0.8, buzz: true, power: 'wind', ...(() => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEEP, JSON.stringify(prefs)); } catch { /* storage may be off */ } };
 
 export class Settings {

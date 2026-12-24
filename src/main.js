@@ -8,6 +8,8 @@ import { Magus } from './people/magus.js';
 import { Folk } from './people/folk.js';
 import { Animals, loadAnimals } from './people/animals.js';
 import { Settings, prefs, savePrefs } from './ui/settings.js';
+import { Wheel } from './ui/wheel.js';
+import { Powers } from './powers/powers.js';
 import { Sound } from './engine/sound.js';
 import { SpeedTest } from './speedtest/tests.js';
 import { Panel } from './speedtest/panel.js';
@@ -29,20 +31,20 @@ class Game {
   async enter(id) {
     const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
     const [valley, people, beasts] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
-    this.walker = new Magus(stage, valley, people); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: () => 1, weight: () => 1 }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
-    valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle();
+    this.walker = new Magus(stage, valley, people); const powers = this.powers = valley.powers = new Powers(stage, valley, this.walker); await powers.open(); powers.choose(prefs.power); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: (x, z) => powers.pace(x, z), weight: (x, z, y) => powers.weight(x, z, y) }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
+    valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); powers.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle();
   }
   // Everyone and everything that lives here.
   live(dt) { const { pos, vel } = this.walker, me = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vz: vel.z }; this.folk.update(dt, me); this.animals.update(dt, me); }
   send() { this.walker.send(); this.animals.send(this.stage.camera, this.valley.frustum); }
-  leave() { this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = null; }
-  step(dt, input) { this.walker.update(dt, input); this.valley.update(dt); this.live(dt); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
+  leave() { this.powers.close(); this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = this.powers = null; }
+  step(dt, input) { const { pieces } = this.valley.places; pieces.keep(); this.walker.update(dt, input); this.powers.update(dt); this.valley.update(dt); this.live(dt); pieces.flush(); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
 }
 
 async function boot() {
   const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
   await game.enter(prefs.map);
-  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read()); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
+  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
   const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
   const change = async (id) => {
@@ -52,7 +54,8 @@ async function boot() {
   const settings = new Settings({
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('orb').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  $('orb').onclick = () => settings.open();
+  const wheel = new Wheel($('orb'), $('fan'), $('tip'), { choose: (id) => game.powers.choose(id), settings: () => settings.open() });
+  thumbs.cast = { tap: (x, y) => game.powers?.cast(x, y), begin: (x, y) => game.powers?.begin(x, y), steer: (x, y) => game.powers?.steer(x, y), end: () => game.powers?.end() };
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();
@@ -60,8 +63,8 @@ async function boot() {
 
   $('start-note').remove();
   $('enter').hidden = false;
-  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; };
-  globalThis.__magus = { game, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change };
+  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; wheel.hint(); };
+  globalThis.__magus = { game, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change, thumbs, wheel, get powers() { return game.powers; } };
   globalThis.__magusReady?.();
 }
 

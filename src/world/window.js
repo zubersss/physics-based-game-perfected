@@ -85,11 +85,19 @@ export class Ground {
     const u = mod(t.i, SIDE), v = mod(t.j, SIDE), { maps: m } = this;
     for (let r = 0; r < RES; r++) { const o = (v * RES + r) * W + u * RES; this.H.set(t.height.subarray(r * RES, (r + 1) * RES), o); this.G.set(t.ground.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); this.S.set(t.slope.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); }
     this.patch(m.high, t.high, u * RES, v * RES, RES); this.patch(m.slope, t.slope, u * RES, v * RES, RES); this.patch(m.ground, t.ground, u * RES, v * RES, RES); this.patch(m.glow, t.glow, u * LIGHT, v * LIGHT, LIGHT);
-    const n = SIDE * AIR; for (const k of ['up', 'down']) { const to = m[k].image.data, from = t[k]; for (let h = 0; h < 5; h++) for (let r = 0; r < AIR; r++) to.set(from.subarray((h * AIR + r) * AIR * 4, (h * AIR + r + 1) * AIR * 4), ((h * n + v * AIR + r) * n + u * AIR) * 4); }
-    if (!many) this.box();
+    this.fill(t, u, v); if (!many) this.box();
     this.tiles.set(key, t); t.x = t.i * TILE - this.ox; t.z = t.j * TILE - this.oz; for (const k of ['height', 'high', 'ground', 'glow', 'up', 'down']) delete t[k];
-    this.tell('tile', t);
+    this.tell('tile', t); if (this.lost?.length) this.redo(t);
   }
+  fill(t, u, v) { const { maps: m } = this, n = SIDE * AIR; for (const k of ['up', 'down']) { const to = m[k].image.data, from = t[k]; for (let h = 0; h < 5; h++) for (let r = 0; r < AIR; r++) to.set(from.subarray((h * AIR + r) * AIR * 4, (h * AIR + r + 1) * AIR * 4), ((h * n + v * AIR + r) * n + u * AIR) * 4); } }
+  // Something that kept the light off has gone (or, mended, come back): the
+  // bounced light round it is worked out again in the background.
+  uncover(x, z, r, back = false) {
+    const X = x + this.ox, Z = z + this.oz; this.lost ??= []; if (back) this.lost = this.lost.filter((q) => Math.hypot(q[0] - X, q[1] - Z) > 0.3); else if (!this.lost.some((q) => Math.hypot(q[0] - X, q[1] - Z) < 0.3)) this.lost.push([X, Z, r]); this.dim ??= new Set();
+    for (const a of [-1, 1]) for (const b of [-1, 1]) this.dim.add(Math.floor((X + a * r * 1.5) / TILE) * 4096 + Math.floor((Z + b * r * 1.5) / TILE)); clearTimeout(this.later);
+    this.later = setTimeout(() => { for (const key of this.dim) { const t = this.tiles.get(key); if (t) this.redo(t, true); } this.dim.clear(); }, 350);
+  }
+  redo(t, all = false) { const near = this.lost.filter((q) => q[0] > t.i * TILE - 40 && q[0] < (t.i + 1) * TILE + 40 && q[1] > t.j * TILE - 40 && q[1] < (t.j + 1) * TILE + 40); if (near.length || all) this.crew.ask({ relit: [t.i, t.j], lost: near }, 20).then(({ relit: q }) => { if (!q.glow || !this.tiles.has(t.i * 4096 + t.j)) return; const u = mod(t.i, SIDE), v = mod(t.j, SIDE); this.patch(this.maps.glow, q.glow, u * LIGHT, v * LIGHT, LIGHT); this.fill(q, u, v); this.box(); }); }
   box() { this.maps.up.needsUpdate = this.maps.down.needsUpdate = true; }
   // How far out the fine ground is complete, as a square around the player.
   settle(x, z, dt) {
@@ -117,5 +125,5 @@ export class Ground {
       this.patch(this.maps.slope, s, mod(t.i, SIDE) * RES, mod(t.j, SIDE) * RES, RES);
     });
   }
-  close() { this.crew.close(); for (const t of [...Object.values(this.maps), ...this.staging.values()]) t.dispose(); }
+  close() { clearTimeout(this.later); this.crew.close(); for (const t of [...Object.values(this.maps), ...this.staging.values()]) t.dispose(); }
 }

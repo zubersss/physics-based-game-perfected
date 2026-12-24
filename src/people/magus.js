@@ -17,7 +17,10 @@ export class Magus {
     const p = this.map.here(at.x, at.z); this.pos.set(p.x, this.map.land.height(p.x, p.z), p.z); this.vel.set(0, 0, 0); this.yaw = this.tYaw = at.yaw ?? 0; this.pitch = this.tPitch = at.pitch ?? -0.05; this.face = this.yaw + Math.PI; this.back = BACK; this.side = SIDE;
     const { pose } = this.me; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; pose.x = this.pos.x; pose.y = this.pos.y; pose.z = this.pos.z; pose.yaw = this.face; pose.speed = 0; this.me.first = true; pose.update(0.001, this.ground, this.wind); this.focus.copy(this.pos); this.place(1);
   }
-  ground = (x, z) => this.map.land.height(x, z);
+  // The ground under a foot, or the ice that has closed over the water.
+  ground = (x, z) => { const h = this.map.land.height(x, z), ice = this.map.powers?.frozen.length ? this.map.powers.footing(x, z) : null; return ice !== null && ice > h ? ice : h; };
+  // Somewhere else, at once.
+  leap(x, z) { const { pose } = this.me; this.pos.set(x, this.ground(x, z), z); this.vel.set(0, 0, 0); pose.x = x; pose.y = this.pos.y; pose.z = z; pose.speed = 0; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; this.me.first = true; }
 
   update(dt, input) {
     const { pos, vel, map } = this, { pose } = this.me; this.tYaw -= input.look.x * 0.0042; this.tPitch = clamp(this.tPitch - input.look.y * 0.0034, -1.15, 0.95); const k = ease(dt, 20); this.yaw += (this.tYaw - this.yaw) * k; this.pitch += (this.tPitch - this.pitch) * k;

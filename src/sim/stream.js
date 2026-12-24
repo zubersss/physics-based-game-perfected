@@ -46,9 +46,11 @@ export class Stream {
   drop(x, z, r, up, foam = 0) { this.queue.push([x, z, r, up, foam]); }
 
   rules() {
-    const { dt, time, rain } = this.wind, size = this.waves.cell, C2 = 1.55;
+    const { time, rain } = this.wind, size = this.waves.cell, C2 = 1.55;
     // Each cell keeps its height, how fast that rises, foam, and whether it is water.
     this.waves.rule(({ P, old, oldAt, inside }) => {
+      // Slowed time slows the stream; frost stops it.
+      const dt = this.wind.dt.mul(this.wind.slowAt(P)).mul(smoothstep(0.5, 0.15, this.wind.marks.at(P).y)).toVar();
       const f = this.flowAt(P).toVar(), level = this.levelAt(P), deep = level.sub(groundHeight(vec4(P.x, 0, P.y, 1))), water = smoothstep(0.35, 0.6, f.z).mul(smoothstep(-0.02, 0.03, deep)).toVar();
       const here = old().toVar(), wall = (n) => mix(here.x, n.x, n.w.greaterThan(0.5).select(1, 0)), sum = wall(old(-1, 0)).add(wall(old(1, 0))).add(wall(old(0, -1))).add(wall(old(0, 1))), came = oldAt(P.sub(f.xy.mul(dt)));
       const h = mix(here.x, came.x, 0.9).toVar(), v = mix(here.y, came.y, 0.9).toVar(), foam = came.z.toVar(), quick = length(f.xy);

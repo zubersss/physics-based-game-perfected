@@ -5,7 +5,7 @@ import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
 import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
-import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air } from './crowd.js';
+import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
 
 const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
 // gold, orange, red, green
@@ -19,35 +19,38 @@ export function buildTrees(stage, V, ground, wind) {
   const world = turned, inWorld = place;
 
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
-  const uv = varying(attribute('uv', 'vec2')), n4 = attribute('norm', 'vec4'), N0 = varying(world(n4.xyz)), shade = varying(n4.w), layer = int(varying(float(attribute('layer', 'uvec4').x)).add(0.5));
+  const n4 = attribute('norm', 'vec4'), pack1 = varying(vec4(attribute('uv', 'vec2'), row.stir.zw)), pack2 = varying(vec4(n4.w, float(attribute('layer', 'uvec4').x), row.hue.w, row.live.w)), uv = pack1.xy, N0 = varying(world(n4.xyz)), shade = pack2.x, layer = int(pack2.y.add(0.5));      // packed: a phone passes on sixteen at most
   const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(461 / 512)).depth(int(5));
   // Up close the scan's own bark is too coarse for a big trunk, so a tiling
   // bark is laid over it from the side and the front.
   const pl = varying(positionGeometry.mul(row.live.x).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
   const bz = pl.zy.mul(vec2(1, -1)), bx = pl.xy.mul(vec2(1, -1)), six = int(6);
   const tile = mix(texture(wood_c, bx).depth(six).bias(-0.5), texture(wood_c, bz).depth(six).bias(-0.5), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
-  const Nw = normalize(N0), foot = varying(row.hue.w), up = positionWorld.y.sub(foot);
+  const Nw = normalize(N0), foot = pack2.z, up = positionWorld.y.sub(foot);
   // Moss climbs from the foot, thickest where rain runs and in the bark's furrows.
-  const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(varying(row.live.w))).depth(six).x;
+  const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(pack2.w)).depth(six).x;
   const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
   const woodColour = mix(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75).mul(vec3(1.34, 1.14, 0.98)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
-  const woodMat = surface({ colour: vec4(woodColour, 1), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
+  const charred = pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.55, 0.8, run.add(rel.x.mul(0.4))));
+  const woodMat = surface({ colour: vec4(woodColour.mul(mix(vec3(1), vec3(0.10, 0.085, 0.08), smoothstep(0.1, 0.6, charred))).mul(damp.mul(0.38).oneMinus()), 1), glow: vec3(5, 1.3, 0.2).mul(ember), gloss: damp.mul(0.5), rough: float(0.35), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
   const stood = inWorld(woodShape()).toVar(); woodMat.positionNode = placed(swayed(stood), swayed(stood, false));
 
   // --- leaves: each card is a twig picture; its shape follows the crown ---
   const card = attribute('card', 'vec4'), grow = attribute('grow', 'vec4'), face = attribute('face', 'vec4'), round = attribute('round', 'vec4');
   // A card seen edge-on is a smear, so it shrinks away as it turns.
   const at = inWorld(card.xyz), facing = abs(dot(world(face.xyz), normalize(cameraPosition.sub(at))));
-  const size = card.w.mul(row.live.y).mul(smoothstep(0.05, 0.42, facing)), q = positionGeometry.xy, side = cross(grow.xyz, face.xyz);
+  const size = card.w.mul(row.live.y).mul(smoothstep(0.05, 0.42, facing)).mul(leafLeft(card.xyz, chanceOf(face.w, round.w))), q = positionGeometry.xy, side = cross(grow.xyz, face.xyz);
   const second = step(round.w, row.leafy.z), col = mix(row.leafy.x, row.leafy.y, second), line = step(0.5, face.w);
   const luv = varying(vec2(col.add(0.5).add(q.x).div(4), line.add(1).sub(q.y).div(2)));
   const leaf = texture(leaves_c, luv).bias(-0.7), lrel = texture(leaves_n, luv);
   const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(world(face.xyz)));
   const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(smoothstep(0.03, 0.30, grow.w));
   const tint = varying(row.hue.xyz).mul(dab.mul(0.42).add(0.79));
-  const lc = leaf.rgb.mul(tint);
+  // Fire runs through a crown leaf by leaf: a bright edge, then black, then gone.
+  const alight = varying(row.stir.w.mul(2.0).sub(chanceOf(round.w, face.w).mul(1.35))), black = smoothstep(0.18, 0.5, alight), burning = smoothstep(0.01, 0.07, alight).mul(smoothstep(0.24, 0.12, alight));
+  const lc = leaf.rgb.mul(tint).mul(mix(vec3(1), vec3(0.09, 0.07, 0.06), black)).mul(varying(row.stir.z).mul(0.3).oneMinus());
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), glow: vec3(3.6, 0.85, 0.09).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   // Each twig nods on its stalk, faster and wider as the wind gets up.
   const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
   const twig = (t, stir) => { const n = nod(t, stir); return card.xyz.add(side.mul(q.x.mul(size))).add(grow.xyz.add(face.xyz.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
@@ -64,7 +67,8 @@ export function buildTrees(stage, V, ground, wind) {
   const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
 
   // Trees come and go with the ground they stand on.
-  const byTile = new Map(); let plants = [], close = [];
+  const byTile = new Map(), marks = new Map(), extra = []; let plants = [], close = [];             // marks: what became of broken trees; extra: the parts lying about
+  const nameOf = (p) => `${p.t.x.toFixed(1)},${p.t.z.toFixed(1)}`;
   const make = (t) => {
     const x = t.x - ground.ox, z = t.z - ground.oz, lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
@@ -74,9 +78,9 @@ export function buildTrees(stage, V, ground, wind) {
     return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
   const relist = () => { plants = [...byTile.values()].flat(); woods.stale = true; };
-  ground.on('tile', (t) => { byTile.set(t, t.plants.map(make)); relist(); });
+  ground.on('tile', (t) => { byTile.set(t, t.plants.map((q) => { const p = make(q), was = marks.get(nameOf(p)); if (was) Object.assign(p, was); return p; })); relist(); });
   ground.on('drop', (t) => { byTile.delete(t); relist(); });
-  ground.on('shift', (dx, dz) => { for (const p of plants) { p.x -= dx; p.z -= dz; p.matrix.elements[12] -= dx; p.matrix.elements[14] -= dz; p.ball.center.x -= dx; p.ball.center.z -= dz; } woods.stale = true; });
+  ground.on('shift', (dx, dz) => { for (const p of plants) { p.x -= dx; p.z -= dz; p.matrix.elements[12] -= dx; p.matrix.elements[14] -= dz; p.ball.center.x -= dx; p.ball.center.z -= dz; } for (const p of extra) p.shift(dx, dz); woods.stale = true; });
 
   // --- pictures: every tree past FAR, and the woods to the horizon ----------
   // Past the fine ground the same woods go on in wider and wider squares, one
@@ -104,7 +108,7 @@ export function buildTrees(stage, V, ground, wind) {
       this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0;
       wide.copy(camera, false); wide.clearViewOffset(); wide.fov = Math.min(120, camera.fov + 16); wide.far = 9000; wide.updateProjectionMatrix(); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
       for (const p of plants) {
-        if (!p.picture || n >= ROOM) continue; const d = Math.hypot(p.x - x, p.z - z); if (d > 200 || !fr.intersectsSphere(p.ball)) continue;
+        if (!p.picture || p.gone || n >= ROOM) continue; const d = Math.hypot(p.x - x, p.z - z); if (d > 200 || !fr.intersectsSphere(p.ball)) continue;
         // Near ones are drawn in full for the eye; only the stream mirrors their picture.
         const o = n++ * COLS; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = info[p.t.kind].span * p.t.scale; data[o + 4] = (p.t.kind === 'spread' ? 4 : 0) + p.t.a; data[o + 5] = p.t.yaw; data[o + 6] = p.bright; data[o + 7] = p.green;
       }
@@ -140,20 +144,23 @@ export function buildTrees(stage, V, ground, wind) {
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 
   return {
-    pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; },
+    pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; }, extra, all: () => (extra.length ? [...plants, ...extra] : plants),
+    // Remembers what has become of a tree, so that it is still so when you come back.
+    mark(p) { marks.set(nameOf(p), { cut: p.cut, gone: p.gone, hidden: p.hidden, bare: p.bare, fire: p.fire }); woods.stale = true; }, unmark(p) { marks.delete(nameOf(p)); woods.stale = true; },
     // Which trees are near enough to be real, and how finely. Runs when the eye
     // has moved a step or so.
     pick(x, z) {
       close = [];
-      for (const p of plants) {
-        const d = Math.hypot(p.x - x, p.z - z); p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9); if (!p.near) continue;
+      for (const p of this.all()) {
+        const d = Math.hypot(p.x - x, p.z - z); p.near = d < (p.picture ? FAR : 40); p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
         const L = STEPS[p.t.kind].findIndex((s) => d < s); p.level = L < 0 ? 3 : L; close.push(p);
       }
     },
     // Every near tree is a spring in the wind: slow and heavy when tall.
     blow(dt) {
-      const h = Math.min(dt, 1 / 30); let most = 0;
+      let most = 0;
       for (const p of close) {
+        const h = Math.min(dt, 1 / 30) * (wind.pace?.(p.x, p.z) ?? 1); if (p.lies) { p.stirred = p.stir; continue; }
         wind.at(p.x, p.z, puff, p.y > -1e8 ? 3 : 0); const v = Math.hypot(puff[0], puff[2]), f = 0.028 + v * 0.0075, tx = puff[0] * f, tz = puff[2] * f; p.ox = p.lx; p.oz = p.lz; p.stirred = p.stir;
         p.vx += ((tx - p.lx) * p.stiff - p.vx * 1.5) * h; p.vz += ((tz - p.lz) * p.stiff - p.vz * 1.5) * h; p.lx = Math.max(-5, Math.min(5, p.lx + p.vx * h)); p.lz = Math.max(-5, Math.min(5, p.lz + p.vz * h)); p.stir += (Math.min(1.6, v * 0.14) - p.stir) * Math.min(1, h * 5); most = Math.max(most, Math.abs(p.lx - p.ox) + Math.abs(p.lz - p.oz));
       }

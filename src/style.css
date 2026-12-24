@@ -20,7 +20,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #start-note { margin: 0; padding: 0 24px; text-align: center; font-size: 18px; }
 #enter { padding: 14px 28px; border-radius: 28px; background: var(--ink); color: #221d10; font-size: 19px; font-weight: 700; }
 
-#orb { position: fixed; right: var(--r); bottom: var(--b); width: 60px; height: 60px; padding: 11px; border-radius: 50%; background: rgb(29 26 18 / .5); color: var(--ink); }
+#orb { position: fixed; z-index: 4; right: var(--r); bottom: var(--b); width: 60px; height: 60px; padding: 14px; border-radius: 50%; background: rgb(29 26 18 / .5); color: var(--ink); touch-action: none; }
+#orb[aria-expanded=true] { background: var(--ink); color: #221d10; }
+#orb svg, #fan svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+#fan { position: fixed; inset: 0; z-index: 3; touch-action: none; }
+#fan button { --reach: 194px; position: absolute; right: calc(var(--r) - 1px); bottom: calc(var(--b) - 1px); width: 62px; height: 62px; padding: 9px 0 0; border-radius: 50%; background: rgb(29 26 18 / .8); color: var(--ink); touch-action: none; transform: translate(0, 0) scale(.6); opacity: 0; transition: transform .16s ease-out, opacity .12s; }
+#fan.out button { transform: translate(calc(var(--x) * var(--reach)), calc(var(--y) * var(--reach))); opacity: 1; }
+#fan button svg { width: 25px; height: 25px; margin: 0 auto; } #fan button span { display: block; font-size: 13px; line-height: 17px; text-align: center; pointer-events: none; }
+#fan button.on, #fan button.near { background: var(--ink); color: #221d10; }
+#tip { position: fixed; left: 50%; bottom: var(--b); transform: translateX(-50%); margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 22px; max-width: calc(100vw - 220px); pointer-events: none; font-size: 17px; text-shadow: 0 0 3px rgb(0 0 0 / .75), 0 1px 10px rgb(0 0 0 / .8); }
+@media (prefers-reduced-motion: reduce) { #fan button { transition: none; } }
 
 #turn { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: var(--ground); font-size: 20px; }
 @media (orientation: portrait) and (pointer: coarse) { .entered #turn { display: grid; } }
