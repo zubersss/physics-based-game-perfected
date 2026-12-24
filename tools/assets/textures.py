@@ -138,3 +138,10 @@ elif WHAT in ("props", "cliff"):
     read = lambda f, size, grey=False: first(f, size, grey) if f else np.full((size, size), .75, np.float32)      # a few scans carry no roughness
     I = json.load(open(f"{WORK}/{WHAT}.json")); size = 512 if WHAT == "props" else 2048
     write(f"{WHAT}_c", [mips(read(i["diff"], size)) for i in I], True, 1.5); write(f"{WHAT}_n", [mips(np.dstack([read(i["nor"], size // (1 if WHAT == "props" else 2))[..., :2], read(i["rough"], size // (1 if WHAT == "props" else 2), True)]), None, False) for i in I], False, 2)
+elif WHAT == "people":                                            # skins, hair, eyes, boots and weaves; see people_tex.py for the order
+    from sheets import SHEETS
+    OUT = "public/people"; os.makedirs(OUT, exist_ok=True); D = f"{WORK}/people_tex/"; C, N = [], []
+    for i, s in enumerate(SHEETS):
+        a = np.asarray(Image.open(f"{D}c{i}.png").convert("RGBA"), np.float32) / 255
+        C.append(mips(a[..., :3], a[..., 3], True, (4, 4), .42) if s == "hair" else [np.dstack([m, np.full(m.shape[:2], 255, np.uint8)]) for m in mips(a[..., :3])]); N.append(mips(read(f"{D}n{i}.png"), None, False))
+    write("people_c", C, True, 1.5); write("people_n", N, False, 2)

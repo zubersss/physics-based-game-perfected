@@ -2,9 +2,14 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin, shadow as shadowOf,
 } from 'three/tsl';
 import { SHADOW_LAYER } from './shadows.js';
+
+// Things that move have a small shadow picture of their own, redrawn every
+// frame, so that the big one of woods and houses can rest.
+export const MOVING_LAYER = 4;
+const movers = { node: null };
 
 const REACH = 34;                                 // half the width of the live shadow, in metres
 const rgb = (r, g, b) => uniform(new THREE.Color(r, g, b));
@@ -94,7 +99,7 @@ export const hazeNode = Fn(() => {
 export class Surface extends THREE.LightingModel {
   constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky
   direct({ lightColor, reflectedLight }) {
-    lightColor = lightColor.mul(hillShade()); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
+    lightColor = lightColor.mul(hillShade()); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);
@@ -173,6 +178,9 @@ export function buildLight(stage, sheet) {
   scene.add(sun, sun.target);
   stage.setSun(sun);
 
+  const small = new THREE.DirectionalLight(0xffffff, 1), sc = small.shadow.camera; small.castShadow = true; small.shadow.mapSize.set(1024, 1024); sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 120; small.shadow.bias = -0.0022; small.shadow.normalBias = 0.05; small.shadow.filterNode = softShadow; sc.layers.set(MOVING_LAYER); movers.node = shadowOf(small);
+  const mid = new THREE.Vector3(), track = (x, y, z) => { const t = 26 / 1024 * 4; mid.set(Math.round(x / t) * t, y, Math.round(z / t) * t); small.target.position.copy(mid); small.position.copy(mid).addScaledVector(day.toSun.value, 60); small.target.updateMatrixWorld(); small.updateMatrixWorld(); };
+
   const last = new THREE.Vector3(1e9, 0, 0), fwd = new THREE.Vector3();
   const follow = (camera, force) => {
     camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
@@ -184,5 +192,5 @@ export function buildLight(stage, sheet) {
     gather?.(camera, last, day.toSun.value, REACH);
     return sun.shadow.needsUpdate = true;
   };
-  return { sun, follow, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); scene.remove(sun, sun.target); } };
+  return { sun, small, follow, track, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); small.shadow.dispose(); movers.node = null; scene.remove(sun, sun.target); } };
 }

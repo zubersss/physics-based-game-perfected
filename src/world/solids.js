@@ -1,0 +1,24 @@
+// What a body bumps into: trunks, walls, big stones and cliffs near the
+// player. Kept as simple upright shapes and gathered afresh every few steps.
+export class Solids {
+  constructor(map) { this.map = map; this.posts = []; this.boxes = []; this.size = map.V.rocks.map((r) => { let m = 0; const { p } = r[3]; for (let i = 0; i < p.length; i += 3) m = Math.max(m, Math.hypot(p[i], p[i + 2])); return m; }); }
+  gather(x, z) {
+    const { trees, places, stones, ground } = this.map, posts = this.posts = [], boxes = this.boxes = [];
+    for (const p of trees.plants) if (p.picture && !p.gone && Math.abs(p.x - x) < 26 && Math.abs(p.z - z) < 26) posts.push({ x: p.x, z: p.z, r: 0.24 * p.t.scale, y0: p.y - 1, y1: p.y + 4.5 * p.t.scale, of: p });
+    for (const c of stones.cells.values()) if (Math.abs(c.cx - ground.ox - x) < 32 && Math.abs(c.cz - ground.oz - z) < 32) for (const s of c.stones) { const r = this.stone(s); if (r > 0.34) posts.push({ x: s.x - ground.ox, z: s.z - ground.oz, r: r * 0.8, y0: s.y - 2, y1: s.y + r * 0.8, of: s }); }
+    const box = (o, hx, hz, h, y = o.y) => boxes.push({ x: o.lx, z: o.lz, c: Math.cos(o.yaw), s: Math.sin(o.yaw), hx, hz, y0: y - 2, y1: y + h, of: o });
+    for (const h of places.homes) if (h.plan !== 5 && !h.down && Math.abs(h.lx - x) < 34 && Math.abs(h.lz - z) < 34) { const s = h.I.size ?? [7.4, 5.4, 5]; box(h, s[0] / 2, s[1] / 2, 4.6); }
+    for (const c of places.cliffs) if (Math.abs(c.lx - x) < 60 && Math.abs(c.lz - z) < 60) { const s = this.map.V.layout.info.cliff[c.kind].size; box(c, s[0] * c.scale * 0.40, s[1] * c.scale * 0.30, s[2] * c.scale * 0.92); }
+  }
+  stone(s) { return this.size[s.kind] * s.scale * 0.85; }
+  local(b, x, z) { const dx = x - b.x, dz = z - b.z; return [dx * b.c - dz * b.s, dx * b.s + dz * b.c]; }
+  // Moves a body out of whatever it has walked into.
+  push(p, r) {
+    for (const o of this.posts) { if (p.y > o.y1 - 0.25 || p.y < o.y0) continue; const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), R = o.r + r; if (d < R && d > 1e-4) { p.x += dx / d * (R - d); p.z += dz / d * (R - d); } }
+    for (const b of this.boxes) { if (p.y > b.y1 || p.y < b.y0) continue; const [u, v] = this.local(b, p.x, p.z), a = b.hx + r - Math.abs(u), c = b.hz + r - Math.abs(v); if (a <= 0 || c <= 0) continue; const du = a < c ? Math.sign(u) * a : 0, dv = a < c ? 0 : Math.sign(v) * c; p.x += du * b.c + dv * b.s; p.z += -du * b.s + dv * b.c; }
+  }
+  hit(x, y, z, r) {
+    for (const o of this.posts) if (y < o.y1 && y > o.y0 && Math.hypot(x - o.x, z - o.z) < o.r + r) return o; for (const b of this.boxes) { if (y > b.y1 || y < b.y0) continue; const [u, v] = this.local(b, x, z); if (Math.abs(u) < b.hx + r && Math.abs(v) < b.hz + r) return b; } return null;
+  }
+  shift(dx, dz) { for (const o of [...this.posts, ...this.boxes]) { o.x -= dx; o.z -= dz; } }
+}

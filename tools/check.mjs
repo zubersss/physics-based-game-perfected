@@ -90,11 +90,11 @@ if (mode === 'shot') {
   });
   console.log('two thumbs for 2 s:', JSON.stringify(moved));
   await still('moving');
-  await page.evaluate(() => { for (const id of [1, 2]) window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' })); document.getElementById('orb').click(); });
+  await page.evaluate(() => { for (const id of [1, 2]) window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' })); __magus.settings.open(); });
   await page.screenshot({ path: join(out, 'panel.png') });
 } else {
   const kind = mode === 'heat' ? 'heat' : 'quick';
-  await page.evaluate((n) => { document.getElementById('enter').click(); document.getElementById('orb').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, kind === 'heat' ? 2 : 1);
+  await page.evaluate((n) => { document.getElementById('enter').click(); __magus.settings.open(); document.querySelector('#settings-body .plain').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, kind === 'heat' ? 2 : 1);
   await page.waitForSelector('#panel:not([hidden])', { timeout: 100_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
   const run = await page.evaluate(() => __magus.panel.results.at(-1) ?? { failed: __magus.panel.failed });
   if (run.phone) { run.phone.features = run.phone.features?.length; }

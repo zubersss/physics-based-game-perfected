@@ -11,27 +11,27 @@ const WITHOUT = [
   ['trees', 'Without near trees', (v) => v.trees.near],
   ['far', 'Without far woods', (v) => [v.trees.pictures]],
   ['stones', 'Without stones', (v) => [v.stones.group]],
+  ['people', 'Without the magus', (v) => [v.people.group]],
   ['water', 'Without the stream and its mirror', (v) => [v.water.mesh]],
 ];
 
 export class SpeedTest {
-  constructor(stage, walker, valley) { this.stage = stage; this.walker = walker; this.valley = valley; }
+  constructor(stage, game) { this.stage = stage; this.game = game; }
+  get walker() { return this.game.walker; }
+  get valley() { return this.game.valley; }
 
   async prepare() {
     this.facts ??= { ...phoneFacts(this.stage), refreshMs: await refreshMs(), textures: { format: this.valley.V.format } };
     this.facts.screen.output = this.stage.outputSize;
   }
 
-  // A stroll that sees everything: down the bank, looking about, and back.
+  // A walk that sees everything: down the bank, round the green, and back.
   stroll() {
-    const { camera } = this.stage, { land, home } = this.valley; let t = 0;
+    const { home, here } = this.valley, ring = [[home.x - 4, home.z - 24], [-9, -4], [-26, -18], [-44, -8], [-30, 16], [-12, 26], [home.x, home.z]], me = this.walker; let i = 0, t = 0, near = 1e9, stuck = 0;
     return (dt) => {
-      t += dt;
-      const along = 0.5 - 0.5 * Math.cos(t * 0.045), z = home.z - along * 62, x = home.x - 1.6 - Math.sin(along * 5) * 2.2;
-      camera.position.set(x, Math.max(land.height(x, z), 0) + 1.62, z);
-      camera.rotation.set(home.pitch * 0.7, Math.sin(t * 0.11) * 0.9, 0);
-      camera.updateMatrixWorld();
-      this.valley.update(dt);
+      t += dt; const p = here(...ring[i]), d = Math.hypot(p.x - me.pos.x, p.z - me.pos.z); stuck = d > near - 0.02 ? stuck + dt : 0; near = Math.min(near, d); if (d < 2.5 || stuck > 3) { i = (i + 1) % ring.length; near = 1e9; stuck = 0; }
+      const want = Math.atan2(-(p.x - me.pos.x), -(p.z - me.pos.z)) + Math.sin(t * 0.7) * 0.35, by = Math.atan2(Math.sin(want - me.tYaw), Math.cos(want - me.tYaw)); me.tYaw += by * Math.min(1, dt * 1.2);
+      me.update(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } }); this.valley.update(dt); me.send();
     };
   }
 
@@ -40,9 +40,9 @@ export class SpeedTest {
   async quick({ onStep, signal }) {
     const { stage, valley } = this;
     await this.prepare();
-    this.walker.home(); valley.update(0, true);
+    this.walker.home(); valley.update(0, true); this.walker.send();
     const total = WITHOUT.length + SCALES.length + 4;
-    const out = { kind: 'quick', stage: 2, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
+    const out = { kind: 'quick', stage: 3, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
     let done = 0;
     const say = (name) => { console.debug('test:', name); onStep?.(name, done++ / total); };
     const frame = (dt, show) => stage.drawFrame({ dt, toScreen: show });
@@ -65,7 +65,7 @@ export class SpeedTest {
       say('Walking about');
       const go = this.stroll();
       out.walk = await timeProcessor(() => go(1 / 30), { signal });
-      this.walker.home(); valley.update(0, true);
+      this.walker.home(); valley.update(0, true); this.walker.send();
       await time('again', 'The whole view again, warmer');
       out.batteryEnd = await battery();
       return out;
@@ -80,15 +80,15 @@ export class SpeedTest {
   async heat({ onStep, onSample, signal, pacer }) {
     const { stage, valley } = this;
     await this.prepare();
-    this.walker.home(); valley.update(0, true);
-    const out = { kind: 'heat', stage: 2, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
+    this.walker.home(); valley.update(0, true); this.walker.send();
+    const out = { kind: 'heat', stage: 3, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
     const onHide = () => { if (document.hidden) out.hidden++; };
     document.addEventListener('visibilitychange', onHide);
     const wasStep = pacer.step, go = this.stroll(), gov = pacer.governor;
     // Probes always stand in the same place and draw equally finely.
     const probe = async (ms = TIMES.probeMs) => {
       const now = stage.renderScale;
-      this.walker.home(); valley.update(0, true); stage.renderScale = FULL_SCALE;
+      this.walker.home(); valley.update(0, true); this.walker.send(); stage.renderScale = FULL_SCALE;
       const r = await saturate(stage, (dt, show) => stage.drawFrame({ dt, toScreen: show }), { warmMs: 150, runMs: ms, signal });
       stage.renderScale = now;
       return r;

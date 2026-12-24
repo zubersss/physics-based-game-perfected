@@ -1,6 +1,10 @@
 import { Stage, Pacer } from './engine/stage.js';
+import { MAPS, START } from './maps.js';
 import { buildValley } from './world/valley.js';
-import { Thumbs, Walker } from './input/thumbs.js';
+import { Thumbs } from './input/thumbs.js';
+import { loadPeople } from './people/people.js';
+import { Magus } from './people/magus.js';
+import { Settings, prefs, savePrefs } from './ui/settings.js';
 import { SpeedTest } from './speedtest/tests.js';
 import { Panel } from './speedtest/panel.js';
 
@@ -14,20 +18,33 @@ async function keepAwake() {
   try { return await navigator.wakeLock.request('screen'); } catch { return null; }
 }
 
-async function boot() {
-  const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' });
-  const valley = await buildValley(stage);
-  const walker = new Walker(stage.camera, valley);
-  const thumbs = new Thumbs($('view'), $('stick'));
-  valley.update(0, true);
+// Everything that belongs to one map: its land, and the magus standing on it.
+// One is let go of completely before the next is loaded.
+class Game {
+  constructor(stage) { this.stage = stage; this.people = null; this.map = null; this.valley = null; this.walker = null; }
+  async enter(id) {
+    const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
+    const [valley, people] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage)]); this.valley = valley; this.people = valley.people = people; people.enter(valley);
+    this.walker = new Magus(stage, valley, people); valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.walker.send();
+  }
+  leave() { this.people.leave(); this.valley.close(); this.valley = this.walker = null; }
+  step(dt, input) { this.walker.update(dt, input); this.valley.update(dt); this.walker.send(); }
+}
 
-  const pacer = new Pacer(stage, (dt) => {
-    walker.update(dt, thumbs.read());
-    valley.update(dt);
-    stage.drawFrame({ dt });
+async function boot() {
+  const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
+  await game.enter(prefs.map);
+  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read()); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
+  const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.walker.send(); pacer.start(); };
+  const panel = new Panel({ test, pacer, keepAwake, resume: go });
+  const change = async (id) => {
+    const veil = $('veil'); veil.firstElementChild.textContent = `Travelling to ${MAPS.find((m) => m.id === id).name.toLowerCase()}`; veil.hidden = false; $('orb').hidden = true; pacer.stop(); await stage.gpuDone();
+    game.leave(); prefs.map = id; savePrefs(); await game.enter(id); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('orb').hidden = false;
+  };
+  const settings = new Settings({
+    current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound() {}, pause: (on) => { thumbs.enabled = !on; $('orb').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  const test = new SpeedTest(stage, walker, valley);
-  const panel = new Panel({ test, pacer, keepAwake, resume: () => { pacer.governor.reset(); valley.update(0, true); pacer.start(); } });
+  $('orb').onclick = () => settings.open();
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();
@@ -36,7 +53,7 @@ async function boot() {
   $('start-note').remove();
   $('enter').hidden = false;
   $('enter').onclick = async () => { await goFullScreen(); document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; };
-  globalThis.__magus = { valley, stage, walker, test, panel, pacer };
+  globalThis.__magus = { game, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change };
   globalThis.__magusReady?.();
 }
 

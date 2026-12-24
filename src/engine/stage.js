@@ -49,7 +49,7 @@ export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(38.3, 2, 0.12, 1600);
+    this.camera = new THREE.PerspectiveCamera(38.3, 2, 0.12, 9000);
     this.renderScale = FULL_SCALE;
     this.shafts = false;
     this.pipelines = new Map();

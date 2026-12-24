@@ -1,0 +1,34 @@
+"""The picture sheets people are painted with: skins, hair, eyes, boots and scanned weaves."""
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+from PIL import Image, ImageFilter
+import human as H
+from sheets import SHEETS
+N, OUT, T, P = 1024, "assets/raw/work/people_tex/", H.ROOT + "/textures/", "assets/raw/polyhaven_tex/"
+os.makedirs(OUT, exist_ok=True)
+im = lambda f, m="RGB": Image.open(f).convert(m)
+arr = lambda i: np.asarray(i, np.float32) / 255
+pic = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
+
+
+def relief(col, k=1.6):
+    """Fine slopes read from a photograph's own light and dark."""
+    g = arr(pic(col[..., :3]).convert("L")); f = g - arr(pic(col[..., :3]).convert("L").filter(ImageFilter.GaussianBlur(9))); f = arr(pic(f + .5).filter(ImageFilter.GaussianBlur(.7))) - .5; dx = np.roll(f, 1, 1) - np.roll(f, -1, 1); dy = np.roll(f, -1, 0) - np.roll(f, 1, 0); n = np.stack([dx * k * 4, dy * k * 4, np.ones_like(f)], -1); return n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5
+
+
+def save(name, col, nor, rough):
+    i = SHEETS.index(name); a = np.ones((N, N, 4), np.float32); a[..., :col.shape[2]] = col; pic(a).save(f"{OUT}c{i}.png"); n = np.ones((N, N, 4), np.float32); n[..., :2] = nor[..., :2]; n[..., 2] = rough; pic(n).save(f"{OUT}n{i}.png"); print(name, col[..., :3].mean((0, 1)).round(2), flush=True)
+
+
+for name, f in (("oldman", "skin_old_caucasian_male"), ("youngman", "skin_young_caucasian_male"), ("youngwoman", "skin_young_caucasian_female"), ("oldwoman", "skin_old_caucasian_female")):
+    s = im(T + f + ".jpg"); W = s.width; box = lambda u0, v0, u1, v1, w, h: s.crop((int(u0 * W), int((1 - v1) * W), int(u1 * W), int((1 - v0) * W))).resize((w, h), Image.LANCZOS); a = np.concatenate([arr(box(.64, .10, 1, .90, N // 2, N)), arr(box(0, 0, .64, 1, N // 2, N))], 1); save(name, a, relief(a, 1.4), .52)
+
+a = np.zeros((N, N, 4), np.float32); h = im(T + "hair_long01_dye.png", "RGBA"); w = h.width; k = arr(h.crop((0, 0, int(w * .625), w)).resize((int(N * .46), int(N * .96)), Image.LANCZOS)); y, x = int(N * .02), int(N * .02); a[y:y + k.shape[0], x:x + k.shape[1]] = k
+for f, bx in (("eyebrows_eyebrow009", (.5, .25)), ("eyelashes_eyelashes01", (.75, .25))): k = arr(im(T + f + ".png", "RGBA").resize((N // 4, N // 4), Image.LANCZOS)).copy(); k[..., :3] = .85; a[int(bx[1] * N):int(bx[1] * N) + N // 4, int(bx[0] * N):int(bx[0] * N) + N // 4] = k
+k = arr(im(T + "hair_short02_dye.png", "RGBA").resize((N // 2, N // 2), Image.LANCZOS)); a[N // 2:, N // 2:] = k
+sol = a[..., 3:] > .2; g = a[..., :3].mean(-1, keepdims=True); g = np.where(sol, np.clip((g - arr(pic(np.repeat(g, 3, 2)).filter(ImageFilter.GaussianBlur(14))).mean(-1, keepdims=True)) * 2.4 + .62, .12, 1), .6); save("hair", np.concatenate([np.repeat(g, 3, 2), a[..., 3:]], 2), relief(g.repeat(3, 2), 2.), .42)
+a = np.full((N, N, 3), .5, np.float32); h = N // 2; a[:h, :h] = arr(im(T + "eyes_grey.png", "RGBA").convert("RGB").resize((h, h), Image.LANCZOS)); a[:h, h:] = arr(im(T + "eyes_brown.png", "RGBA").convert("RGB").resize((h, h), Image.LANCZOS)); a[h:, h:] = arr(im(T + "outfit_shoes02.jpg").resize((h, h), Image.LANCZOS)); a[h:, :h] = arr(im(T + "outfit_shoes04.jpg").resize((h, h), Image.LANCZOS)); r = np.full((N, N), .5, np.float32); r[:h] = .08; n = relief(a); n[:h, :, :2] = .5; save("eyes", a, n, r)
+# Weaves are kept light and grey, so one cloth can be dyed any colour.
+for name, f, spread in (("velvet", "velour_velvet", 1.), ("jacquard", "quatrefoil_jacquard_fabric", 3.2), ("linen", "rough_linen", 1.), ("wool", "poly_wool_herringbone", 1.), ("leather", "brown_leather", 1.), ("floral", "floral_jacquard", 2.6), ("satin", "crepe_satin", 1.), ("hessian", "hessian_230", 1.)):
+    d = P + f + "/"; c = arr(im(d + "col.jpg").resize((N, N), Image.LANCZOS)); g = c.mean(-1, keepdims=True); g = np.clip((g - g.mean()) * spread / max(g.mean(), .12) * .55 + .72, .05, 1); r = arr(im(d + "rough.jpg", "L").resize((N, N), Image.LANCZOS)) if os.path.exists(d + "rough.jpg") else .8; save(name, np.repeat(g, 3, 2), arr(im(d + "nor.jpg").resize((N, N), Image.LANCZOS)), r)
