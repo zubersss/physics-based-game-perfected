@@ -42,8 +42,8 @@ export function buildWater(stage, V, ground, wind, stream) {
       // sky held back, and the crests of ripples picking up open sky.
       const rich = max(mix(vec3(dot(glass, vec3(0.3, 0.5, 0.2))), glass, 1.6), 0).mul(vec3(1.10, 1.0, 0.88));
       const crest = smoothstep(0.012, 0.075, tilt.x.mul(0.6).add(tilt.y)).mul(0.68);
-      const lifted = rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)).toVar(), gold = mix(vec3(1.40, 1.16, 0.60), vec3(0.88, 1.0, 1.12), smoothstep(0.12, 0.62, dot(lifted, vec3(0.3, 0.5, 0.2)).div(dot(day.skyLight, vec3(0.3, 0.5, 0.2)).max(0.02))));      // woods gold, sky blue
-      const shine = mix(lifted.mul(gold), day.skyLight.mul(vec3(0.46, 0.57, 0.64)), crest);
+      const lifted = rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)).toVar(), gold = mix(vec3(1.62, 1.18, 0.50), vec3(0.76, 0.98, 1.26), smoothstep(0.12, 0.62, dot(lifted, vec3(0.3, 0.5, 0.2)).div(dot(day.skyLight, vec3(0.3, 0.5, 0.2)).max(0.02))));      // woods gold, sky blue
+      const shine = mix(lifted.mul(gold), day.skyLight.mul(vec3(0.40, 0.57, 0.74)), crest);
       const bed = groundHeight(P).sub(P.y), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
       const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = day.skyLight.mul(vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
       const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());

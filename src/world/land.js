@@ -91,7 +91,7 @@ export function buildStones(stage, V, ground) {
   // Wet near the stream's edge and close to the water, dry above.
   const wet = smoothstep(0.35, -0.1, edge).mul(smoothstep(0.62, 0.40, up.add(smoothstep(0.6, -0.4, edge).oneMinus().mul(0.45)))), under = smoothstep(-0.15, -0.6, edge).mul(smoothstep(0.5, 0.3, up));
   const grey = c.rgb.dot(vec3(0.33, 0.45, 0.22));
-  const stone = mix(vec3(grey).mul(vec3(1.12, 1.0, 0.92)), c.rgb, 0.50).mul(1.75).mul(wet.mul(0.5).oneMinus());
+  const stone = mix(vec3(grey).mul(vec3(1.26, 1.01, 0.82)), c.rgb, 0.45).mul(1.95).mul(wet.mul(0.5).oneMinus());
   const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(1, 0.4, under), air: airLight(P) });
   const place = (cell) => { for (const o of [cell.mesh, cell.plain]) { o.matrix.makeTranslation(cell.wx - ground.ox, 0, cell.wz - ground.oz); o.matrixWorldNeedsUpdate = true; } };
   let waiting = 0;

@@ -43,8 +43,10 @@ export function buildGrass(stage, V, land, wind) {
   const lean = K.z.sub(0.5).mul(0.5), across = vec3(c, 0, s.negate()), out = vec3(s, 0, c);
   const silver = leanNow.dot(vec2(0.8, 0.13)).mul(0.55).clamp(-0.22, 0.5);
   const tone = K.w, dab = fract(K.z.mul(13.7));
+  // Gold gathers in drifts a few steps across. The waves repeat every 512 m, so nothing jumps when the map slides.
+  const drift = smoothstep(0.05, 0.75, sin(A.x.mul(0.6504).add(sin(A.z.mul(0.2454)).mul(1.3))).mul(sin(A.z.mul(0.5031).add(sin(A.x.mul(0.1841)).mul(1.6))))).mul(tone.mul(0.8).add(0.3));
   // Cool in the hollows, sunny on the swells, with strokes of dry gold.
-  const tint = varying(mix(mix(vec3(0.66, 0.94, 0.80), vec3(1.10, 1.20, 0.86), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(2.7, 2.0, 0.85), smoothstep(0.62, 1.0, dab.add(tone.mul(0.22))).mul(smoothstep(0.15, 0.6, q.y))).mul(dab.mul(0.35).add(0.85)).mul(mix(0.62, 1.22, smoothstep(0.2, 0.66, q.y))).mul(silver.mul(q.y).add(1)));
+  const tint = varying(mix(mix(vec3(0.66, 0.94, 0.80), vec3(1.10, 1.20, 0.86), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(2.7, 2.0, 0.85), smoothstep(0.62, 1.0, dab.add(tone.mul(0.22)).add(drift.mul(0.34))).mul(smoothstep(0.15, 0.6, q.y))).mul(dab.mul(0.35).add(0.85)).mul(mix(0.62, 1.22, smoothstep(0.2, 0.66, q.y))).mul(silver.mul(q.y).add(1)));
   const colour = pic.rgb.mul(tint);
   const mat = surface({
     colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35)))), wrap: 0.35,

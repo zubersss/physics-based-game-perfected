@@ -169,7 +169,8 @@ export class TileMaker {
       const tx = L[k * 4 + 4] - x, tz = L[k * 4 + 5] - z, l = Math.hypot(tx, tz) || 1, w = L[k * 4 + 2], q = chance(Math.round(x * 8), Math.round(z * 8), 12), bunch = chance(Math.floor(x / 9), Math.floor(z / 9), 13)();
       for (const side of [1, -1]) for (let g = 0; g < l; g += 0.75) {
         let e = w * 0.35; while (e < w + 1.2 && at(x + tx / l * g - tz / l * side * e, z + tz / l * g + tx / l * side * e) < L[k * 4 + 3] - 0.05) e += 0.12;      // out to the waterline
-        const p = q(), s = side * (e + bell(q) * 0.24), m = clamp(Math.exp(-1.35 + 0.40 * bell(q)), 0.12, 0.5), X = x + tx / l * g - tz / l * s, Z = z + tz / l * g + tx / l * s, r2 = chance(Math.round(X * 16), Math.round(Z * 16), 14); if (p > 0.16 + bunch * 0.5 || X < x0 || X >= x0 + TILE || Z < z0 || Z >= z0 + TILE) continue;
+        const p = q(), s = side * (e + bell(q) * 0.24 - (p < 0.09 ? q() * e * 0.75 : 0)),      // some lie out in the stream
+           m = clamp(Math.exp(-1.35 + 0.40 * bell(q)), 0.12, 0.5), X = x + tx / l * g - tz / l * s, Z = z + tz / l * g + tx / l * s, r2 = chance(Math.round(X * 16), Math.round(Z * 16), 14); if (p > 0.16 + bunch * 0.5 || X < x0 || X >= x0 + TILE || Z < z0 || Z >= z0 + TILE) continue;
         if (inHome(X, Z) && (Math.hypot(X - A.home.eye[0], Z - A.home.eye[1]) < 5 || A.home.rocks.some((o) => Math.hypot(o.x - X, o.z - Z) < 0.3 + (m + o.scale) * 0.9))) continue; add(r2, X, Z, m, 0.3);
       }
     }
