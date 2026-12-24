@@ -19,11 +19,11 @@ for k, (name, prop) in enumerate((("axe", 11), ("broom", 12), ("bucket", 1), ("b
     hold[name] = np.ptp(z[f"p{prop}v0"], axis=0)[[0, 2, 1]].round(3).tolist()
 z = np.load(W + "moves.npz"); moves = json.load(open(W + "moves.json"))
 for k in z.files: put(k, z[k], 4 if k.endswith("q") else 5)
-raw = b"".join(blob); json.dump(dict(index=index, people=people, moves=moves, hold=hold), open(OUT + "people.json", "w"), separators=(",", ":")); gz = gzip.compress(raw, 9); open(OUT + "people.bin", "wb").write(gz); print(len(raw) >> 10, "KB, packed", len(gz) >> 10, "KB;", list(people))
+raw = b"".join(blob); json.dump(dict(index=index, people=people, moves=moves, hold=hold), open(OUT + "people.json", "w"), separators=(",", ":")); gz = gzip.compress(raw, 9, mtime=0); open(OUT + "people.bin", "wb").write(gz); print(len(raw) >> 10, "KB, packed", len(gz) >> 10, "KB;", list(people))
 
 # animals, in a file of their own
 index, blob, at = {}, [], 0; z = np.load(W + "animals.npz"); I = json.load(open(W + "animals.json"))
 for k in z.files:
     if k == "poses": put(k, z[k].view("<u2"), 4)
     else: put(k, z[k], dict(p=3, n=4, u=2, j=4, w=4, i=1)[k[-1]])
-raw = b"".join(blob); json.dump(dict(index=index, **I), open(OUT + "animals.json", "w"), separators=(",", ":")); gz = gzip.compress(raw, 9); open(OUT + "animals.bin", "wb").write(gz); print("animals", len(raw) >> 10, "KB, packed", len(gz) >> 10, "KB")
+raw = b"".join(blob); json.dump(dict(index=index, **I), open(OUT + "animals.json", "w"), separators=(",", ":")); gz = gzip.compress(raw, 9, mtime=0); open(OUT + "animals.bin", "wb").write(gz); print("animals", len(raw) >> 10, "KB, packed", len(gz) >> 10, "KB")

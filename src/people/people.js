@@ -6,7 +6,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
 
-const WIDE = 256, ROOM = 48, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
+const WIDE = 384, ROOM = 48, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
 
 const m4 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3(), v3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
 
@@ -15,7 +15,7 @@ export async function loadPeople(stage, base = 'people/') {
   const b8 = new Uint8Array(raw), blob = b8[0] === 0x1f && b8[1] === 0x8b ? await new Response(new Blob([b8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : raw, array = (k) => { const [at, len, , kind] = head.index[k]; return new KINDS[kind](blob, at, len); };
   for (const t of [c, n]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; } c.colorSpace = THREE.SRGBColorSpace; n.colorSpace = THREE.NoColorSpace;
   const { moves } = head, clips = {}; for (const [k, m] of Object.entries(moves.clips)) { const q = array(`${k}.q`), h = array(`${k}.h`), Qf = new Float32Array(q.length), H = new Float32Array(h.length); for (let i = 0; i < q.length; i++) Qf[i] = q[i] / 32767; for (let i = 0; i < h.length; i++) H[i] = i % 5 < 3 ? h[i] / 16000 : h[i]; clips[k] = { ...m, name: k, q: Qf, h: H }; }
-  const M = { clips, gaits: ['stroll', 'walk', 'jog', 'run'].map((k) => clips[k]), upper: moves.bones.map((b) => UPPER.get(b) ?? 0) }, builds = Object.fromEntries(Object.entries(head.people).map(([k, i]) => [k, new Build(i)])), shapes = {};
+  const M = { clips, gaits: ['stroll', 'walk', 'jog', 'run'].map((k) => clips[k]), upper: moves.bones.map((b) => UPPER.get(b) ?? 0) }, most = Math.max(...Object.values(head.people).map((q) => q.bones.length)); if (most * 3 > WIDE) throw new Error(`no room for ${most} bones`); const builds = Object.fromEntries(Object.entries(head.people).map(([k, i]) => [k, new Build(i)])), shapes = {};
   const shape = (who, L) => (shapes[`${who}${L}`] ??= (() => { const g = new THREE.BufferGeometry(), set = (k, name, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(array(`${who}_${L}.${k}`), size, norm)); set('p', 'position', 3, false); set('n', 'norm', 4, true); set('u', 'uv', 2, false); set('t', 'kind', 4, true); set('j', 'bone', 4, true); set('w', 'tie', 4, true); g.setIndex(new THREE.BufferAttribute(array(`${who}_${L}.i`), 1)); return g; })());
   return new People(stage, { head, c, n, M, builds, shape });
 }
@@ -35,7 +35,7 @@ export class People {
     const n = bump(N, uv, d.xy, skin.mul(0.55).add(hair.mul(0.6)).add(is(5, 13).mul(0.9)).sub(eye.mul(0.9))), V = normalize(cameraPosition.sub(positionWorld)), rim = clamp(dot(n, V)).oneMinus(), ao = open.mul(0.85).add(0.15);
     // Velvet is dark face on and glows at its edges, where the pile stands up; silk shines; skin lets a little red light through.
     const colour = c.rgb.mul(dye).mul(mix(1, rim.mul(rim).mul(1.25).add(0.74), velvet)), fuzz = c.rgb.mul(dye).add(0.012).mul(pow(rim, 3)).mul(velvet.mul(2.6).add(is(9).mul(0.9)).add(is(13).mul(0.6)));
-    const m = surface({ colour: vec4(colour, c.a), normal: n, smooth: N, ao, open: ao, wrap: 0.18, through: mix(fuzz, c.rgb.mul(dye).mul(vec3(0.55, 0.14, 0.07)), skin).add(c.rgb.mul(dye).mul(hair).mul(0.5)), gloss: skin.mul(0.45).add(hair.mul(0.35)).add(silk.mul(1.0)).add(eye.mul(1.6)).add(is(10).mul(0.6)).add(0.05), rough: mix(d.z, 0.30, silk), sky: this.sky ?? null, air: airLight(positionWorld), farShade: true, glow: fuzz.mul(day.skyLight).mul(0.35).mul(ao) }, { side: THREE.DoubleSide, shadowSide: THREE.BackSide, alphaTest: 0.42 });
+    const m = surface({ colour: vec4(colour, c.a), normal: n, smooth: N, ao, open: ao, wrap: 0.18, through: mix(fuzz, c.rgb.mul(dye).mul(vec3(0.36, 0.12, 0.065)), skin).add(c.rgb.mul(dye).mul(hair).mul(0.5)), gloss: skin.mul(0.45).add(hair.mul(0.35)).add(silk.mul(1.0)).add(eye.mul(1.6)).add(is(10).mul(0.6)).add(0.05), rough: mix(d.z, 0.30, silk), sky: this.sky ?? null, air: airLight(positionWorld), farShade: true, glow: fuzz.mul(day.skyLight).mul(0.35).mul(ao) }, { side: THREE.DoubleSide, shadowSide: THREE.BackSide, alphaTest: 0.42 });
     m.positionNode = shaped(at(now), at(lines(this.before))); return m;
   }
   // Brings a person into the scene.

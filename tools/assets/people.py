@@ -107,12 +107,14 @@ def read(o):
 def solid(o, thick=.006): o.modifiers.new("hit", "COLLISION"); o.collision.thickness_outer = thick; o.collision.thickness_inner = .02; o.collision.cloth_friction = 12; return o
 
 
-def drape(part, pin, frames=45, grow=0., stiff=8, bend=.02, mass=.25, cut=1, bumps=0, quality=7, wind=None):
+def drape(part, pin, frames=45, grow=0., stiff=8, bend=.02, mass=.25, cut=1, bumps=0, quality=7, wind=None, own=0, damp=2.):
     """Lets a garment hang. pin: 1 holds a point, 0 lets it fall."""
     o = mesh(part["name"], part["co"], part["faces"], part["uv"]); g = o.vertex_groups.new(name="pin")
     for i, w in enumerate(pin): g.add([i], float(w), "REPLACE")
     if cut: s = o.modifiers.new("fine", "SUBSURF"); s.levels = s.render_levels = cut; s.subdivision_type = "CATMULL_CLARK"
-    c = o.modifiers.new("cloth", "CLOTH"); t = c.settings; t.quality = quality; t.mass = mass; t.tension_stiffness = t.compression_stiffness = stiff; t.shear_stiffness = stiff * .6; t.bending_stiffness = bend; t.vertex_group_mass = "pin"; t.pin_stiffness = 1.; t.shrink_min = -grow; t.air_damping = 2.; c.collision_settings.distance_min = .005; c.collision_settings.collision_quality = 3; c.point_cache.frame_start = 1; c.point_cache.frame_end = frames
+    c = o.modifiers.new("cloth", "CLOTH"); t = c.settings; t.quality = quality; t.mass = mass; t.tension_stiffness = t.compression_stiffness = stiff; t.shear_stiffness = stiff * .6; t.bending_stiffness = bend; t.vertex_group_mass = "pin"; t.pin_stiffness = 1.; t.shrink_min = -grow; t.air_damping = damp; c.collision_settings.distance_min = .005; c.collision_settings.collision_quality = 3; 
+    if own: K = c.collision_settings; K.use_self_collision = True; K.self_distance_min = own; K.self_friction = 4
+    c.point_cache.frame_start = 1; c.point_cache.frame_end = frames
     if part["name"] in os.environ.get("STILL", ""): frames = 2
     for f in range(1, frames + 1): bpy.context.scene.frame_set(f)
     co, F, U = read(o); bpy.data.objects.remove(o); 
@@ -256,6 +258,51 @@ def around(P, co, y0, y1, cols, rows, name, parent, mid=None):
     return W * (1 - hold[:, None]), hold
 
 
+def cape(P, rco, rfaces, rW, bare, cols=9, rows=6):
+    """A full cloak of heavy wool: it lies smooth over the shoulders and back, and below them has twice the
+    cloth it needs, so it has to fall in deep folds. A net of short links carries it; the game moves the
+    net as cloth."""
+    J = P.J; axis = J["neck"] + [0, 0, -.015]; nc, nr, n1 = 112, 46, 113; arc = math.radians(ARC); U = np.linspace(-1, 1, n1); rng = np.random.default_rng(5); top_y = J["neck"][1] + .015
+    # it hangs on the body and the robe without the arms, which only pass through
+    def armless(W, co, faces):
+        out = sum(P_w(W, b + s) for s in "LR" for b in ("fore", "twist", "hand")); up = sum(np.clip(((co - J["arm" + s]) @ (J["fore" + s] - J["arm" + s])) / ((J["fore" + s] - J["arm" + s]) ** 2).sum(), 0, 1) * (np.sign(co[:, 0]) == (1 if s == "L" else -1)) for s in "LR"); bad = (out > .2) | ((up > .30) & (np.abs(co[:, 0]) > J["armL"][0])); return [f for f in faces if not bad[list(f)].any()]
+    form = np.concatenate([rco, P.p[:13380]]); hold = armless(rW, rco, rfaces) + [[v + len(rco) for v in f] for f in armless(P.W[:13380], P.p[:13380], bare)]; tree = BVHTree.FromPolygons(form.tolist(), hold)
+    # how far out the body stands at each height, all the way round; cloth falls straight from the widest place above
+    Y = np.arange(top_y, .02, -.012); A = U * arc; around = np.arange(120) / 120 * 2 * math.pi - math.pi; R = np.zeros((len(Y), 120))
+    for j, y in enumerate(Y):
+        for c, a in enumerate(around):
+            d = np.array([math.sin(a), 0, -math.cos(a)]); hit = tree.ray_cast(Vector((axis[0] + d[0], y, axis[2] + d[2])), Vector((-d[0], 0, -d[2])), 1.0); R[j, c] = 1 - hit[3] if hit[0] else .05
+    from scipy.ndimage import gaussian_filter
+    soft = lambda R, a, b: gaussian_filter(R, (a, b), mode=("nearest", "wrap")); R = np.maximum(np.maximum.accumulate(R, 0), .07); R = np.maximum(R, soft(R, 2.5, 4)); R = soft(R, 1.5, 2.5)
+    j = np.arange(0, len(Y), 2); ring = np.stack([axis[0] + np.sin(around) * R[j], np.repeat(Y[j][:, None], 120, 1), axis[2] - np.cos(around) * R[j]], 2).reshape(-1, 3); body = solid(mesh("form", ring, [[a * 120 + c, a * 120 + (c + 1) % 120, (a + 1) * 120 + (c + 1) % 120, (a + 1) * 120 + c] for a in range(len(j) - 1) for c in range(120)]), .008)
+    R = np.stack([np.interp(A, around, x, period=2 * math.pi) for x in R]) + .016
+    # folds: unevenly spaced, deepening on the way down
+    w = np.cumsum(rng.uniform(.6, 1.4, 9)); w = np.concatenate([[0], w]) / w[-1] * 2 - 1; phase = np.interp(U, w, np.arange(10)) * 2 * math.pi; deep = np.interp(U, np.linspace(-1, 1, 10), rng.uniform(.7, 1.2, 10)); wave = -np.cos(phase) * deep; below = np.clip(top_y - .20 - Y, 0, None)[:, None]
+    R = R + below * FLARE + wave * FOLD * below ** .8 * (1 + .25 * below)
+    pts = np.zeros((nr + 1, n1, 3)); uvs = []; flat = R - wave * FOLD * below ** .8 * (1 + .25 * below)
+    for c, a in enumerate(A):
+        run = np.concatenate([[0], np.cumsum(np.hypot(np.diff(flat[:, c]), np.diff(Y)))]); k = np.interp(np.arange(nr + 1) / nr * LONG, run, np.arange(len(Y))); y = np.interp(k, np.arange(len(Y)), Y); r = np.interp(k, np.arange(len(Y)), R[:, c]); pts[:, c] = np.stack([axis[0] + math.sin(a) * r, y, axis[2] - math.cos(a) * r], 1)
+    print("cloth round the hem", np.linalg.norm(np.diff(pts[-1], axis=0), axis=1).sum().round(2), "m; at the shoulders", np.linalg.norm(np.diff(pts[7], axis=0), axis=1).sum().round(2))
+    co = pts.reshape(-1, 3); uvs = [(u, r / nr) for r in range(nr + 1) for u in U]; F = [[r * n1 + c, (r + 1) * n1 + c, (r + 1) * n1 + c + 1, r * n1 + c + 1] for r in range(nr) for c in range(nc)]; Wt = rW[cKDTree(rco).query(co, k=6)[1]].mean(1); Wt = np.pad(Wt, ((0, 0), (0, len(P.bones) - Wt.shape[1])))
+    q = P.add("cloak", co, F, [[uvs[i] for i in f] for f in F], Wt, "wool", 3); pin = np.repeat(np.clip((.25 - np.arange(nr + 1) / nr * LONG) / .09, 0, 1) ** 1.5, n1); drape(q, pin, int(os.environ.get("FRAMES", 45)), 0, 18, BEND, .45, cut=0, quality=9, damp=1.5); bpy.data.objects.remove(body)
+    co = q["co"]; at = np.zeros((len(co), 2))
+    for f, k in zip(q["faces"], q["uv"]): at[f] = k
+    u, s = at.T; q["at"] = at; q["uv"] = [[(k[0] * 2.0, -k[1] * 2.6) for k in f] for f in q["uv"]]
+    # the net
+    top = .15; ids = []; near = lambda x, y: np.exp(-((u - x) / .11) ** 2 - ((s - y) / .05) ** 2); body_w = q["W"]
+    for k in range(cols):
+        x = (k / (cols - 1) * 2 - 1) * .95; line = [np.average(co, axis=0, weights=near(x, top + (1 - top) * r / rows)) for r in range(rows + 1)]; tie = np.average(body_w, axis=0, weights=near(x, top)); best = np.argsort(-tie)[:4]; best = best[tie[best] > .03]; prev, row = "chest", []
+        for r in range(rows): row.append(P.bone(f"cloak{k}_{r}", prev, line[r])); prev = P.bones[-1]
+        ids.append(row); P.chains.append(dict(kind="cloak", bones=row, end=np.round(line[-1], 4).tolist(), strip=k, tie=[[int(b), round(float(tie[b] / tie[best].sum()), 3)] for b in best]))
+    T = np.array(ids); base = np.pad(q["W"], ((0, 0), (0, len(P.bones) - q["W"].shape[1]))); x = np.clip((u / .95 + 1) / 2, 0, .9999) * (cols - 1); k0 = np.floor(x).astype(int); fx = x - k0; t = np.clip((s - top) / (1 - top), 0, .9999) * rows; r0 = np.clip(np.floor(t - .5), 0, rows - 1).astype(int); r1 = np.clip(r0 + 1, 0, rows - 1); fr = np.clip(t - .5 - r0, 0, 1); W = np.zeros_like(base); i = np.arange(len(co))
+    for kk, wk in ((k0, 1 - fx), (np.minimum(k0 + 1, cols - 1), fx)): np.add.at(W, (i, T[kk, r0]), wk * (1 - fr)); np.add.at(W, (i, T[kk, r1]), wk * fr)
+    h = np.clip(1 - (s - .09) / .11, 0, 1)[:, None]; q["W"] = base * h + W * (1 - h); return q
+
+
+ARC, FLARE, FOLD, LONG = (float(v) for v in os.environ.get("CAPE", "104,.30,.05,1.445").split(","))
+BEND = float(os.environ.get("BEND", 1.2))
+
+
 def magus():
     rng = np.random.default_rng(7); mix = H.person(1, .74, .5, .40, .5, more={"nose/nose-hump-incr": .7, "nose/nose-scale-vert-incr": .35, "nose/nose-point-down": .5, "cheek/l-cheek-bones-incr": .8, "cheek/r-cheek-bones-incr": .8, "head/head-rectangular": .5, "head/head-scale-vert-incr": .2, "eyebrows/eyebrows-angle-down": .3, "forehead/forehead-scale-vert-incr": .3})
     P = Person(mix); J = P.J; g = lambda *b: P.W[:, [BONES.index(x) for x in b]].sum(1); hands = sum((g(b + s) for s in "LR" for b in ("hand", "thumbA", "thumbB", "pointA", "pointB", "restA", "restB")), 0); print("height", round(P.p[:13380, 1].max(), 3))
@@ -264,7 +311,7 @@ def magus():
     head = (g("head", "neck") > .4) & (P.p[:, 1] > J["neck"][1] - .03); arms = sum(g("twist" + s, "fore" + s) for s in "LR"); full = solid(mesh("body", P.p[:13380], [f for f in tidy(P.faces[(P.faces < 13380).all(1)], P.uvs[P.fuv[(P.faces < 13380).all(1)]])[0]]), .004)
     remap(P.skin(head | (hands > .5) | (arms > .62), "oldman", 0), skinuv)
     # a linen shirt close to the body: seen at the chest and inside the sleeves
-    chest = (g("chest", "clavL", "clavR", "mid") > .5) & (P.p[:, 1] < J["neck"][1] + .015) & (np.abs(P.p[:, 0]) < .17) & (P.p[:, 2] > -.10); fore = (arms > .5) & (hands < .25); remap(P.skin(chest | fore, "linen", 1, "shirt", .007), lambda u, v: [u * 9, v * 9])
+    chest = (g("chest", "clavL", "clavR", "mid") > .5) & (P.p[:, 1] < J["neck"][1] + .015) & (np.abs(P.p[:, 0]) < .17) & (P.p[:, 2] > -.10); fore = (arms > .5) & (hands < .25); remap(P.skin(chest | fore, "linen", 1, "shirt", .002), lambda u, v: [u * 9, v * 9])
     stockings(P, 5)
     robe = P.wear("outfit_mindfront_kimono", "velvet", 2, "robe"); co = robe["co"]; comp = islands(len(co), robe["faces"]); sizes = {c: (comp == c).sum() for c in np.unique(comp)}; print("robe pieces", sorted(sizes.values())[::-1][:8]); uv = np.array(robe["uv"]).mean(1); strip = (uv[:, 1] > .945) | ((uv[:, 0] > .575) & (uv[:, 0] < .625))
     kind = np.where(strip, 1, 0); robe["kind"] = kind; waist = J["spine"][1] + .02; y = co[:, 1]; belt = np.array([comp[f[0]] for f in robe["faces"]]); top = np.clip((y - waist + .10) / .10, 0, 1); sleeve = np.clip(sum(P_w(robe["W"], b) for b in ("foreL", "foreR", "twistL", "twistR", "handL", "handR")) * 1.2, 0, 1); pin = np.clip(top * (1 - sleeve * .97), 0, 1)
@@ -282,6 +329,9 @@ def magus():
         for i in np.nonzero(near)[0]:
             if ring[i]: c[i, [0, 2]] = c[i, [0, 2]] * .5 + robe["co"][list(ring[i])][:, [0, 2]].mean(0) * .5
         robe["co"] = c
+    # cloth in the armpit belongs to the chest: tied to the arm it would swing into his back like a wing
+    for S in "LR":
+        a, e = J["arm" + S], J["fore" + S]; x = np.abs(robe["co"][:, 0]); t = np.clip((x - abs(a[0])) / (abs(e[0]) - abs(a[0])), 0, 1); line = a[1] + (e[1] - a[1]) * t; below = np.clip((line - .02 - robe["co"][:, 1]) / .07, 0, 1); off = 1 - np.clip((x - abs(a[0]) + .02) / .13, 0, 1); k = BONES.index("arm" + S); w = robe["W"][:, k] * below * off * off * (3 - 2 * off); robe["W"][:, k] -= w; robe["W"][:, BONES.index("chest")] += w
     robe["W0"] = robe["W"]; R = solid(mesh("robe", robe["co"], robe["faces"]), .006)
     hem = robe["co"][:, 1].min(); W2, hold = around(P, np.where(low[:, None], robe["co"], robe["co"]), waist - .06, hem + .02, 8, 3, "skirt", "hips"); arm = np.clip(sum(P_w(robe["W"], b) for s in "LR" for b in ("arm" + s, "fore" + s, "twist" + s, "hand" + s)), 0, 1); keep = np.maximum(hold, arm)
     base = np.pad(robe["W"], ((0, 0), (0, len(P.bones) - robe["W"].shape[1]))); robe["W"] = base * keep[:, None] + W2 / np.maximum(1 - hold[:, None], 1e-6) * (1 - keep[:, None])
@@ -289,51 +339,49 @@ def magus():
     for s in "LR":
         x = (robe["co"] - J["fore" + s]); axis = J["hand" + s] - J["fore" + s]; ln = np.linalg.norm(axis); axis = axis / ln; along = x @ axis; off = x - along[:, None] * axis; hang = np.clip(((-off[:, 1]) - .055) / .10, 0, 1) * np.clip(along / ln * 1.6 - .1, 0, 1) * (P_w(robe["W"], "fore" + s) + P_w(robe["W"], "twist" + s) + P_w(robe["W"], "hand" + s)); m = hang > .3; a = J["fore" + s] + axis * ln * .72 + [0, -.05, 0]; e = robe["co"][m].copy(); tip = np.array([a[0], e[:, 1].min(), a[2]]) if m.any() else a - [0, .2, 0]
         i1 = P.bone("sleeveA" + s, "fore" + s, a); i2 = P.bone("sleeveB" + s, "sleeveA" + s, (a + tip) / 2); P.chains.append(dict(kind="sleeve", bones=[i1, i2], end=np.round(tip, 4).tolist())); robe["W"] = np.pad(robe["W"], ((0, 0), (0, 2))); t = np.clip((a[1] - robe["co"][:, 1]) / max(a[1] - tip[1], .05), 0, 1); robe["W"] *= (1 - hang * .92)[:, None]; robe["W"][:, i1] += hang * .92 * (1 - t); robe["W"][:, i2] += hang * .92 * t
-    # a long cloak from shoulder to shoulder
-    tree = BVHTree.FromPolygons(np.concatenate([robe["co"], P.p[:13380]]).tolist(), robe["faces"] + [[v + len(robe["co"]) for v in f] for f in tidy(P.faces[(P.faces < 13380).all(1)], P.uvs[P.fuv[(P.faces < 13380).all(1)]])[0]]); nc, nr, long = 34, 40, J["chest"][1] + .22; pts, uvs = [], []
-    neck = J["neck"] + [0, 0, -.015]
+    neck = J["neck"] + [0, 0, -.015]; bare = tidy(P.faces[(P.faces < 13380).all(1)], P.uvs[P.fuv[(P.faces < 13380).all(1)]])[0]; tree = BVHTree.FromPolygons(np.concatenate([robe["co"], P.p[:13380]]).tolist(), robe["faces"] + [[v + len(robe["co"]) for v in f] for f in bare if P.W[f, BONES.index("head")].max() < .3])          # never on the chin
     def rest_on(x, z, cz):
         # straight down onto the shoulders, drawing in toward the neck where there is nothing under
         for k in np.arange(1, .3, -.06):
             hit = tree.ray_cast(Vector((x * k, neck[1] + .05, cz + z * k)), Vector((0, -1, 0)))
             if hit[0] and hit[0].y > neck[1] - .15: return x * k, hit[0].y, cz + z * k
         return x * .5, neck[1] - .05, cz + z * .5
-    for r in range(nr + 1):
-        v = r / nr
-        for c in range(nc + 1):
-            u = c / nc * 2 - 1; a = u * math.radians(88); rad = .115 + .05 * abs(u) + v * long * (.27 + .055 * math.cos(c * 1.75)); x, z = math.sin(a) * rad, -math.cos(a) * rad
-            if r == 0: x, y, wz = rest_on(x, z, neck[2]); y += .014
-            else: y = pts[c][1] - v * long * .955 + .01; wz = min(neck[2] + z, pts[c][2] - .004 * r)
-            pts.append((x, y, wz)); uvs.append((u * 1.5, -v * 2.6))
-    F = [[r * (nc + 1) + c, (r + 1) * (nc + 1) + c, (r + 1) * (nc + 1) + c + 1, r * (nc + 1) + c + 1] for r in range(nr) for c in range(nc)]; co = np.array(pts); W = np.zeros((len(co), len(P.bones))); _, k = cKDTree(robe["co"]).query(co[:nc + 1], k=6); W[:, :] = 0; Wt = robe["W0"][k].mean(1); Wt = np.pad(Wt, ((0, 0), (0, len(P.bones) - Wt.shape[1])))
-    cloak = P.add("cloak", co, F, [[uvs[i] for i in f] for f in F], W, "wool", 3); cloak["W"] = np.tile(Wt, (nr + 1, 1)); pin = np.zeros(len(co)); pin[:nc + 1] = 1; pin[nc + 1:2 * nc + 2] = .6; drape(cloak, pin, 55, .02, 30, .05, .3, cut=1); C = solid(mesh("cloak", cloak["co"], cloak["faces"]), .006)
-    co = cloak["co"]; was = cloak["was"]; v = np.clip((was[:nc + 1, 1].max() - was[:, 1]) / long, 0, 1); a = np.arctan2(was[:, 0], -(was[:, 2] - neck[2])) / math.radians(88); cols, rows = 5, 4; ids = []
-    for k in range(cols):
-        u = (k / (cols - 1) * 2 - 1) * .92; prev = "chest"; row = []; line = []
-        for r in range(rows + 1): m = (np.abs(a - u) < .3) & (np.abs(v - (.10 + .90 * r / rows)) < .09); line.append(co[m].mean(0))
-        for r in range(rows): row.append(P.bone(f"cloak{k}_{r}", prev, line[r])); prev = P.bones[-1]
-        ids.append(row); P.chains.append(dict(kind="cloak", bones=row, end=np.round(line[-1], 4).tolist(), strip=k))
-    T = np.array(ids); base = np.pad(cloak["W"], ((0, 0), (0, len(P.bones) - cloak["W"].shape[1]))); x = np.clip((a / .92 + 1) / 2, 0, .9999) * (cols - 1); k0 = np.floor(x).astype(int); fx = x - k0; t = np.clip((v - .10) / .90, 0, .999) * rows; r0 = np.clip(np.floor(t - .5), 0, rows - 1).astype(int); r1 = np.clip(r0 + 1, 0, rows - 1); fr = np.clip(t - .5 - r0, 0, 1); W = np.zeros_like(base); i = np.arange(len(co))
-    for kk, wk in ((k0, 1 - fx), (np.minimum(k0 + 1, cols - 1), fx)): np.add.at(W, (i, T[kk, r0]), wk * (1 - fr)); np.add.at(W, (i, T[kk, r1]), wk * fr)
-    h = np.clip(1 - (v - .06) / .12, 0, 1)[:, None]; cloak["W"] = base * h + W * (1 - h)
+    cloak = cape(P, robe["co"], robe["faces"], robe["W0"], bare); solid(mesh("cloak", cloak["co"], cloak["faces"]), .006)
     # and a cowl that has slumped round the neck
     nc, nr = 44, 14; pts, uvs = [], []
     for r in range(nr + 1):
         v = r / nr
         for c in range(nc):
-            a = 2 * np.pi * c / nc; rad = .150 + .020 * math.sin(v * 3.1) - .030 * v + .03 * math.cos(a) * (1 - v); x, z = math.sin(a) * rad * 1.12, math.cos(a) * rad; wz = neck[2] + .02 + z
+            a = 2 * np.pi * c / nc; rad = .150 + .020 * math.sin(v * 3.1) - (.030 + .016 * (.5 - .5 * math.cos(a))) * v + .03 * math.cos(a) * (1 - v); x, z = math.sin(a) * rad * 1.12, math.cos(a) * rad; wz = neck[2] + .02 + z
             if r == 0: x, y, wz = rest_on(x, z, neck[2] + .02); y += .022
-            else: y = pts[c][1] * (1 - v) + (J["neck"][1] + .085 - .075 * math.cos(a)) * v
+            else: y = pts[c][1] * (1 - v) + (J["neck"][1] + .025 - .080 * math.cos(a)) * v
             pts.append((x, y, wz)); uvs.append((c / nc * 2.6, v * .9))
     F, U = [], []
     for r in range(nr):
         for c in range(nc): d = (c + 1) % nc; F.append([r * nc + c, r * nc + d, (r + 1) * nc + d, (r + 1) * nc + c]); U.append([(c / nc * 2.6, r / nr * .9), ((c + 1) / nc * 2.6, r / nr * .9), ((c + 1) / nc * 2.6, (r + 1) / nr * .9), (c / nc * 2.6, (r + 1) / nr * .9)])
     co = np.array(pts); W = np.zeros((len(co), len(P.bones))); W[:, BONES.index("chest")] = .75; W[:, BONES.index("neck")] = .25; cowl = P.add("cowl", co, F, U, W, "wool", 3); pin = np.zeros(len(co)); pin[:nc] = 1; drape(cowl, pin, 34, .06, 40, .05, .2, cut=1); print('cowl from', cowl['co'].min(0).round(2), 'to', cowl['co'].max(0).round(2), 'stretch', np.linalg.norm(cowl['co'] - cowl['was'], axis=1).max().round(2))
-    cap = remap(P.wear("hair_long01", "hair", 7, "cap"), lambda u, v: hairuv(u / .625, v)); keep = [i for i, f in enumerate(cap["faces"]) if cap["co"][f][:, 1].min() > J["head"][1] + .035]; cap["faces"] = [cap["faces"][i] for i in keep]; cap["uv"] = [cap["uv"][i] for i in keep]; cap["co"] = cap["co"] - (cap["co"] - (J["head"] + [0, .10, 0])) * .045; cap["W"] = np.zeros((len(cap["co"]), len(P.bones))); cap["W"][:, BONES.index("head")] = 1; locks(P, hairuv, rng, 6)
+    cap = remap(P.wear("hair_long01", "hair", 7, "cap"), lambda u, v: hairuv(u / .625, v)); keep = [i for i, f in enumerate(cap["faces"]) if cap["co"][f][:, 1].min() > J["head"][1] + .035]; cap["faces"] = [cap["faces"][i] for i in keep]; cap["uv"] = [cap["uv"][i] for i in keep]; cap["co"] = cap["co"] - (cap["co"] - (J["head"] + [0, .10, 0])) * .045; cap["W"] = np.zeros((len(cap["co"]), len(P.bones))); cap["W"][:, BONES.index("head")] = 1; hair = locks(P, hairuv, rng, 6)
+    # his hair falls over the cowl and the cloak, not inside them
+    over = BVHTree.FromPolygons(np.concatenate([cloak["co"], cowl["co"]]).tolist(), cloak["faces"] + [[v + len(cloak["co"]) for v in f] for f in cowl["faces"]]); moved = 0
+    for i, c in enumerate(hair["co"]):
+        d = c - neck; d[1] = 0; r = np.linalg.norm(d)
+        if d[2] > .02 or c[1] > neck[1] + .11 or r < 1e-4: continue
+        d /= r; hit = over.ray_cast(Vector(neck * [1, 0, 1] + d * .5 + [0, c[1], 0]), Vector(-d), .5)
+        if hit[0] and .5 - hit[3] > r - .008: c += d * min(.07, .5 - hit[3] - r + .008 + .010 * (i // 20 % 5) / 5); moved += 1
+    print("hair laid over the cowl:", moved, "points")
     remap(P.wear("eyebrows_eyebrow009", "hair", 7, "brows"), lambda u, v: [.5 + u * .25, .5 + v * .25]); remap(P.wear("eyes_low-poly", "eyes", 4, "eyes"), lambda u, v: [u * .5, .5 + v * .5]); remap(P.wear("eyelashes_eyelashes01", "hair", 7, "lashes"), lambda u, v: [.75 + u * .25, .5 + v * .25]); beard(P, hairuv, rng)
     # weave runs at its true size; borders are brocade
     robe = next(q for q in P.parts if q["name"] == "robe"); trim = robe["kind"] == 1; comp = islands(len(robe["co"]), robe["faces"]); sash = np.array([(comp == comp[f[0]]).sum() for f in robe["faces"]]); thin_one = sash == sash.min(); P.parts.remove(robe)
-    for nm, mask, share in (("robe", ~thin_one, 1.5), ("sash", thin_one, .22)):
+    # nobody sees the robe under the yoke of the cloak, where a swinging arm would only push it through
+    N = np.zeros_like(robe["co"]); ct = BVHTree.FromPolygons(cloak["co"].tolist(), cloak["faces"]); under = np.zeros(len(N), bool)
+    for f in robe["faces"]: c = robe["co"][list(f)]; N[list(f)] += np.cross(c[1] - c[0], c[2] - c[0])
+    N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; mid = P.J["chest"] * [1, 0, 1]; N *= np.where(((robe["co"] * [1, 0, 1] - mid) * N).sum(1) < 0, -1, 1)[:, None]
+    for i in np.nonzero(robe["co"][:, 1] > P.J["chest"][1] - .05)[0]:
+        hit = ct.ray_cast(Vector(robe["co"][i]), Vector(N[i]), .12); near = ct.find_nearest(Vector(robe["co"][i]), .035)
+        for h in (hit, near):
+            if h[0]: u, v = cloak["at"][list(cloak["faces"][h[2]])].mean(0); under[i] |= abs(u) < .80 and v < .40
+    hidden = np.array([under[list(f)].all() for f in robe["faces"]]); print("robe under the yoke:", hidden.sum(), "of", len(hidden)); thin_one, over = thin_one & ~hidden, ~hidden
+    for nm, mask, share in (("robe", ~thin_one & over, 1.5), ("sash", thin_one, .22)):
         ff = [f for f, m in zip(robe["faces"], mask) if m]; uu = [u for u, m in zip(robe["uv"], mask) if m]; kk = trim[mask]; s = np.unique(np.concatenate([np.array(f) for f in ff])); bk = np.full(len(robe["co"]), -1); bk[s] = np.arange(len(s)); scale = np.where(kk, 5., 3.2); P.add(nm, robe["co"][s], [bk[np.array(f)].tolist() for f in ff], [[[c[0] * k, c[1] * k] for c in u] for u, k in zip(uu, scale)], robe["W"][s], "velvet", 2, looks=(("velvet", 2), ("jacquard", 8)), look=kk.astype(int), levels=(share,) * 4)
     return P
 
