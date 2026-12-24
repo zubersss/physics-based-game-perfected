@@ -40,9 +40,9 @@ export function buildWater(stage, V, ground, wind, stream) {
       }
       // As on a painter's palette: deep reflections lifted and kept rich, bright
       // sky held back, and the crests of ripples picking up open sky.
-      const rich = max(mix(vec3(dot(glass, vec3(0.3, 0.5, 0.2))), glass, 1.35), 0);
+      const rich = max(mix(vec3(dot(glass, vec3(0.3, 0.5, 0.2))), glass, 1.6), 0).mul(vec3(1.10, 1.0, 0.88));
       const crest = smoothstep(0.03, 0.10, tilt.x.mul(0.6).add(tilt.y)).mul(0.5);
-      const shine = mix(rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)), day.skyLight.mul(vec3(0.47, 0.57, 0.61)), crest);
+      const shine = mix(rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)), day.skyLight.mul(vec3(0.52, 0.58, 0.58)), crest);
       const bed = groundHeight(P).sub(P.y), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
       const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = day.skyLight.mul(vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
       const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());

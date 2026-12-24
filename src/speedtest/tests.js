@@ -41,13 +41,14 @@ export class SpeedTest {
   async quick({ onStep, signal }) {
     const { stage, valley } = this;
     await this.prepare();
-    this.walker.home(); valley.update(0, true); this.walker.send();
+    this.walker.home(); valley.update(0, true); this.game.send();
     const total = WITHOUT.length + SCALES.length + 5;
     const out = { kind: 'quick', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
-    let done = 0;
+    // A check here on a slow machine may take one share of the cases: [which, of how many].
+    const [share, shares] = TIMES.share ?? [0, 1]; let done = 0, job = 0; const mine = () => job++ % shares === share;
     const say = (name) => { console.debug('test:', name); onStep?.(name, done++ / total); };
     const frame = (dt, show) => { valley.simulate(dt); return stage.drawFrame({ dt, toScreen: show }); };
-    const time = async (id, name, f = frame) => { say(name); out.cases[id] = { name, ...await saturate(stage, f, { signal }) }; };
+    const time = async (id, name, f = frame) => { if (id !== 'all' && !mine()) return; say(name); out.cases[id] = { name, ...await saturate(stage, f, { signal }) }; };
     try {
       stage.renderScale = FULL_SCALE;
       await time('all', 'The whole view');
@@ -59,6 +60,7 @@ export class SpeedTest {
       await time('sim', 'Without wind and water moving', (dt, show) => stage.drawFrame({ dt, toScreen: show }));
       await time('shadow', 'Redrawing the shadows every frame', (dt, show) => { valley.light.sun.shadow.needsUpdate = true; return frame(dt, show); });
       for (const scale of SCALES) {
+        if (!mine()) continue;
         say(`The whole view, ${Math.round(stage.outputSize[1] * scale)} lines`);
         stage.renderScale = scale;
         out.full.push({ scale, lines: Math.round(stage.outputSize[1] * scale), ...await saturate(stage, frame, { signal }) });
@@ -67,7 +69,7 @@ export class SpeedTest {
       say('Walking about');
       const go = this.stroll();
       out.walk = await timeProcessor(() => go(1 / 30), { signal });
-      this.walker.home(); valley.update(0, true); this.walker.send();
+      this.walker.home(); valley.update(0, true); this.game.send();
       await time('again', 'The whole view again, warmer');
       out.batteryEnd = await battery();
       return out;
@@ -82,7 +84,7 @@ export class SpeedTest {
   async heat({ onStep, onSample, signal, pacer }) {
     const { stage, valley } = this;
     await this.prepare();
-    this.walker.home(); valley.update(0, true); this.walker.send();
+    this.walker.home(); valley.update(0, true); this.game.send();
     const out = { kind: 'heat', stage: 4, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
     const onHide = () => { if (document.hidden) out.hidden++; };
     document.addEventListener('visibilitychange', onHide);
@@ -90,7 +92,7 @@ export class SpeedTest {
     // Probes always stand in the same place and draw equally finely.
     const probe = async (ms = TIMES.probeMs) => {
       const now = stage.renderScale;
-      this.walker.home(); valley.update(0, true); this.walker.send(); stage.renderScale = FULL_SCALE;
+      this.walker.home(); valley.update(0, true); this.game.send(); stage.renderScale = FULL_SCALE;
       const r = await saturate(stage, (dt, show) => stage.drawFrame({ dt, toScreen: show }), { warmMs: 150, runMs: ms, signal });
       stage.renderScale = now;
       return r;

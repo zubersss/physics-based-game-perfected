@@ -1,6 +1,7 @@
 // Opens the built page in Chromium with a software graphics chip and checks
 // that it works. It proves the page runs; it says nothing about phone speed.
 //   npm run build && node tools/check.mjs <scene|quick|heat|webgl|shot> [output folder]
+//   views takes: [WxH] [script] [frames]
 //   shot takes: [name] [WxH] [frames] [script to run first]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -20,13 +21,13 @@ const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#we
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
-const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' ? { width: +(process.argv[5] ?? '915x412').split('x')[0], height: +(process.argv[5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
+const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' || mode === 'views' ? { width: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[0], height: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[1] } : { width: 915, height: 412 }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
 page.setDefaultTimeout(8000);
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });
 page.on('pageerror', (e) => problems.push(`crash: ${e.message}\n${(e.stack ?? '').slice(0, 500)}`));
-await page.addInitScript(() => { globalThis.__testTimes = { warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = {}; });
+await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = {}; }, process.env.SHARE?.split('/').map(Number));   // SHARE=0/3 runs a third of the speed test
 
 await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
@@ -40,7 +41,7 @@ if (!await page.evaluate(() => !!globalThis.__magus)) { console.log(problems.joi
 // made by stopping the clock and stepping the frames by hand.
 const still = async (name, frames = 14, live = false) => {
   const took = await page.evaluate(async ([n, live]) => {
-    const { stage, pacer, game } = __magus; pacer.stop();
+    const { stage, pacer, game } = __magus; pacer.stop(); if (!live) { __magus.game.send(); __magus.game.send(); }       // standing still, so nothing is on the move
     const t = performance.now();
     stage.pipeline(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
     // Average the frames evenly: a few dozen then look like seconds of live play.
@@ -67,6 +68,12 @@ if (mode === 'shot') {
   if (process.argv[7]) console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[7], 'utf8'))));
   await still(process.argv[4] ?? 'shot', +(process.argv[6] ?? 10));
   console.log(JSON.stringify(await page.evaluate(() => { const i = __magus.stage.renderer.info.render; return { draws: i.drawCalls, triangles: i.triangles, grass: __magus.valley.grass.mesh.geometry.instanceCount }; })));
+} else if (mode === 'views') {
+  // views <out> <WxH> <script> <frames>: the script fills __views with named
+  // functions; each sets up a view, and a picture is taken of every one.
+  await page.evaluate(() => { __magus.pacer.stop(); document.getElementById('start').remove(); document.getElementById('turn')?.remove(); });
+  await page.evaluate(await readFile(process.argv[5], 'utf8'));
+  for (const name of await page.evaluate(() => Object.keys(__views))) { console.log(name, JSON.stringify(await page.evaluate((n) => __views[n](), name))); await still(name, +(process.argv[6] ?? 8)); }
 } else if (mode === 'film') {
   // film <out> <name> <WxH> <script> <times>: plays the game at 30 steps a
   // second and takes a picture at each of the given moments. The script may set

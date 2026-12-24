@@ -187,13 +187,13 @@ export function buildLight(stage, sheet) {
   sun.shadow.mapSize.set(2048, 2048);
   const c = sun.shadow.camera;
   c.left = -REACH; c.right = REACH; c.top = REACH; c.bottom = -REACH; c.near = 1; c.far = 260;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.filterNode = softShadow;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.085; sun.shadow.filterNode = softShadow;
   sun.shadow.autoUpdate = false;                   // nothing moves the shadows yet, so they are drawn only when the box moves
   sun.shadow.camera.layers.set(SHADOW_LAYER);
   scene.add(sun, sun.target);
   stage.setSun(sun);
 
-  const small = new THREE.DirectionalLight(0xffffff, 1), sc = small.shadow.camera; small.castShadow = true; small.shadow.mapSize.set(1024, 1024); sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 120; small.shadow.bias = -0.0022; small.shadow.normalBias = 0.05; small.shadow.filterNode = softShadow; sc.layers.set(MOVING_LAYER); movers.node = shadowOf(small);
+  const small = new THREE.DirectionalLight(0xffffff, 1), sc = small.shadow.camera; small.castShadow = true; small.shadow.mapSize.set(1024, 1024); sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 120; small.shadow.bias = -0.0022; small.shadow.normalBias = 0.07; small.shadow.filterNode = softShadow; sc.layers.set(MOVING_LAYER); movers.node = shadowOf(small);
   const mid = new THREE.Vector3(), track = (x, y, z) => { const t = 26 / 1024 * 4; mid.set(Math.round(x / t) * t, y, Math.round(z / t) * t); small.target.position.copy(mid); small.position.copy(mid).addScaledVector(day.toSun.value, 60); small.target.updateMatrixWorld(); small.updateMatrixWorld(); };
 
   const last = new THREE.Vector3(1e9, 0, 0), fwd = new THREE.Vector3();

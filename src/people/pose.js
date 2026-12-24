@@ -38,7 +38,7 @@ export const UPPER = new Set(['spine', 'mid', 'chest', 'neck', 'head', 'clavL', 
 export class Pose {
   constructor(build, moves, seed = 0) {
     this.B = build; this.M = moves; const n = build.n; this.local = new Float64Array(22 * 4); this.hip = new Float64Array(3); this.g = new Float64Array(n * 4); this.p = new Float64Array(n * 3); this.mat = new Float32Array(n * 12);
-    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.feet = [0, 1].map(() => ({ lift: 0, hold: 0, x: 0, z: 0 })); this.sink = 0; this.held = [0, 0]; this.stand = 'idle'; this.fell = 0;       // which foot has just come down
+    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.feet = [0, 1].map(() => ({ lift: 0, hold: 0, x: 0, z: 0 })); this.sink = 0; this.held = [0, 0]; this.stand = this.stood = this.stands = 'idle'; this.settle = 1; this.carry = null; this.load = 0; this.fell = 0;       // which foot has just come down
     this.cloth = build.info.chains.length ? new Loose(build, this) : null; this.fresh = true;
   }
   // Starts a gesture on top of whatever the legs are doing.
@@ -59,7 +59,8 @@ export class Pose {
   update(dt, ground, wind) {
     const { B, M, local: L, g, p } = this, leg = B.leg, at = B.at; this.time += dt; this.sum = 0;
     // --- legs: the two gaits on either side of the present speed, in step ---
-    const v = this.speed / leg, gaits = M.gaits; if (v < 0.12) { this.sample(this.stand, wrap(this.time / (M.clips[this.stand].n / 30)), 1); this.phase = 0.1; } else {
+    const v = this.speed / leg, gaits = M.gaits; if (this.stand !== this.stands) { this.stood = this.stands; this.stands = this.stand; this.settle = 0; } this.settle = Math.min(1, this.settle + dt * 1.7);
+    if (v < 0.12) { const k = this.settle * this.settle * (3 - 2 * this.settle), beat = (n) => wrap(this.time / (M.clips[n].n / 30)); if (k < 1) this.sample(this.stood, beat(this.stood), 1 - k + 1e-6); if (k > 0) this.sample(this.stand, beat(this.stand), k); this.phase = 0.1; } else {
       let i = 0; while (i < gaits.length - 2 && v > gaits[i + 1].speed) i++; const a = gaits[i], b = gaits[i + 1], t = clamp((v - a.speed) / (b.speed - a.speed)), own = a.speed + (b.speed - a.speed) * t, beat = a.n + (b.n - a.n) * t; this.phase = wrap(this.phase + dt * 30 / beat * clamp(v / own, 0.6, 1.45));
       this.sample(a.name, this.phase, 1 - t + 1e-6); if (t > 0.001) this.sample(b.name, this.phase, t); const still = clamp(1 - (v - 0.12) / 0.5); if (still > 0) this.sample('idle', wrap(this.time / (M.clips.idle.n / 30)), still * this.sum / Math.max(1 - still, 0.02));
     }
@@ -67,6 +68,10 @@ export class Pose {
     const act = this.act; if (act) {
       const c = M.clips[act.name], end = c.n / 30; act.t += dt * act.rate; if (act.hold !== null && act.t > act.hold) act.t = act.hold + Math.sin(this.time * 2.2) * 0.05; const left = (end - act.t) / act.rate; act.w += (left < act.out ? -dt / act.out : dt / act.fade); act.w = clamp(act.w); if (act.t >= end || (left < act.out && act.w <= 0)) this.act = null;
       else { const legs = act.legs && this.speed < 0.3, was = this.sum; this.sum = 1; const w = act.w * act.w * (3 - 2 * act.w); this.sample(act.name, clamp(act.t / end), w / Math.max(1 - w, 1e-4), legs ? null : M.upper); this.sum = was; }
+    }
+    // --- something carried: an arm hangs with a bucket, or both hold a basket --
+    this.load += ((this.carry ? 1 : 0) - this.load) * Math.min(1, dt * 6); if (this.carry) this.carried = this.carry; if (this.load > 0.02) for (const S of this.carried === 'basket' ? ['L', 'R'] : ['R']) {
+      const x = S === 'L' ? 1 : -1, both = this.carried === 'basket', k = this.load * (both ? 0.94 : 0.75); Q.axis(tmp, 0, 1, 0, 0, both ? -0.25 : 0.05); Q.axis(tmp, 4, 0, 0, 1, -x * (both ? 1.32 : 1.36)); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mix(L, at[`arm${S}`] * 4, tmp, 8, k); Q.axis(tmp, 0, 0, 1, 0, -x * (both ? 1.28 : 0.12)); Q.mix(L, at[`fore${S}`] * 4, tmp, 0, k); if (both) { Q.axis(tmp, 0, 1, 0, 0, x * 1.2); Q.mix(L, at[`hand${S}`] * 4, tmp, 0, k); }
     }
     // --- head and chest turn toward what is being looked at ----------------
     const turn = (j, x, y) => { Q.axis(tmp, 0, 0, 1, 0, x); Q.axis(tmp, 4, 1, 0, 0, y); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mul(tmp, 12, tmp, 8, L, j * 4); for (let i = 0; i < 4; i++) L[j * 4 + i] = tmp[12 + i]; };

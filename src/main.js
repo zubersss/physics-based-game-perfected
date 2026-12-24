@@ -1,9 +1,12 @@
+import { Quaternion, Vector3 } from 'three/webgpu';
 import { Stage, Pacer } from './engine/stage.js';
 import { MAPS, START } from './maps.js';
 import { buildValley } from './world/valley.js';
 import { Thumbs } from './input/thumbs.js';
 import { loadPeople } from './people/people.js';
 import { Magus } from './people/magus.js';
+import { Folk } from './people/folk.js';
+import { Animals, loadAnimals } from './people/animals.js';
 import { Settings, prefs, savePrefs } from './ui/settings.js';
 import { Sound } from './engine/sound.js';
 import { SpeedTest } from './speedtest/tests.js';
@@ -22,21 +25,25 @@ async function keepAwake() {
 // Everything that belongs to one map: its land, and the magus standing on it.
 // One is let go of completely before the next is loaded.
 class Game {
-  constructor(stage) { this.stage = stage; this.people = null; this.map = null; this.valley = null; this.walker = null; this.sound = stage.sound = new Sound(); this.sound.loud = prefs.sound; this.sound.buzz = prefs.buzz; }
+  constructor(stage) { this.stage = stage; this.people = null; this.beasts = null; this.map = null; this.valley = null; this.walker = null; this.sound = stage.sound = new Sound(); this.sound.loud = prefs.sound; this.sound.buzz = prefs.buzz; }
   async enter(id) {
     const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
-    const [valley, people] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage)]); this.valley = valley; this.people = valley.people = people; people.enter(valley);
-    this.walker = new Magus(stage, valley, people); valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.walker.send(); valley.simulate(1 / 30); valley.bits.settle();
+    const [valley, people, beasts] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
+    this.walker = new Magus(stage, valley, people); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: () => 1, weight: () => 1 }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
+    valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle();
   }
-  leave() { this.people.leave(); this.valley.close(); this.valley = this.walker = null; }
-  step(dt, input) { this.walker.update(dt, input); this.valley.update(dt); this.walker.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
+  // Everyone and everything that lives here.
+  live(dt) { const { pos, vel } = this.walker, me = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vz: vel.z }; this.folk.update(dt, me); this.animals.update(dt, me); }
+  send() { this.walker.send(); this.animals.send(this.stage.camera, this.valley.frustum); }
+  leave() { this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = null; }
+  step(dt, input) { this.walker.update(dt, input); this.valley.update(dt); this.live(dt); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
 }
 
 async function boot() {
   const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
   await game.enter(prefs.map);
   const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read()); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
-  const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.walker.send(); pacer.start(); };
+  const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
   const change = async (id) => {
     const veil = $('veil'); veil.firstElementChild.textContent = `Travelling to ${MAPS.find((m) => m.id === id).name.toLowerCase()}`; veil.hidden = false; $('orb').hidden = true; pacer.stop(); await stage.gpuDone();

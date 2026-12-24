@@ -1,6 +1,6 @@
 """Builds people: a MakeHuman body and face, dressed, draped and rigged.
 
-  .cache/bpy tools/assets/people.py magus [look.png]
+  .cache/bpy tools/assets/people.py <magus|miller|smith|elder|maid|granny|child>
 
 Clothes hang by cloth simulation over the body, get their light and shade
 from ray casting, and are thinned to four levels. Every point is tied to a
@@ -201,7 +201,7 @@ def beard(P, sheet_uv, rng, length=.24, n=150):
     side = np.abs(p[:, 0]); low = front & (p[:, 1] < my - .010 + np.clip(side - .028, 0, 1) * 1.3) & (N[:, 2] > -.35); lip = front & (p[:, 1] > my + .006) & (p[:, 1] < my + .021) & (side < .032) & (N[:, 2] > .2)
     pick = np.concatenate([rng.choice(np.nonzero(low)[0], n), rng.choice(np.nonzero(lip)[0], n // 5)]); co, F, U, W = [], [], [], []; b = P.bones.index("beard1"), P.bones.index("beard2"), BONES.index("head")
     for k, i in enumerate(pick):
-        up = k >= n; s = abs(p[i, 0]) / .07; L = (.05 if up else length * (1 - .72 * min(1, s)) * rng.uniform(.75, 1.1)); at = p[i] - N[i] * .002; d = N[i] * (.55 if not up else .5) + [np.sign(p[i, 0]) * (.55 if up else 0), -.6 if not up else -.35, .1]; wide = rng.uniform(.008, .013); u0 = rng.uniform(.04, .82); seg = 5; base = len(co) and sum(len(c) for c in co); pts = []
+        up = k >= n; s = abs(p[i, 0]) / .07; L = (.05 if up else length * (1 - .72 * min(1, s)) * rng.uniform(.75, 1.1)); at = p[i] - N[i] * .002; d = N[i] * (.55 if not up else .5) + [np.sign(p[i, 0]) * (.55 if up else 0), -.6 if not up else -.35, .1]; wide = rng.uniform(.008, .013) * min(1, max(.5, length / .16)); u0 = rng.uniform(.04, .82); seg = 5; base = len(co) and sum(len(c) for c in co); pts = []
         side_v = np.cross(N[i], [0, 1, 0]); side_v /= np.linalg.norm(side_v) + 1e-9; side_v = side_v * .85 + rng.normal(0, .25, 3); side_v /= np.linalg.norm(side_v)
         for j in range(seg + 1):
             t = j / seg; w = wide * (1 - .75 * t ** 2.2); pts += [at - side_v * w, at + side_v * w]; d = d / np.linalg.norm(d); at = at + d * L / seg; d = d + np.array([-at[0] * 2.4 * (not up), -.75, -.10]) + rng.normal(0, .05, 3)
@@ -332,6 +332,159 @@ def magus():
     return P
 
 
+# --- villagers -----------------------------------------------------------------
+FOLK = {
+    "miller": dict(body=dict(gender=1, age=.66, muscle=.62, weight=.86, height=.42), more={"nose/nose-scale-horiz-incr": .6, "cheek/l-cheek-volume-incr": .7, "cheek/r-cheek-volume-incr": .7, "chin/chin-width-incr": .5}, skin="youngman", hair="hair_short04", beard=.045, look="man", apron="hessian", scarf=True,
+        tint=dict(skin=[1.03, .93, .90], shirt=[.62, .55, .42], tunic=[.30, .20, .11], legs=[.17, .14, .11], leather=[.20, .115, .06], hair=[.20, .13, .08], brow=[.13, .08, .05], extra=[.60, .53, .40], hat=[.55, .49, .38])),
+    "smith": dict(body=dict(gender=1, age=.52, muscle=.92, weight=.52, height=.60), more={"chin/chin-prominent-incr": .5, "head/head-square": .5, "forehead/forehead-scale-vert-decr": .3}, skin="youngman", hair="hair_short04", beard=.030, look="man", vest=True,
+        tint=dict(skin=[.92, .80, .74], shirt=[.50, .44, .34], tunic=[.085, .125, .150], legs=[.115, .095, .080], leather=[.13, .075, .042], hair=[.075, .05, .035], brow=[.05, .035, .025], extra=[.28, .16, .08], hat=[.2, .15, .1])),
+    "elder": dict(body=dict(gender=1, age=.86, muscle=.36, weight=.42, height=.46), more={"nose/nose-hump-incr": .5, "ears/l-ear-scale-incr": .5, "ears/r-ear-scale-incr": .5, "head/head-oval": .5}, skin="oldman", hair="hair_short04", beard=.10, look="man", hat="hat_fedora01", mantle=.42,
+        tint=dict(skin=[1, .95, .92], shirt=[.52, .47, .37], tunic=[.23, .085, .045], legs=[.16, .15, .13], leather=[.19, .12, .07], hair=[.60, .57, .52], brow=[.42, .40, .36], extra=[.115, .135, .070], hat=[.23, .17, .10])),
+    "maid": dict(body=dict(gender=0, age=.50, muscle=.42, weight=.46, height=.52), more={"nose/nose-point-up": .4, "mouth/mouth-scale-horiz-incr": .3}, skin="youngwoman", hair="hair_elvs_reverse_french_braid_bun", look="woman", apron="linen",
+        tint=dict(skin=[1.02, .95, .92], shirt=[.70, .64, .53], tunic=[.36, .075, .045], legs=[.42, .20, .055], leather=[.17, .10, .06], hair=[.36, .17, .07], brow=[.20, .10, .05], extra=[.66, .60, .48], hat=[.5, .4, .3])),
+    "granny": dict(body=dict(gender=0, age=.92, muscle=.34, weight=.66, height=.30), more={"nose/nose-hump-incr": .5, "cheek/l-cheek-volume-incr": .4, "cheek/r-cheek-volume-incr": .4}, skin="oldwoman", hair="hair_elvs_reverse_french_braid_bun", look="woman", apron="hessian", mantle=.46, scarf=True,
+        tint=dict(skin=[1, .95, .92], shirt=[.50, .45, .36], tunic=[.12, .10, .13], legs=[.10, .125, .16], leather=[.17, .10, .06], hair=[.55, .52, .48], brow=[.36, .33, .30], extra=[.42, .36, .26], hat=[.44, .10, .055])),
+    "child": dict(body=dict(gender=.75, age=.24, muscle=.45, weight=.50, height=.5), more={}, skin="youngman", hair="hair_short02", look="man",
+        tint=dict(skin=[1.06, .97, .93], shirt=[.62, .56, .44], tunic=[.42, .24, .05], legs=[.15, .16, .15], leather=[.20, .12, .06], hair=[.34, .20, .09], brow=[.22, .13, .06], extra=[.3, .3, .2], hat=[.2, .15, .1])),
+}
+DYE = ["skin", "shirt", "tunic", "legs", "eye", "leather", "hair", "brow", "extra", "hat"]
+
+
+def cut_part(P, item, sheet, tint, name, keep, grow=0.):
+    """Some faces of a ready-made garment, moved out a little along its own normals."""
+    q = P.wear(item, sheet, tint, name); co, F = q["co"], q["faces"]; n = np.zeros_like(co)
+    for f in F: k = np.cross(co[f[1]] - co[f[0]], co[f[-1]] - co[f[0]]); n[f] += k
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; ok = keep(co, q); on = [i for i, f in enumerate(F) if ok[f].all()]; used = np.unique(np.concatenate([F[i] for i in on])); bk = np.full(len(co), -1); bk[used] = np.arange(len(used)); q.update(co=(co + n * grow)[used], faces=[bk[np.array(F[i])].tolist() for i in on], uv=[q["uv"][i] for i in on], W=q["W"][used]); return q
+
+
+def weave(part, k): part["uv"] = [[[c[0] * k, c[1] * k] for c in u] for u in part["uv"]]; return part
+
+
+def clear_of(part, others, gap=.006):
+    """Pushes a garment out wherever it dips under the one below."""
+    trees = [BVHTree.FromPolygons(o["co"].tolist(), o["faces"]) for o in others]; mid = part["co"].mean(0)
+    for _ in range(2):
+        for t in trees:
+            for i, c in enumerate(part["co"]):
+                at, n, _, d = t.find_nearest(Vector(c), .06)
+                if at is None: continue
+                n = np.array(n); v = c - np.array(at); out = np.array(at) - [mid[0], c[1], mid[2]]; n = n if n @ out > 0 else -n
+                if v @ n < gap: part["co"][i] = np.array(at) + n * gap
+    return part
+
+
+def band(P, over, y, tall, sheet, tint, name, gap=.007):
+    """A belt laid round whatever is worn at that height."""
+    t = BVHTree.FromPolygons(np.concatenate([o["co"] for o in over]).tolist(), sum([[[v + sum(len(q["co"]) for q in over[:k]) for v in f] for f in o["faces"]] for k, o in enumerate(over)], [])); n = 40; c = P.J["spine"]; hull = np.max([ring_at(t, c, y + r * tall / 2, n) for r in (-1, 0, 1)], 0) + gap; d = np.stack([np.sin(2 * np.pi * np.arange(n) / n), np.zeros(n), np.cos(2 * np.pi * np.arange(n) / n)], 1)
+    co = np.concatenate([np.array([c[0], y + (r - 1) * tall / 2, c[2]]) + d * (hull + (.003 if r == 1 else 0))[:, None] for r in range(3)]); F, U = [], []
+    for r in range(2):
+        for k in range(n): m = (k + 1) % n; F.append([r * n + k, r * n + m, (r + 1) * n + m, (r + 1) * n + k]); U.append([(k / n * 3, r * .1), ((k + 1) / n * 3, r * .1), ((k + 1) / n * 3, r * .1 + .1), (k / n * 3, r * .1 + .1)])
+    W = np.zeros((len(co), len(P.bones))); W[:, BONES.index("hips")] = .45; W[:, BONES.index("spine")] = .55; return P.add(name, co, F, U, W, sheet, tint, levels=(1, 1, .6, 0))
+
+
+def ring_at(tree, c, y, n, reach=.27):
+    """How far out the body or its clothes stand at one height; arms are too far off to count."""
+    out = []
+    for k in range(n):
+        a = 2 * np.pi * k / n; d = Vector((np.sin(a), 0, np.cos(a))); at, far = 0., .13
+        while at < reach:
+            h = tree.ray_cast(Vector((c[0], y, c[2])) + d * at, d, reach - at)
+            if not h[0]: break
+            at += h[3] + 1e-4; far = max(far, at) if far != .13 else at
+        out.append(far)
+    r = np.array(out); return np.max([np.roll(r, k) * np.cos(2 * np.pi * k / n) for k in range(-6, 7)], 0)
+
+
+def layer(P, src, name, sheet, tint, inside, grow):
+    """A second garment cut to lie exactly over one already worn. inside(points)
+    is above zero where it covers, and its edge is cut clean through the faces."""
+    co, F = src["co"], src["faces"]; n = np.zeros_like(co)
+    for f in F: n[f] += np.cross(co[f[1]] - co[f[0]], co[f[2]] - co[f[0]])
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; h = inside(co); pts, W, new, faces, uvs = [], [], {}, [], []
+    def point(i, j=None):
+        k = (i, i) if j is None else (min(i, j), max(i, j))
+        if k not in new:
+            if j is None: q, w = co[i] + n[i] * grow, src["W"][i]
+            else: t = h[k[0]] / (h[k[0]] - h[k[1]]); m = n[k[0]] * (1 - t) + n[k[1]] * t; q = co[k[0]] * (1 - t) + co[k[1]] * t + m * grow * .4; w = src["W"][k[0]] * (1 - t) + src["W"][k[1]] * t      # the edge itself lies close
+            new[k] = len(pts); pts.append(q); W.append(w)
+        return new[k]
+    for f, u in zip(F, src["uv"]):
+        out, uo = [], []
+        for a in range(len(f)):
+            i, j = f[a], f[(a + 1) % len(f)]; ui, uj = np.array(u[a]), np.array(u[(a + 1) % len(f)])
+            if h[i] > 0: out.append(point(i)); uo.append(ui.tolist())
+            if (h[i] > 0) != (h[j] > 0): t = h[i] / (h[i] - h[j]); out.append(point(i, j)); uo.append((ui * (1 - t) + uj * t).tolist())
+        if len(out) > 2: faces.append(out); uvs.append(uo)
+    return P.add(name, np.array(pts), faces, uvs, np.array(W), sheet, tint)
+
+
+low = lambda *a: np.minimum.reduce([np.broadcast_to(x, np.shape(a[0])) for x in a])
+high = lambda *a: np.maximum.reduce([np.broadcast_to(x, np.shape(a[0])) for x in a])
+
+
+def villager(who):
+    C = FOLK[who]; rng = np.random.default_rng(len(who) * 7 + ord(who[0])); P = Person(H.person(**C["body"], more=C["more"])); J = P.J; g = lambda *b: P.W[:, [BONES.index(x) for x in b]].sum(1); D = {k: i for i, k in enumerate(DYE)}; tall = P.p[:13380, 1].max(); size = tall / 1.75
+    hands = sum((g(b + s) for s in "LR" for b in ("hand", "thumbA", "thumbB", "pointA", "pointB", "restA", "restB")), 0); arms = g("armL", "armR", "foreL", "foreR", "twistL", "twistR"); torso = g("chest", "mid", "spine", "hips", "clavL", "clavR"); legs = g("thighL", "thighR", "shinL", "shinR"); feet = g("footL", "footR", "toeL", "toeR"); p = P.p; woman = C["look"] == "woman"; print(who, "height", tall.round(2))
+    fb = (P.faces < 13380).all(1); base_f = tidy(P.faces[fb], P.uvs[P.fuv[fb]])[0]; solid(mesh("body", p[:13380], base_f), .004); under = BVHTree.FromPolygons(p[:13380].tolist(), base_f); waist = J["spine"][1] + .035 * size
+    collar = J["neck"][1] + .012 * size; head = (g("head", "neck") > .3) & (p[:, 1] > J["neck"][1] - .07 * size); rolled = C.get("vest") or who == "maid"; cuff = sum(np.clip(((p - J["fore" + s]) @ (J["hand" + s] - J["fore" + s])) / ((J["hand" + s] - J["fore" + s]) ** 2).sum(), 0, 1) * (np.sign(p[:, 0]) == (1 if s == "L" else -1)) for s in "LR") * (g("foreL", "foreR", "twistL", "twistR", "handL", "handR") > .4); until = .16 if rolled else .93
+    bib = (torso > .5) & (p[:, 1] > collar - .11 * size) & (np.abs(p[:, 0]) < .13 * size); remap(P.skin(head | bib | (hands > .3) | (cuff > until - .12), C["skin"], D["skin"]), skinuv)
+    # shirt or blouse, cut from the body's own pattern and let hang loose
+    keep = ((torso + arms) > .5) & (p[:, 1] < collar + .02) & (cuff < until) & (hands < .5) & (p[:, 1] > J["hips"][1] - .06 * size); shirt = P.skin(keep, "linen", D["shirt"], "shirt", .010 * size); weave(shirt, 9); neck = np.clip((shirt["co"][:, 1] - collar + .05) / .05, 0, 1) * (np.abs(shirt["co"][:, 0]) < .11); arm = np.clip(np.abs(shirt["co"][:, 0]) - .17 * size, 0, 1) > 0; idx = np.unique(P.faces[fb & keep[P.faces].all(1)]); ends = np.clip((cuff[idx] - until + .10) / .08, 0, 1); drape(shirt, np.clip(np.maximum(neck, ends) + .02, 0, 1), 34, .085, 7, .010, .2, cut=1); solid(mesh("shirt", shirt["co"], shirt["faces"]), .003); over = [shirt]
+    if not woman:
+        keep = ((legs + g("hips")) > .5) & (p[:, 1] < waist) & (p[:, 1] > J["footL"][1] - .01 * size) & (feet < .75); hose = P.skin(keep, "wool", D["legs"], "hose", .012 * size); weave(hose, 7); y = hose["co"][:, 1]; pin = np.clip(np.maximum((y - waist + .09) / .05, (J["footL"][1] + .12 * size - y) / .04), 0.01, 1); drape(hose, pin, 34, .075, 8, .015, .3, cut=1); solid(mesh("hose", hose["co"], hose["faces"]), .003)
+        tunic = weave(P.wear("outfit_wdg_mycenaean_tunic", "wool", D["tunic"], "tunic"), 5); grow = np.array([0, 0, 0]); clear_of(tunic, [shirt], .012); y = tunic["co"][:, 1]; dn = np.clip((waist - y) / (waist - y.min()), 0, 1); an = np.arctan2(tunic["co"][:, 0], tunic["co"][:, 2] - J["spine"][2]); wide = 1 + dn ** .7 * (.26 + .06 * np.cos(an * 7)); mid = tunic["co"][:, [0, 2]] * 0 + J["spine"][[0, 2]]; tunic["co"][:, [0, 2]] = mid + (tunic["co"][:, [0, 2]] - mid) * wide[:, None]; pin = np.clip(np.exp(-((y - waist) / .02) ** 2) + np.clip((y - J["armL"][1] - .01) / .05, 0, 1), .0, 1); drape(tunic, pin, 44, .05, 8, .012, .3, cut=1); solid(mesh("tunic", tunic["co"], tunic["faces"]), .003); over = [tunic]
+        # the skirt of the tunic goes with the legs
+        band(P, over, waist, .045 * size, "leather", D["leather"], "belt")
+        if C.get("vest"): layer(P, tunic, "vest", "leather", D["extra"], lambda co: low(co[:, 1] - waist + .13 * size, .172 * size - np.abs(co[:, 0]), high(J["spine"][2] - co[:, 2], np.abs(co[:, 0]) - .03 * size - np.clip(co[:, 1] - J["mid"][1], 0, 1) * .22)), .009)
+    else:
+        n, rows = 72, 22; r0 = ring_at(BVHTree.FromPolygons(np.concatenate([p[:13380], shirt["co"]]).tolist(), base_f + [[v + 13380 for v in f] for f in shirt["faces"]]), J["spine"], waist, n) + .008; long = waist - J["footL"][1] + (.0 if who == "granny" else -.03); pts, F, U = [], [], []
+        for r in range(rows + 1):
+            for k in range(n): a = 2 * np.pi * k / n; v = r / rows; R = r0[k] + v * long * (.40 + .06 * np.cos(9 * a)); pts.append((J["spine"][0] + np.sin(a) * R, waist - v * long * .93, J["spine"][2] + np.cos(a) * R))
+        for r in range(rows):
+            for k in range(n): m = (k + 1) % n; F.append([(r + 1) * n + k, (r + 1) * n + m, r * n + m, r * n + k]); U.append([(k / n * 6, -(r + 1) / rows * 2.4), ((k + 1) / n * 6, -(r + 1) / rows * 2.4), ((k + 1) / n * 6, -r / rows * 2.4), (k / n * 6, -r / rows * 2.4)])
+        skirt = P.add("skirt", pts, F, U, np.zeros((len(pts), len(P.bones))), "wool", D["legs"]); skirt["W"][:, BONES.index("hips")] = 1; pin = np.zeros(len(pts)); pin[:n] = 1; pin[n:2 * n] = .7; drape(skirt, pin, 60, .02, 14, .03, .3, cut=0); solid(mesh("skirt", skirt["co"], skirt["faces"]), .004); hem = skirt["co"][:, 1].min()
+        W2, hold = around(P, skirt["co"], waist - .10 * size, hem + .02, 8, 2, "skirt", "hips"); W = np.pad(skirt["W"], ((0, 0), (0, len(P.bones) - skirt["W"].shape[1]))); skirt["W"] = W * hold[:, None] + W2
+        top = J["armL"][1] - .055 * size; x = lambda co: np.abs(co[:, 0]); bod = layer(P, shirt, "bodice", "wool", D["tunic"], lambda co: low(co[:, 1] - waist + .04 * size, .20 * size - x(co), high(top - np.clip(.06 - x(co), 0, 1) * .8 * (co[:, 2] > J["spine"][2]) - co[:, 1], .024 * size - np.abs(x(co) - .098 * size))), .007); over = [bod, skirt]
+        band(P, [bod], waist, .03 * size, "leather", D["leather"], "belt", .010)
+    if C.get("apron") and woman:                                               # an apron that follows the folds of the skirt beneath it
+        c = J["spine"]; long = (waist - J["shinL"][1]) * .92; weave(layer(P, skirt, "apron", C["apron"], D["extra"], lambda co: low(co[:, 1] - waist + long, .80 * size * .26 + (waist - co[:, 1]) * .20 - np.abs(co[:, 0] - c[0]), co[:, 2] - c[2] - .02), .011), 1)
+    elif C.get("apron"):
+        nc, nr = 16, 20; c = J["spine"]; wide = .62 if woman else .55; long = (waist - J["shinL"][1] + (.06 if not woman else -.12)); allo = np.concatenate([o["co"] for o in over]); off = np.cumsum([0] + [len(o["co"]) for o in over]); t = BVHTree.FromPolygons(allo.tolist(), sum([[[v + off[k] for v in f] for f in o["faces"]] for k, o in enumerate(over)], [])); pts, F, U = [], [], []; rr = np.maximum.accumulate([ring_at(t, c, waist + .01 - r / nr * long, 72, .27 if r == 0 else .55) for r in range(nr + 1)], 0)
+        for r in range(nr + 1):
+            for k in range(nc + 1): u = k / nc * 2 - 1; a = u * (.92 - .12 * r / nr); R = np.interp(a % (2 * np.pi), np.arange(73) / 72 * 2 * np.pi, np.append(rr[r], rr[r][0])) + .014 + .02 * r / nr; pts.append((c[0] + np.sin(a) * R, waist + .01 - r / nr * long, c[2] + np.cos(a) * R))
+        for r in range(nr):
+            for k in range(nc): i = r * (nc + 1) + k; F.append([i + nc + 1, i + nc + 2, i + 1, i]); U.append([(k / nc * 1.4, -(r + 1) / nr * 1.8), ((k + 1) / nc * 1.4, -(r + 1) / nr * 1.8), ((k + 1) / nc * 1.4, -r / nr * 1.8), (k / nc * 1.4, -r / nr * 1.8)])
+        ap = P.add("apron", pts, F, U, np.zeros((len(pts), len(P.bones))), C["apron"], D["extra"]); pin = np.zeros(len(pts)); pin[:nc + 1] = 1; pin[nc + 1:2 * nc + 2] = .5; drape(ap, pin, 45, .0, 14, .03, .25, cut=0); src = np.concatenate([np.pad(o["W"], ((0, 0), (0, len(P.bones) - o["W"].shape[1]))) for o in over]); d, k = cKDTree(allo).query(ap["co"], k=6); w = 1 / (d + .01); w /= w.sum(1, keepdims=True); ap["W"] = (src[k] * w[..., None]).sum(1)
+    if C.get("mantle"):                                                        # a shawl or short cape over the shoulders
+        over = over + [shirt] * woman
+        allo = np.concatenate([p[:13380]] + [o["co"] for o in over]); off = np.cumsum([13380] + [len(o["co"]) for o in over]); t = BVHTree.FromPolygons(allo.tolist(), base_f + sum([[[v + off[k] for v in f] for f in o["faces"]] for k, o in enumerate(over)], [])); nc, nr, long = 44, 16, C["mantle"]; nk = J["neck"] + [0, 0, -.005]; pts, F, U = [], [], []; span = math.radians(164)
+        for r in range(nr + 1):
+            for k in range(nc + 1):
+                u = k / nc * 2 - 1; a = u * span; rad = .085 * size + r / nr * long * (.80 + .05 * math.cos(k * 1.9)); x, z = math.sin(a) * rad, -math.cos(a) * rad * .9; h = t.ray_cast(Vector((x, nk[1] + .13, nk[2] + z)), Vector((0, -1, 0)), 1.2); h = t.ray_cast(Vector((x, nk[1] + .02, nk[2] + z)), Vector((0, -1, 0)), 1.2) if h[0] and h[0].y > nk[1] + .045 else h; y = pts[(r - 1) * (nc + 1) + k][1] - long / nr * .5 if r else 0; y = max(y, (h[0].y + .016) if h[0] else -1) if r else (h[0].y if h[0] else nk[1] - .05) + .018; pts.append((x, y, nk[2] + z))
+        for r in range(nr):
+            for k in range(nc): i = r * (nc + 1) + k; F.append([i + nc + 1, i + nc + 2, i + 1, i]); U.append([((k + j) / nc * 4, -(r + q) / nr * 1.2) for j, q in ((0, 1), (1, 1), (1, 0), (0, 0))])
+        m = P.add("cloak", pts, F, U, np.zeros((len(pts), len(P.bones))), "wool", D["hat"] if who == "granny" else D["extra"]); pin = np.zeros(len(pts)); pin[:nc + 1] = 1; drape(m, pin, 45, .02, 22, .05, .3, cut=0); src = np.concatenate([P.W[:13380]] + [o["W"][:, :len(BONES)] for o in over]); d, k = cKDTree(allo).query(m["co"], k=8); w = 1 / (d + .02) ** 2; w /= w.sum(1, keepdims=True); m["W"] = (src[k] * w[..., None]).sum(1); a_ = sum(m["W"][:, BONES.index(b)] for b in ("foreL", "foreR", "twistL", "twistR", "handL", "handR")); m["W"][:, BONES.index("chest")] += a_
+        for b in ("foreL", "foreR", "twistL", "twistR", "handL", "handR"): m["W"][:, BONES.index(b)] = 0
+    remap(P.wear("shoes_shoes02", "eyes", D["leather"], "boots"), lambda u, v: [.5 + u * .5, v * .5]); h = C["hair"]
+    if h in ("hair_short02",): hair = remap(P.wear(h, "hair", D["hair"], "hair"), lambda u, v: [.5 + u * .5, v * .5])
+    else: x0 = .75 if h == "hair_short04" else .5; hair = remap(P.wear(h, "hair", D["hair"], "hair"), lambda u, v: [x0 + min(max(u, .01), .99) * .25, .75 + min(max(v, .01), .99) * .25])
+    skin = next(q for q in P.parts if q["name"] == "skin"); hy, hz = J["head"][1], J["head"][2]; on = P_w(skin["W"], "head"); line = lambda co, back, front: co[:, 1] - (hy + back * size + np.clip((co[:, 2] - hz + .075 * size) / (.17 * size), 0, 1) ** 1.3 * (tall - hy - front * size - back * size))
+    if not C.get("scarf") and h != "hair_elvs_reverse_french_braid_bun": weave(layer(P, skin, "scalp", "velvet", D["hair"], lambda co: low(line(co, .035, .076), on - .5), .0025), 6)
+    if C.get("scarf"):                                                         # a cap or kerchief drawn tight round the head
+        s = weave(layer(P, skin, "scarf", "linen", D["hat"], lambda co: low(line(co, .030, .058), on - .5), .012), 8); g_ = line(s["co"], .030, .058); drape(s, np.clip(1 - (g_ - .012) / .02, .02, 1), 26, .10, 8, .012, .2, cut=0); f_ = line(hair["co"], .030, .058); keep = [i for i, f in enumerate(hair["faces"]) if f_[f].max() < .012 and hair["co"][f][:, 2].max() < hz + .015]; hair["faces"] = [hair["faces"][i] for i in keep]; hair["uv"] = [hair["uv"][i] for i in keep]
+    if C.get("hat"): hat = weave(P.wear(C["hat"], "wool", D["hat"], "hat"), 3); c = hat["co"].mean(0); hat["co"] = c + (hat["co"] - c) * [1.10, .92, 1.10] + [0, -.006, 0]
+    if C.get("beard"):
+        P.bone("beard1", "head", P.tips["jaw"] + [0, -.01, .02]); P.bone("beard2", "beard1", P.tips["jaw"] + [0, -.06, .03]); b = beard(P, hairuv, rng, C["beard"], 190); P.parts[-1]["tint"] = D["hair"]; W = P.parts[-1]["W"]; W[:, BONES.index("head")] += W[:, -1] + W[:, -2]; W[:, -2:] = 0
+        for k in ("beard1", "beard2"): P.bones.remove(k); P.parent.pop(k); P.J.pop(k)
+        P.parts[-1]["W"] = W[:, :-2]
+    remap(P.wear("eyebrows_eyebrow009", "hair", D["brow"], "brows"), lambda u, v: [.5 + u * .25, .5 + v * .25]); remap(P.wear("eyes_low-poly", "eyes", D["eye"], "eyes"), lambda u, v: [(u + (1 if who in ("smith", "maid", "child") else 0)) * .5, .5 + v * .5]); remap(P.wear("eyelashes_eyelashes01", "hair", D["brow"], "lashes"), lambda u, v: [.75 + u * .25, .5 + v * .25])
+    for q in P.parts:
+        if q["name"] in ("brows", "lashes"): q["levels"] = (1, .7, 0, 0)
+        if q["name"] == "eyes": q["levels"] = (.6, .4, .2, 0)
+        if q["name"] == "skin": q["levels"] = (1.15, 1.1, 1, 1)
+    return P
+
+
 def P_w(W, bone): return W[:, BONES.index(bone)]
 def P_faces(P, item): m, a = H.pack("proxies/" + item); return tidy(a["faceVerts"].reshape(-1, 4).astype(int), a["uvs"].reshape(-1, 2)[a["faceUVs"].astype(int)].reshape(-1, 4, 2))[0]
 
@@ -339,8 +492,9 @@ def P_faces(P, item): m, a = H.pack("proxies/" + item); return tidy(a["faceVerts
 TINT = {"magus": [[1, 1, 1], [.52, .44, .31], [.036, .150, .056], [.052, .160, .062], [1, 1, 1], [.42, .30, .20], [.46, .44, .41], [.22, .20, .18], [.58, .29, .05]]}
 
 if __name__ == "__main__":
-    who = sys.argv[1] if sys.argv[1] in ("magus",) else sys.argv[sys.argv.index("--") + 1]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.gravity = (0, 0, -9.8); P = magus(); os.environ.get("STILL") and sys.exit(); shade(P)
+    who = next(a for a in sys.argv[1:] if a == "magus" or a in FOLK); bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.gravity = (0, 0, -9.8); P = magus() if who == "magus" else villager(who); os.environ.get("STILL") and sys.exit(); shade(P)
     for q in P.parts:                                                        # hair is lit as one soft mass, not card by card
         if q["name"] in ("hair", "cap") or q["name"].startswith("hair"): mid = P.J["head"] + [0, .09, .0]; o = q["co"] - mid; o[:, 1] = np.where(o[:, 1] < 0, o[:, 1] * .25, o[:, 1]); o /= np.linalg.norm(o, axis=1, keepdims=True) + 1e-9; q["N"] = o * .8 + q["N"] * np.sign((o * q["N"]).sum(1, keepdims=True) + 1e-9) * .35; q["N"] /= np.linalg.norm(q["N"], axis=1, keepdims=True)
     print({q["name"]: len(q["tri"]) for q in P.parts}); import pickle; pickle.dump(dict(parts=P.parts, bones=P.bones, parent=P.parent, J=P.J, tips=P.tips, chains=P.chains), open(f".cache/{who}.pkl", "wb"))
-    out, info = pack(P, (.46, .235, .09, .03), who); info["tint"] = TINT[who]; np.savez(WORK + f"people_{who}.npz", **out); json.dump(info, open(WORK + f"people_{who}.json", "w"))
+    total = sum(len(q["tri"]) for q in P.parts); levels = (.46, .235, .09, .03) if who == "magus" else [w / total for w in (11000, 4600, 1700, 600)]
+    out, info = pack(P, levels, who); info["tint"] = TINT[who] if who in TINT else [FOLK[who]["tint"].get(k, [1, 1, 1]) for k in DYE]; np.savez(WORK + f"people_{who}.npz", **out); json.dump(info, open(WORK + f"people_{who}.json", "w"))

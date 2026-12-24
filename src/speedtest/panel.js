@@ -37,7 +37,7 @@ export class Panel {
     const q = last('quick'), h = last('heat');
     if (q || h) body.append(this.handover());
     if (h) body.append(heatCard(h));
-    if (q) body.append(quickCard(q));
+    if (q && !globalThis.__testTimes?.share) body.append(quickCard(q));
     if (!q && !h) body.append(el('p', { className: 'hint', textContent: 'Unplug the charger, close other apps and set brightness to about half. Run the quick test first.' }));
   }
 

@@ -20,6 +20,9 @@ for s in "LR": PARENT.update({"clav" + s: "chest", "arm" + s: "clav" + s, "fore"
 CLIPS = {
     "idle": ("77_02", .6, 7.6, "loop"), "walk": ("07_01", .3, 9, "stride"), "stroll": ("07_04", .3, 9, "stride"), "jog": ("02_03", .15, 9, "stride"), "run": ("35_22", .1, 9, "stride"),
     "throw": ("13_28", 18.5, 21.7, "once"), "raise": ("14_26", 9.7, 13.0, "once"), "circle": ("13_26", 9.35, 11.9, "once"), "call": ("14_26", 7.6, 10.0, "once"),
+    # what villagers do all day
+    "sweep": ("13_23", 4.5, 10.5, "loop"), "chop": ("79_01", .45, 2.95, "loop"), "rake": ("79_04", 1.0, 5.1, "loop"), "sit": ("13_04", 23.2, 27.6, "loop"), "rest": ("82_05", 1.2, 7.0, "loop"), "talk": ("19_08", 1.2, 10.4, "loop"), "listen": ("18_08", 1.2, 9.3, "loop"),
+    "cower": ("79_73", 2.9, 5.9, "loop"), "pick": ("80_08", 1.0, 6.3, "once"), "hammer": ("62_07", 2.6, 6.7, "loop"), "reach": ("13_20", 22.0, 31.0, "loop"), "hop": ("118_01", .8, 4.6, "once"),
 }
 
 
