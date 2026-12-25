@@ -9,8 +9,9 @@ import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
 import { SHADOW_LAYER } from './shadows.js';
+import { detail } from '../engine/detail.js';
 
-const WIDE = 512, PER = 1024, SLOTS = 10, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
+const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
 
 // Every plan's pieces: where their middles are. And, for the few houses that
 // are broken at any time, how far each piece has moved and how it is turned.
@@ -95,7 +96,7 @@ export function buildPlaces(stage, V, ground) {
     for (const m of [eye, shade]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.visible = false; m.name = name; m.userData = data; group.add(m); }
     return { eye, shade, data };
   };
-  const steps = (d, near = NEAR) => { const L = near.findIndex((n) => d < n); return L < 0 ? near.length : L; };
+  const steps = (d, near = NEAR) => { const { reach } = detail.now, L = near.findIndex((n) => d < n * reach); return L < 0 ? near.length : L; };
   const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); if (o.eye) { o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; } o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
 
   const plans = info.houses.map((I, k) => ({ ...I, base: pieces.plan(V.array(`house${k}.mid`)), mid: V.array(`house${k}.mid`), half: V.array(`house${k}.half`), stuff: V.array(`house${k}.stuff`), levels: [] }));
@@ -136,20 +137,20 @@ export function buildPlaces(stage, V, ground) {
     shift() { for (const o of all) place(o); },
     // Choose detail by distance; runs every step or so.
     pick(x, z) {
-      live = []; whole = [];
+      live = []; whole = []; const more = detail.now.reach;
       for (const h of homes) {
         const d = Math.max(0, Math.hypot(h.lx - x, h.lz - z) - Math.min(h.reach, 6)), alone = h.broken || h.plan === BRIDGE; if (h.eye && !alone) h.eye.visible = h.shade.visible = false;
         if (d > (h.plan === BRIDGE ? 520 : h.city ? 1700 : 900)) { if (h.eye) h.eye.visible = h.shade.visible = false; continue; } const step = steps(d, h.near);
-        if (!alone) { h.level = step; h.cast = d < 62 ? (d < 26 ? 2 : 3) : 0; whole.push(h); continue; }
+        if (!alone) { h.level = step; h.cast = d < 62 * more ? (d < 26 * more ? 2 : 3) : 0; whole.push(h); continue; }
         const L = h.broken ? Math.min(1, step) : Math.min(3, step); single(h); live.push(h);
         if (L !== h.level || h.changed) { h.changed = false; h.level = L; h.eye.geometry = planShape(h.plan, L); h.shade.geometry = planShape(h.plan, h.broken ? 1 : Math.max(2, L)); }
-        h.shade.visible = d < 62; if (h.plan === BRIDGE) h.eye.layers.enable(2);
+        h.shade.visible = d < 62 * more; if (h.plan === BRIDGE) h.eye.layers.enable(2);
       }
       for (const s of stands) {                                     // an apple needs less detail than a barrel at the same distance
-        const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 && s.list.length > 0; if (d > 75 || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
+        const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 * more && s.list.length > 0; if (d > 75 * more || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
         if (L !== s.level) { s.level = L; const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
       }
-      for (const c of cliffs) { const d = Math.max(0, Math.hypot(c.lx - x, c.lz - z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60; }
+      for (const c of cliffs) { const d = Math.max(0, Math.hypot(c.lx - x, c.lz - z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60 * more; }
     },
     show(camera, frustum) {
       for (const o of live) o.eye.visible = o.broken || frustum.intersectsSphere(o.ball);

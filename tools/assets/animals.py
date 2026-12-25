@@ -17,15 +17,15 @@ WORK, SRC = "assets/raw/work/", sys.argv[1]
 TILES = ["stag_body", "stag_head", "antlers", "doe_body", "doe_head", "rabbit", "fur", "hen", "raven", "eye"]
 # object: picture tile (by material name where one object uses several); clips are (action, first, last, every nth frame)
 KINDS = {
-    "stag": dict(file="old-deer-male_deer1.blend", parts={"Body": "stag_body", "Head": "stag_head", "Horns": "antlers", "Eyes": "eye"}, images={"stag_body": "body", "stag_head": "head", "antlers": "deer-antlers.png"}, long=1.95, levels=(4200, 1500, 420),
+    "stag": dict(file="old-deer-male_deer1.blend", parts={"Body": "stag_body", "Head": "stag_head", "Horns": "antlers", "Eyes": "eye"}, images={"stag_body": "body", "stag_head": "head", "antlers": "deer-antlers.png"}, long=1.95, levels=(9000, 4200, 900),
                  clips=dict(stand=("Idle.000", 0, 160, 2), graze=("Eat.001", 0, 118, 2), look=("LookAround.000", 0, 140, 2), run=("Run", 0, 14, 1), fall=("Die.000", 0, 16, 1))),
-    "doe": dict(file="deer-female_doe.blend", parts={"Body": "doe_body", "Head": "doe_head", "Eyes": "eye"}, images={"doe_body": "doe-body", "doe_head": "doe-head"}, long=1.62, levels=(3600, 1300, 380),
+    "doe": dict(file="deer-female_doe.blend", parts={"Body": "doe_body", "Head": "doe_head", "Eyes": "eye"}, images={"doe_body": "doe-body", "doe_head": "doe-head"}, long=1.62, levels=(8000, 3600, 800),
                 clips=dict(stand=("Idle.001", 0, 160, 2), graze=("Eat.001", 0, 118, 2), look=("LookAround.001", 0, 140, 2), run=("Run", 0, 13, 1), fall=("Die.001", 0, 16, 1))),
-    "rabbit": dict(file="rabbit-0_rabbit.blend", parts={"Rabbit": "rabbit", "Fur": "fur"}, images={"rabbit": "rabbot-skinn", "fur": "Fur-skin"}, long=.46, levels=(2200, 800, 220),
+    "rabbit": dict(file="rabbit-0_rabbit.blend", parts={"Rabbit": "rabbit", "Fur": "fur"}, images={"rabbit": "rabbot-skinn", "fur": "Fur-skin"}, long=.46, levels=(5000, 2200, 450),
                    clips=dict(stand=("Sitting.000", 0, 260, 3), look=("Guarding", 0, 220, 3), run=("Running", 0, 16, 1), hop=("Jump", 0, 24, 1), fall=("Dying.000", 0, 20, 1))),
-    "hen": dict(file="chicken-animated_chicken_0/chickenV2.blend", parts={"Chicken": "hen", "Eyes": "eye"}, images={"hen": "UV-Texture.png"}, tall=.42, levels=(2200, 700, 200),
+    "hen": dict(file="chicken-animated_chicken_0/chickenV2.blend", parts={"Chicken": "hen", "Eyes": "eye"}, images={"hen": "UV-Texture.png"}, tall=.42, levels=(4500, 2200, 400),
                 clips=dict(stand=("Idle1", 1, 75, 2), look=("Idle2", 1, 37, 1), graze=("Eating", 1, 54, 1), walk=("Walk", 1, 54, 2), fall=("Dying", 1, 25, 1))),
-    "raven": dict(file="raven-0_raven_0.blend", parts={"raven_mesh": "raven"}, images={"raven": "raven"}, wide=1.05, levels=(1190, 600, 160),
+    "raven": dict(file="raven-0_raven_0.blend", parts={"raven_mesh": "raven"}, images={"raven": "raven"}, wide=1.05, levels=(1190, 1190, 300),
                   clips=dict(stand=("stand", 0, 0, 1), fly=("fly", 0, 34, 1), glide=("Default", 0, 0, 1))),
 }
 turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)                      # Blender z up to game y up; they face -y, which is +z here

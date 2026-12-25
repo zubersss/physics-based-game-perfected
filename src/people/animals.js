@@ -5,9 +5,10 @@ import { attribute, texture, textureLoad, ivec2, int, float, vec3, vec4, normali
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { KIND } from '../sim/bits.js';
 import { think, herd, idle, deer, low } from './wild.js';
+import { detail } from '../engine/detail.js';
 import { surface, shaped, airLight, MOVING_LAYER } from '../world/light.js';
 
-const ROOM = 80, MANY = 36, ONCE = new Set(['fall', 'kneel', 'rise']), COLS = 8, NEAR = [7, 20], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
+const ROOM = 160, MANY = 80, ONCE = new Set(['fall', 'kneel', 'rise']), COLS = 8, NEAR = [7, 20], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), turn = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ease = (dt, k) => 1 - Math.exp(-dt * k), hash = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 // How near you may come, how fast they go, and how far.
 const WAYS = {
@@ -104,7 +105,7 @@ export class Animals {
   send(camera, frustum) {
     this.sheet.needsUpdate = true; const { x, y, z } = camera.position;
     for (const h of this.herds) {
-      const n = [0, 0, 0]; let ns = 0; for (const a of this.all) { if (a.kind !== h.k) continue; const d = Math.hypot(a.x - x, a.y - y, a.z - z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, L = d < NEAR[0] * k ? 0 : d < NEAR[1] * k ? 1 : 2; if (d > 170 * k) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k; if (d < 24 && ns < MANY) h.shade.geometry.attributes.who.array[ns++] = a.row; if (frustum.intersectsSphere(ball) && n[L] < MANY) h.levels[L].geometry.attributes.who.array[n[L]++] = a.row; }
+      const n = [0, 0, 0]; let ns = 0; for (const a of this.all) { if (a.kind !== h.k) continue; const d = Math.hypot(a.x - x, a.y - y, a.z - z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, off = d / k / detail.now.reach, L = off < NEAR[0] ? 0 : off < NEAR[1] ? 1 : 2; if (off > 170) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k; if (d < 24 && ns < MANY) h.shade.geometry.attributes.who.array[ns++] = a.row; if (frustum.intersectsSphere(ball) && n[L] < MANY) h.levels[L].geometry.attributes.who.array[n[L]++] = a.row; }
       h.levels.forEach((m, L) => { m.visible = n[L] > 0; m.geometry.instanceCount = n[L]; if (n[L]) m.geometry.attributes.who.needsUpdate = true; }); h.shade.visible = ns > 0; h.shade.geometry.instanceCount = ns; if (ns) h.shade.geometry.attributes.who.needsUpdate = true;
     }
   }

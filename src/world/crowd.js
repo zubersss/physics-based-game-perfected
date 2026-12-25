@@ -46,7 +46,7 @@ export const WHOLE = [-40, 1e4, 0, 0];
 export function crowns(V) {
   const out = {};
   for (const kind of KINDS) {
-    const cards = Math.round(V.layout.info[kind].cards * SHARE[0]), pos = new Float32Array(cards * 12), idx = new Uint32Array(cards * 6), attributes = {};
+    const cards = V.layout.info[kind].cards, pos = new Float32Array(cards * 12), idx = new Uint32Array(cards * 6), attributes = {};
     for (let i = 0; i < cards; i++) { pos.set([-0.36, 0, 0, 0.36, 0, 0, 0.36, 1, 0, -0.36, 1, 0], i * 12); idx.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6); }
     attributes.position = new THREE.BufferAttribute(pos, 3);
     for (const a of ['card', 'grow', 'face', 'round']) {

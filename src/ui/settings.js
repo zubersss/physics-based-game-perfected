@@ -9,7 +9,7 @@ export const hourName = (t) => NAMES.find(([to]) => t < to)[1];
 const clock = (t) => `${Math.floor(t)}:${String(Math.floor((t % 1) * 60 / 5) * 5).padStart(2, '0')}`;
 
 const KEEP = 'magus-settings';
-export const prefs = { map: 'autumn', hour: 15.5, sound: 0.8, buzz: true, power: 'wind', ...(() => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}'); } catch { return {}; } })() };
+export const prefs = { map: 'autumn', hour: 15.5, sound: 0.8, buzz: true, power: 'wind', fps: 30, rung: null, ...(() => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEEP, JSON.stringify(prefs)); } catch { /* storage may be off */ } };
 
 const CREDITS = [
@@ -40,9 +40,11 @@ export class Settings {
     const t = el('input', { type: 'range', min: 0, max: 23.9, step: 0.1, value: game.hourNow(), id: 'hour' }), label = el('output', { htmlFor: 'hour' }), say = () => { label.textContent = `${hourName(+t.value)}, ${clock(+t.value)}`; }; say(); t.oninput = () => { say(); game.hour(+t.value); };
     const s = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: prefs.sound, id: 'loud' }); s.oninput = () => { prefs.sound = +s.value; savePrefs(); game.sound(prefs.sound); };
     const z = el('input', { type: 'checkbox', checked: prefs.buzz, id: 'buzz' }); z.onchange = () => { prefs.buzz = z.checked; savePrefs(); game.buzz(z.checked); if (z.checked) navigator.vibrate?.(30); };
+    const f = el('input', { type: 'checkbox', checked: prefs.fps === 60, id: 'smooth' }); f.onchange = () => { prefs.fps = f.checked ? 60 : 30; savePrefs(); game.fps(prefs.fps); };
+    const q = el('input', { type: 'checkbox', checked: game.finer.on, id: 'finer' }), told = el('output', { htmlFor: 'finer', textContent: game.finer.says }); q.onchange = () => { game.finer.on = q.checked; game.refine(); told.textContent = game.finer.says; };
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
     const places = el('div', { className: 'maps' }); for (const q of [{ name: 'Your hamlet', note: 'Where you began' }, ...game.places()]) { const b = el('button', { className: 'map' }, el('b', { textContent: q.name }), el('span', { textContent: q.note ?? (q.kind === 'city' ? 'Walled city' : 'Town') })); b.onclick = async () => { this.close(); await game.travel(q); }; places.append(b); }
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
-    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), el('h2', { textContent: 'Go to' }), places, test, strokes(), credits());
+    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), row('finer', 'Sharper surfaces', q, told), row('smooth', '60 pictures a second', f, el('output', { htmlFor: 'smooth', textContent: 'Smoother, but plainer' })), el('h2', { textContent: 'Go to' }), places, test, strokes(), credits());
   }
 }

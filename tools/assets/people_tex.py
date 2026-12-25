@@ -1,11 +1,11 @@
 """The picture sheets people are painted with: skins, hair, eyes, boots and scanned weaves."""
-import sys, os
+import sys, os, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from PIL import Image, ImageFilter
 import human as H
 from sheets import SHEETS
-N, OUT, T, P = 1024, "assets/raw/work/people_tex/", H.ROOT + "/textures/", "assets/raw/polyhaven_tex/"
+N, OUT, T, P = 2048, "assets/raw/work/people_tex/", H.ROOT + "/textures/", "assets/raw/polyhaven_tex/"; K = N // 1024
 os.makedirs(OUT, exist_ok=True)
 im = lambda f, m="RGB": Image.open(f).convert(m)
 arr = lambda i: np.asarray(i, np.float32) / 255
@@ -14,7 +14,7 @@ pic = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
 
 def relief(col, k=1.6):
     """Fine slopes read from a photograph's own light and dark."""
-    g = arr(pic(col[..., :3]).convert("L")); f = g - arr(pic(col[..., :3]).convert("L").filter(ImageFilter.GaussianBlur(9))); f = arr(pic(f + .5).filter(ImageFilter.GaussianBlur(.7))) - .5; dx = np.roll(f, 1, 1) - np.roll(f, -1, 1); dy = np.roll(f, -1, 0) - np.roll(f, 1, 0); n = np.stack([dx * k * 4, dy * k * 4, np.ones_like(f)], -1); return n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5
+    g = arr(pic(col[..., :3]).convert("L")); f = g - arr(pic(col[..., :3]).convert("L").filter(ImageFilter.GaussianBlur(9 * K))); f = arr(pic(f + .5).filter(ImageFilter.GaussianBlur(.7 * K ** .5))) - .5; dx = np.roll(f, 1, 1) - np.roll(f, -1, 1); dy = np.roll(f, -1, 0) - np.roll(f, 1, 0); n = np.stack([dx * k * 4 * K, dy * k * 4 * K, np.ones_like(f)], -1); return n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5
 
 
 def save(name, col, nor, rough):
@@ -30,12 +30,12 @@ k = arr(im(T + "hair_short02_dye.png", "RGBA").resize((N // 2, N // 2), Image.LA
 for f, x0 in (("hair_elvs_reverse_french_braid_bun_dye", .5), ("hair_short04_dye", .75)): k = arr(im(T + f + ".png", "RGBA").resize((N // 4, N // 4), Image.LANCZOS)); a[:N // 4, int(x0 * N):int(x0 * N) + N // 4] = k; print(f, "covers", k[..., 3].mean().round(2))
 rs = np.random.default_rng(4); half = int(N * .5); yy = np.linspace(0, 1, N)[:, None]                                          # single hairs: light and dark, and gaps that open toward the tips
 def hairs(step, bend): c = rs.random(half // step + 4); x = np.arange(half)[None] / step + 1 + bend * np.sin(yy * 5 + np.arange(half)[None] * .013); i = np.floor(x).astype(int) % len(c); f = x - np.floor(x); f = f * f * (3 - 2 * f); return c[i] * (1 - f) + c[(i + 1) % len(c)] * f
-fine = hairs(3, 1.2) * .5 + hairs(7, .8) * .32 + hairs(17, .5) * .18; a[:, :half, :3] *= (.45 + fine * 1.1)[..., None]; a[:, :half, 3] *= (fine > (np.clip(yy - .35, 0, 1) * .62 + .04))
-sol = a[..., 3:] > .2; g = a[..., :3].mean(-1, keepdims=True); g = np.where(sol, np.clip((g - arr(pic(np.repeat(g, 3, 2)).filter(ImageFilter.GaussianBlur(14))).mean(-1, keepdims=True)) * 2.4 + .62, .12, 1), .6); save("hair", np.concatenate([np.repeat(g, 3, 2), a[..., 3:]], 2), relief(g.repeat(3, 2), 2.), .42)
+fine = hairs(4, 1.2) * .42 + hairs(9, .8) * .33 + hairs(26, .5) * .25; a[:, :half, :3] = (.55 + fine * .9)[..., None]; a[:, :half, 3] = (fine > (np.clip(yy - .42, 0, 1) * 1.15 + .10)) * np.clip((1 - yy) * 40, 0, 1)
+sol = a[..., 3:] > .2; g = a[..., :3].mean(-1, keepdims=True); g = np.where(sol, np.clip((g - arr(pic(np.repeat(g, 3, 2)).filter(ImageFilter.GaussianBlur(14 * K))).mean(-1, keepdims=True)) * 1.5 + .62, .12, 1), .6); save("hair", np.concatenate([np.repeat(g, 3, 2), a[..., 3:]], 2), relief(g.repeat(3, 2), 1.2), .42)
 a = np.full((N, N, 3), .5, np.float32); h = N // 2; a[:h, :h] = arr(im(T + "eyes_grey.png", "RGBA").convert("RGB").resize((h, h), Image.LANCZOS)); a[:h, h:] = arr(im(T + "eyes_brownlight.png", "RGBA").convert("RGB").resize((h, h), Image.LANCZOS)); a[h:, h:] = arr(im(T + "outfit_shoes02.jpg").resize((h, h), Image.LANCZOS)); a[h:, :h] = arr(im(T + "outfit_shoes04.jpg").resize((h, h), Image.LANCZOS)); r = np.full((N, N), .5, np.float32); r[:h] = .08; n = relief(a); n[:h, :, :2] = .5; save("eyes", a, n, r)
 # Weaves are kept light and grey, so one cloth can be dyed any colour.
 for name, f, spread in (("velvet", "velour_velvet", 1.), ("jacquard", "quatrefoil_jacquard_fabric", 3.2), ("linen", "rough_linen", 1.), ("wool", "poly_wool_herringbone", 1.), ("leather", "brown_leather", 1.), ("floral", "floral_jacquard", 2.6), ("satin", "crepe_satin", 1.), ("hessian", "hessian_230", 1.)):
-    d = P + f + "/"; c = arr(im(d + "col.jpg").resize((N, N), Image.LANCZOS)); g = c.mean(-1, keepdims=True); g = np.clip((g - g.mean()) * spread / max(g.mean(), .12) * .55 + .72, .05, 1); r = arr(im(d + "rough.jpg", "L").resize((N, N), Image.LANCZOS)) if os.path.exists(d + "rough.jpg") else .8; save(name, np.repeat(g, 3, 2), arr(im(d + "nor.jpg").resize((N, N), Image.LANCZOS)), r)
+    d = P + f + "/"; more = lambda s, was: next(iter(glob.glob(f"assets/raw/finer/{f}/*_{s}_2k.jpg")), d + was); c = arr(im(more("diff", "col.jpg")).resize((N, N), Image.LANCZOS)); g = c.mean(-1, keepdims=True); g = np.clip((g - g.mean()) * spread / max(g.mean(), .12) * .55 + .72, .05, 1); r = arr(im(more("rough", "rough.jpg"), "L").resize((N, N), Image.LANCZOS)) if os.path.exists(d + "rough.jpg") else .8; save(name, np.repeat(g, 3, 2), arr(im(more("nor_gl", "nor.jpg")).resize((N, N), Image.LANCZOS)), r)
 
 # things people carry, nine to a sheet
 import json

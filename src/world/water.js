@@ -87,6 +87,7 @@ export function buildWater(stage, V, ground, wind, stream) {
   }, this_ = { end: -1 };
   let bx = 1e9, bz = 0, distance = 1e9; const box = new THREE.Vector3();
   return {
+    fit(now) { mirror.reflector.resolutionScale = now.mirror; },                // the reflection sharpens with the picture
     mesh: near, far, mirror, level, reaches: [], falls: [], get distance() { return distance; },
     pick(x, z, force) {
       if (!force && Math.hypot(x - bx, z - bz) < 14) return; bx = x; bz = z;

@@ -5,7 +5,7 @@ import { Quaternion, Vector3 } from 'three/webgpu';
 
 // Who runs into whom: thatch passes through thatch, everything else meets.
 const group = (is, meets) => (is << 16) | meets, STILL = group(1, 15), HARD = group(2, 15), SOFT = group(4, 11), YOU = group(8, 6);
-const CELLS = 60, SPAN = 90, MOST = 72, v = new Vector3(), q = new Quaternion();
+const CELLS = 60, SPAN = 90, MOST = 180, v = new Vector3(), q = new Quaternion();
 let R = null;
 
 export class Bodies {

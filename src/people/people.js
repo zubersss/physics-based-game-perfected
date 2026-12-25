@@ -6,8 +6,9 @@ import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, var
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
+import { detail } from '../engine/detail.js';
 
-const TURNS = 192, WIDE = 196, ROOM = 128, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
+const TURNS = 192, WIDE = 196, ROOM = 220, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
 
 const m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4(), SAW = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0))), chin = new THREE.Vector3(), dir = new THREE.Vector3(), v4 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3(), v3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
 
@@ -88,7 +89,7 @@ export class People {
     for (const it of this.all) {
       const { pose, row } = it, o = row * S, m = pose.mat, x = pose.x, y = pose.y, z = pose.z; if (it.hidden) { it.first = true; continue; }
       if (m.length <= L4) d4.set(m, o); else { d4.set(m.subarray(0, L4), o); d4.set(m.subarray(L4), o + S); } if (it.tilt) this.tip(row, it.tilt); d4[o + L4] = x; d4[o + L4 + 1] = y; d4[o + L4 + 2] = z; if (it.first) was.set(d4.subarray(o, o + (m.length <= L4 ? S : 2 * S)), o);
-      const d = Math.hypot(x - C.x, z - C.z, y + 1 - C.y), lv = it.level = d < NEAR[0] ? 0 : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3; it.ball.center.set(x, y + 0.95, z); const seen = !frustum || frustum.intersectsSphere(it.ball); if (seen) this.draw(it.who, lv, row); if (d < 26) this.draw(it.who, 2, row, true);
+      const d = Math.hypot(x - C.x, z - C.z, y + 1 - C.y), more = detail.now.reach, lv = it.level = d < NEAR[0] * more ? 0 : d < NEAR[1] * more ? 1 : d < NEAR[2] * more ? 2 : 3; it.ball.center.set(x, y + 0.95, z); const seen = !frustum || frustum.intersectsSphere(it.ball); if (seen) this.draw(it.who, lv, row); if (d < 26) this.draw(it.who, 2, row, true);
       for (const t of it.tools) { if (d > 60) continue; this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
       it.first = false;
     }

@@ -15,6 +15,7 @@ import { Solids } from './solids.js';
 import { Wind } from '../sim/wind.js';
 import { Stream } from '../sim/stream.js';
 import { Bits, KIND } from '../sim/bits.js';
+import { detail } from '../engine/detail.js';
 
 const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -62,11 +63,12 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
     async travel(wx, wz, yaw = null) { const p = it.here(wx, wz), c = stage.camera; c.position.x = p.x; c.position.z = p.z; if (yaw !== null) c.rotation.set(0, yaw, 0, 'YXZ'); ground.update(c, 0); await it.ready(); c.position.y = land.height(c.position.x, c.position.z) + 1.62; it.update(0, true); },
     // Lets go of everything this map holds, so another can be loaded in its place.
     close() {
-      ground.close(); light.close(); for (const t of [places.pieces.mids, places.pieces.now, places.pieces.before]) t.dispose(); water.mirror.dispose?.(); wind.dispose(); stream.dispose(); bits.dispose();
+      it.unfit(); ground.close(); light.close(); for (const t of [places.pieces.mids, places.pieces.now, places.pieces.before]) t.dispose(); water.mirror.dispose?.(); wind.dispose(); stream.dispose(); bits.dispose();
       for (const o of [...stage.scene.children]) if (!before.has(o)) { o.traverse((q) => { q.geometry?.dispose(); for (const m of [q.material ?? []].flat()) m.dispose(); }); stage.scene.remove(o); }
       stage.scene.backgroundNode = stage.scene.fogNode = null; V.dispose(); stage.dropPipelines();
     },
   };
+  const fit = (now) => { trees.fit(now); light.fit(now); water.fit(now); grass.field.fit(now.grass); fallen.field.fit(now.fallen); lx = 1e9; }; it.unfit = detail.on(fit); fit(detail.now);
   it.solids = new Solids(it); lens.origin.value.set(0, 0); await ground.open(ex, ez);
   return it;
 }

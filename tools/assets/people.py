@@ -217,22 +217,34 @@ def beard(P, sheet_uv, rng, length=.24, n=150):
     W = np.concatenate(W); return P.add("beard", np.concatenate(co), F, U, np.clip(W, 0, 1), "hair", 6, levels=(1, 1, .9, .7))
 
 
-def locks(P, sheet_uv, rng, tint, n=250, length=.40, name="hair", part=.012, bones=("hair1", "hair2")):
-    """Long hair combed back over the skull from a parting, lock by lock."""
+def locks(P, sheet_uv, rng, tint, n=420, length=.42, name="hair", part=.012, bones=("hair1", "hair2"), strands=54):
+    """Long hair combed back over the skull from a parting. Every lock leans toward the nearest of a few leading ones, so it falls in soft, wavy strands."""
     from mathutils.kdtree import KDTree
     N = P.normals(); p = P.p[:13380]; J = P.J["head"]; head = np.nonzero(P.W[:13380, BONES.index("head")] > .5)[0]; top = p[head, 1].max(); mid = np.array([0, (top + J[1] + .06) / 2, p[head, 2].mean()]); face = p[head, 2].max(); tree = KDTree(13380); [tree.insert(q, i) for i, q in enumerate(p)]; tree.balance()
-    scalp = head[(p[head, 1] > top - .135 + np.clip(p[head, 2] - mid[2], -.1, .2) * .95) & (p[head, 2] < face - .035) & ~((p[head, 2] > mid[2] + .01) & (p[head, 1] < top - .085))]; co, F, U, W = [], [], [], []; b = [P.bones.index(x) for x in bones]; hd = BONES.index("head"); total = 0
-    for k in range(n):
-        i = rng.choice(scalp); L = length * rng.uniform(.72, 1.08); at = p[i] + N[i] * rng.uniform(.004, .013); s = np.sign(at[0] - part) or 1; d = np.array([s * .5, .12, -.55]); wide = rng.uniform(.013, .022); u0 = rng.uniform(.02, .80); seg = 9; pts = []; gap = rng.uniform(.006, .020)
-        ahead = np.clip((p[i, 2] - mid[2] + .02) / .09, 0, 1)
-        for j in range(seg + 1):
-            t = j / seg; q, m, _ = tree.find(at); n0 = N[m]; on = at[1] > J[1] - .02; fall = np.clip(t * 2.2, 0, 1); want = np.array([s * (.15 + .75 * ahead), -.25, -.75]) * (1 - fall) + np.array([0, -1., -.10]) * fall + rng.normal(0, .06, 3)
-            if on: want = want - n0 * (want @ n0)                             # combed flat along the skull
-            d = d * .35 + want / (np.linalg.norm(want) + 1e-9) * .65; d /= np.linalg.norm(d); side = np.cross(d, n0 if on else [0, 0, -1.]); side /= np.linalg.norm(side) + 1e-9; w = wide * (.5 + .5 * min(1, t * 3)) * (1 - .7 * t ** 3); pts += [at - side * w, at + side * w]; at = at + d * L / seg
-            q, m, _ = tree.find(at); lie = (at - np.array(q)) @ N[m]; low = at[1] < J[1] - .06; room = gap + (.036 if low else 0)
-            if lie < room or (not low and at[1] > J[1] + .01 and lie < .06): at = at + N[m] * (room - lie)
-        pts = np.array(pts); t = np.clip((J[1] + .05 - pts[:, 1]) / .34, 0, 1); w = np.zeros((len(pts), len(P.bones))); w[:, hd] = np.clip(1 - t * 3, 0, 1); w[:, b[1]] = np.clip(t * 2 - 1, 0, 1); w[:, b[0]] = 1 - w[:, hd] - w[:, b[1]]; co.append(pts); W.append(np.clip(w, 0, 1))
-        for j in range(seg): v = lambda t: 1 - t * .97; F.append([total + 2 * j, total + 2 * j + 1, total + 2 * j + 3, total + 2 * j + 2]); U.append([sheet_uv(u, vv) for u, vv in ((u0, v(j / seg)), (u0 + .18, v(j / seg)), (u0 + .18, v((j + 1) / seg)), (u0, v((j + 1) / seg)))])
+    scalp = head[(p[head, 1] > top - .135 + np.clip(p[head, 2] - mid[2], -.1, .2) * .95) & (p[head, 2] < face - .035) & ~((p[head, 2] > mid[2] + .01) & (p[head, 1] < top - .085))]; seg = 11; ease = lambda t: t * t * (3 - 2 * t)
+    def soft(at): near = tree.find_n(at, 10); d = np.array([q[2] for q in near]); w = 1 / (d + .006); w /= w.sum(); m = (N[[q[1] for q in near]] * w[:, None]).sum(0); return m / np.linalg.norm(m), min(((at - np.array(q[0])) @ N[q[1]]) for q in near[:3])
+    def even(line, times=4):
+        for _ in range(times): line[1:-1] = line[1:-1] * .5 + (line[:-2] + line[2:]) * .25
+        return line
+    def fall(root, L, gap, side, turn, off=0):
+        at = p[root] + N[root] * gap + off; ahead = np.clip((at[2] - mid[2] + .02) / .09, 0, 1); line, out = [at], []; d = None
+        for j in range(seg):
+            t = j / seg; m, lie = soft(at); on = np.clip((at[1] - J[1] + .02) / .07, 0, 1); down = ease(min(1, t * 2.4)); want = np.array([side * (.10 + .85 * ahead), -.15, -.9]) * (1 - down) + np.array([math.sin(turn + t * 7) * .20, -1., math.cos(turn * 1.7 + t * 6) * .10 - .05]) * down; out.append(m)
+            want = want - m * (want @ m) * on; want /= np.linalg.norm(want) + 1e-9; d = want if d is None else d * .45 + want * .55; d /= np.linalg.norm(d); at = at + d * L / seg; m, lie = soft(at); room = gap + .032 * np.clip((J[1] - .02 - at[1]) / .08, 0, 1)
+            if lie < room: at = at + m * (room - lie)
+            elif lie < .06: at = at + m * (room - lie) * .7 * (1 - down) * on
+            line.append(at)
+        return even(np.array(line)), even(np.array(out + [m]))
+    lead = [rng.choice(scalp)]                                                    # leading locks, spread evenly
+    for _ in range(strands - 1): d = np.min([np.linalg.norm(p[scalp] - p[i], axis=1) for i in lead], 0); lead.append(scalp[d.argmax()])
+    which = lambda x: np.sign(x - part) or 1; turns = rng.uniform(0, 6.28, strands); leads = [fall(i, length * rng.uniform(.88, 1.06), .012, which(p[i, 0]), turns[k])[0] for k, i in enumerate(lead)]
+    near = np.sort(np.linalg.norm(p[scalp][:, None] - p[scalp][None], axis=2), 1)[:, 4]; roots = rng.choice(scalp, n, p=near ** 2 / (near ** 2).sum()); wide_of = dict(zip(scalp, near))       # as many to every patch of skin, however fine its mesh
+    order = np.argsort([p[i, 1] for i in roots]); co, F, U, W = [], [], [], []; b = [P.bones.index(x) for x in bones]; hd = BONES.index("head"); total = 0
+    for rank, k in enumerate(order):                                              # the lowest first, so that higher ones lie over them
+        i = roots[k]; own, out = fall(i, length * rng.uniform(.80, 1.05), .004 + .016 * rank / n + rng.uniform(0, .004), which(p[i, 0]), turns[int(np.argmin([np.linalg.norm(p[q] - p[i]) for q in lead]))], (lambda o: o - N[i] * (o @ N[i]))(rng.normal(0, .5, 3) * wide_of[i])); g = leads[int(np.argmin([np.linalg.norm(p[q] - p[i]) for q in lead]))]; t = np.linspace(0, 1, seg + 1); pull = (ease(np.clip((t - .12) / .8, 0, 1)) * rng.uniform(.45, .85))[:, None]; loose = rng.normal(0, .010, 3)
+        line = own * (1 - pull) + (g + loose + out * .012 * (rank / n)) * pull; along = np.gradient(line, axis=0); along /= np.linalg.norm(along, axis=1, keepdims=True) + 1e-9; roll = rng.normal(0, .30) * ease(t)[:, None]; side = np.cross(along, out); side /= np.linalg.norm(side, axis=1, keepdims=True) + 1e-9; side = side * np.cos(roll) + out * np.sin(roll); wide = rng.uniform(.012, .020) * (.55 + .45 * np.minimum(1, t * 4)) * (1 - .45 * t ** 2.5)
+        pts = np.stack([line - side * wide[:, None], line + side * wide[:, None]], 1).reshape(-1, 3); u0 = rng.uniform(.02, .82); s = np.clip((J[1] + .05 - pts[:, 1]) / .34, 0, 1); w = np.zeros((len(pts), len(P.bones))); w[:, hd] = np.clip(1 - s * 3, 0, 1); w[:, b[1]] = np.clip(s * 2 - 1, 0, 1); w[:, b[0]] = 1 - w[:, hd] - w[:, b[1]]; co.append(pts); W.append(np.clip(w, 0, 1))
+        for j in range(seg): v = lambda t: 1 - t * .985; F.append([total + 2 * j, total + 2 * j + 1, total + 2 * j + 3, total + 2 * j + 2]); U.append([sheet_uv(u, vv) for u, vv in ((u0, v(j / seg)), (u0 + .16, v(j / seg)), (u0 + .16, v((j + 1) / seg)), (u0, v((j + 1) / seg)))])
         total += len(pts)
     return P.add(name, np.concatenate(co), F, U, np.concatenate(W), "hair", tint, levels=(1, 1, .8, .6))
 
@@ -367,8 +379,10 @@ def magus():
         d = c - neck; d[1] = 0; r = np.linalg.norm(d)
         if d[2] > .02 or c[1] > neck[1] + .11 or r < 1e-4: continue
         d /= r; hit = over.ray_cast(Vector(neck * [1, 0, 1] + d * .5 + [0, c[1], 0]), Vector(-d), .5)
-        if hit[0] and .5 - hit[3] > r - .008: c += d * min(.07, .5 - hit[3] - r + .008 + .010 * (i // 20 % 5) / 5); moved += 1
-    print("hair laid over the cowl:", moved, "points")
+        if hit[0] and .5 - hit[3] > r - .008: c += d * min(.07, .5 - hit[3] - r + .008 + .010 * (i // 24 % 5) / 5); moved += 1
+    c = hair["co"].reshape(-1, 12, 2, 3)
+    for _ in range(3): c[:, 3:-1] = c[:, 3:-1] * .5 + (c[:, 2:-2] + c[:, 4:]) * .25
+    hair["co"] = c.reshape(-1, 3); print("hair laid over the cowl:", moved, "points")
     remap(P.wear("eyebrows_eyebrow009", "hair", 7, "brows"), lambda u, v: [.5 + u * .25, .5 + v * .25]); remap(P.wear("eyes_low-poly", "eyes", 4, "eyes"), lambda u, v: [u * .5, .5 + v * .5]); remap(P.wear("eyelashes_eyelashes01", "hair", 7, "lashes"), lambda u, v: [.75 + u * .25, .5 + v * .25]); beard(P, hairuv, rng)
     # weave runs at its true size; borders are brocade
     robe = next(q for q in P.parts if q["name"] == "robe"); trim = robe["kind"] == 1; comp = islands(len(robe["co"]), robe["faces"]); sash = np.array([(comp == comp[f[0]]).sum() for f in robe["faces"]]); thin_one = sash == sash.min(); P.parts.remove(robe)
@@ -558,5 +572,5 @@ if __name__ == "__main__":
     for q in P.parts:                                                        # hair is lit as one soft mass, not card by card
         if q["name"] in ("hair", "cap") or q["name"].startswith("hair"): mid = P.J["head"] + [0, .09, .0]; o = q["co"] - mid; o[:, 1] = np.where(o[:, 1] < 0, o[:, 1] * .25, o[:, 1]); o /= np.linalg.norm(o, axis=1, keepdims=True) + 1e-9; q["N"] = o * .8 + q["N"] * np.sign((o * q["N"]).sum(1, keepdims=True) + 1e-9) * .35; q["N"] /= np.linalg.norm(q["N"], axis=1, keepdims=True)
     print({q["name"]: len(q["tri"]) for q in P.parts}); import pickle; pickle.dump(dict(parts=P.parts, bones=P.bones, parent=P.parent, J=P.J, tips=P.tips, chains=P.chains), open(f".cache/{who}.pkl", "wb"))
-    total = sum(len(q["tri"]) for q in P.parts); levels = (.46, .235, .09, .03) if who == "magus" else [w / total for w in (11000, 4600, 1700, 600)]
+    total = sum(len(q["tri"]) for q in P.parts); levels = (.9, .5, .2, .06) if who == "magus" else [w / total for w in (24000, 11000, 2600, 900)]
     out, info = pack(P, levels, who); info["tint"] = TINT[who] if who in TINT else [FOLK[who]["tint"].get(k, [1, 1, 1]) for k in DYE]; np.savez(WORK + f"people_{who}.npz", **out); json.dump(info, open(WORK + f"people_{who}.json", "w"))

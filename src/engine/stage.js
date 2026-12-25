@@ -5,22 +5,20 @@ import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoot
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+import { detail, Governor, RUNGS, FIRST } from './detail.js';
 
 // The packed colour buffer has no alpha channel, so three.js would leave alpha
 // out of every shader, and see-through surfaces need it to blend.
 const outputType = THREE.NodeBuilder.prototype.getOutputType;
 THREE.NodeBuilder.prototype.getOutputType = function (i) { const t = outputType.call(this, i); return t === 'vec3' ? 'vec4' : t; };
 
-export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
-// Share of output lines actually drawn; the picture rebuild fills in the rest.
-// A cool phone with time to spare draws more of them, up to BEST_SCALE.
-export const FULL_SCALE = 0.65, LOW_SCALE = 0.45, BEST_SCALE = 0.85;
+// The one limit left: a frame has to be ready when the next is due. How much is
+// drawn in that time is for the phone to say, see detail.js.
+export const LIMITS = { fps: 30, frameMs: 33 };
 
-// The most pixels the finished picture may have. Counting pixels, not lines,
-// keeps the cost the same in a very wide window as in full screen. The phone's
-// own scaler covers the last step to its panel. In full screen on an S23 Ultra
-// this is about 2310 x 1080.
-const MAX_OUTPUT_PIXELS = 2_500_000;
+// The finished picture has as many dots as the screen, except on the plainest
+// step: there it has this many, and the phone's own scaler does the rest.
+const PLAIN_PIXELS = 2_500_000;
 
 // The painter's hand, and his eye. What is near is drawn crisp: each point is
 // set off against its four neighbours, as far as it can be without a halo.
@@ -81,7 +79,7 @@ export class Stage {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38.3, 2, 0.12, 9000);
-    this.renderScale = FULL_SCALE;
+    this.points = RUNGS[FIRST][1]; this.renderScale = 0.65;
     this.shafts = false;
     this.pipelines = new Map();
     this.grain = uniform(0);
@@ -110,7 +108,7 @@ export class Stage {
     this.packed = this.webgpu && this.device.features.has('rg11b10ufloat-renderable');
     this.timer = new THREE.GPUTimer(r);
     this.resize();
-    addEventListener('resize', () => this.resize());
+    addEventListener('resize', () => this.resize()); detail.on(() => this.resize());
     return this;
   }
 
@@ -132,14 +130,19 @@ export class Stage {
   }
 
   resize() {
-    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt(MAX_OUTPUT_PIXELS / (w * h))));
-    this.renderer.setSize(w, h, false);
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = this.ratio(detail.now.panel); this.shafts = detail.now.shafts; if (this.rays) this.rays.resolutionScale = detail.now.rays;
+    if (ratio !== this.renderer.getPixelRatio() || w !== this.wide || h !== this.tall) { this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false); } this.wide = w; this.tall = h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.offscreen?.dispose();
-    this.offscreen = null;
+    this.offscreen = null; this.draws(this.points);
   }
+  ratio(panel) { const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight); return panel ? devicePixelRatio : Math.min(devicePixelRatio, Math.sqrt(PLAIN_PIXELS / (w * h))); }
+  // Draw this many million points of the picture, or all of it if it has fewer.
+  scaleFor(points) { const [w, h] = this.outputSize; return Math.min(1, Math.sqrt(points * 1e6 / (w * h))); }
+  draws(points) { this.points = points; this.renderScale = +this.scaleFor(points).toFixed(3); }
+  // How many points a rung really comes to on this screen.
+  drawn(points, step) { const r = this.ratio(step > 0), all = this.canvas.clientWidth * this.canvas.clientHeight * r * r; return Math.min(points * 1e6, all); }
 
   // An off-screen copy of the display buffer. The speed test draws into it so
   // that the screen's refresh rate cannot hide the true cost of a frame.
@@ -183,7 +186,7 @@ export class Stage {
 
     if (this.shafts) {
       const rays = godrays(depth, this.camera, this.sun);
-      rays.resolutionScale = 0.33;
+      rays.resolutionScale = detail.now.rays; this.rays = rays;
       rays.raymarchSteps.value = 24;
       rays.density.value = 0.5;
       rays.maxDensity.value = 0.35;
@@ -254,7 +257,7 @@ export class Stage {
   }
 }
 
-// Calls `step(dt)` at a steady 30 a second on any screen refresh rate.
+// Calls `step(dt)` at a steady 30 or 60 a second on any screen refresh rate.
 //
 // At most two frames may be waiting on the graphics chip. Without that cap a
 // browser will happily accept 30 frames a second while the chip falls seconds
@@ -262,38 +265,19 @@ export class Stage {
 // "caught up", which would only make a stutter worse.
 const MAX_WAITING = 2;
 
-// A hot phone draws about half as fast again as a cool one. When the graphics
-// chip nears its limit this draws a little more coarsely, and goes back once
-// there is clear room. It watches the chip's own working time: frames that come
-// late for other reasons would not come sooner for being drawn coarser.
-const HIGH = 25.5, LOW = 19.5, SPARE = 16.5;
-export class Governor {
-  constructor(stage) { this.stage = stage; this.reset(); }
-  reset() { this.stage.renderScale = FULL_SCALE; this.busy = 0; this.changed = 0; this.patience = 12_000; this.raised = false; }
-  finished(sent, now, alone) {
-    if (!alone || now - sent > 250) return;                 // queued behind another frame, or a pause
-    this.busy = this.busy ? this.busy + (now - sent - this.busy) * 0.05 : now - sent;
-    if (!this.changed) this.changed = now;
-    const since = now - this.changed, s = this.stage;
-    if (this.busy > HIGH && since > 2000 && s.renderScale > LOW_SCALE) {
-      if (this.raised) this.patience = Math.min(120_000, this.patience * 2);
-      this.move(-0.05, now); this.raised = false;
-    } else if (this.busy < (s.renderScale < FULL_SCALE - 0.01 ? LOW : SPARE) && since > this.patience && s.renderScale < BEST_SCALE) { this.move(0.05, now); this.raised = true; }
-  }
-  move(by, now) { const s = this.stage; s.renderScale = Math.min(BEST_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.busy = 0; }
-}
-
 export class Pacer {
-  constructor(stage, step, fps = LIMITS.fps) {
+  constructor(stage, step) {
     this.stage = stage;
     this.step = step;
-    this.period = 1000 / fps;
+    this.period = 1000 / LIMITS.fps;
     this.running = false;
     this.waiting = 0;
     this.governor = new Governor(stage);
     this.onSent = null;       // (processor ms) after each frame is handed over
     this.onFinished = null;   // (time) when the graphics chip has finished it
   }
+  // 30 pictures a second, or 60 if the player would rather have it smoother than richer.
+  set fps(n) { this.period = this.governor.period = 1000 / n; this.governor.reset(); }
   start() {
     if (this.running) return;
     this.running = true;
@@ -311,7 +295,7 @@ export class Pacer {
       this.step(Math.min(gap / 1000, 0.1));
       const alone = this.waiting++ === 0, sent = performance.now();
       this.stage.gpuDone().catch(() => {}).then(() => { const now = performance.now(); this.waiting--; this.governor.finished(sent, now, alone); this.onFinished?.(now); });
-      this.onSent?.(performance.now() - t0);
+      const took = performance.now() - t0; this.governor.sent(took); this.onSent?.(took);
     };
     this.id = requestAnimationFrame(tick);
   }

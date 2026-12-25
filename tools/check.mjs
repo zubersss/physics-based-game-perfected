@@ -1,6 +1,6 @@
 // Opens the built page in Chromium with a software graphics chip and checks
 // that it works. It proves the page runs; it says nothing about phone speed.
-//   npm run build && node tools/check.mjs <scene|quick|heat|webgl|shot> [output folder]
+//   npm run build && node tools/check.mjs <scene|quick|heat|room|webgl|shot> [output folder]
 //   views takes: [WxH] [script] [frames]
 //   shot takes: [name] [WxH] [frames] [script to run first]
 import { createRequire } from 'node:module';
@@ -20,7 +20,7 @@ const server = createServer(async (q, s) => {
 const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#webgl' : mode === 'eval' ? '#full' : ''}`;
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
-const small = mode === 'quick' || mode === 'heat' || mode === 'webgl';
+const small = mode === 'quick' || mode === 'heat' || mode === 'room' || mode === 'webgl';
 const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' || mode === 'views' ? { width: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[0], height: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[1] } : { width: +(process.env.PAGE ?? '915x412').split('x')[0], height: +(process.env.PAGE ?? '915x412').split('x')[1] }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
 page.setDefaultTimeout(40000);
 const problems = [];
@@ -112,9 +112,9 @@ if (mode === 'shot') {
   await page.evaluate(() => { for (const id of [1, 2]) window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' })); __magus.settings.open(); });
   await page.screenshot({ path: join(out, 'panel.png') });
 } else {
-  const kind = mode === 'heat' ? 'heat' : 'quick';
-  await page.evaluate((n) => { document.getElementById('enter').click(); __magus.settings.open(); document.querySelector('#settings-body .plain').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, kind === 'heat' ? 2 : 1);
-  await page.waitForSelector('#panel:not([hidden])', { timeout: 100_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
+  const kind = mode === 'heat' || mode === 'room' ? mode : 'quick';
+  await page.evaluate((n) => { document.getElementById('enter').click(); __magus.settings.open(); document.querySelector('#settings-body .plain').click(); document.querySelector(`.pick:nth-child(${n})`).click(); }, ['quick', 'heat', 'room'].indexOf(kind) + 1);
+  await page.waitForSelector('#panel:not([hidden])', { timeout: 400_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
   const run = await page.evaluate(() => __magus.panel.results.at(-1) ?? { failed: __magus.panel.failed });
   if (run.phone) { run.phone.features = run.phone.features?.length; }
   console.log(at(), JSON.stringify(run));

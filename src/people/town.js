@@ -2,6 +2,7 @@
 // there, where things can be done, and what people do together.
 import { Paths, HALF } from './paths.js';
 import { Person, part, any, hash, within, clamp, turn } from './person.js';
+import { detail } from '../engine/detail.js';
 
 const DWELLING = new Set([0, 1, 2, 3, 4, 6, 7, 8, 9]), STALL = 12, WELL = 13, WORKS = new Set(['sweep', 'rake', 'weed', 'scrub', 'sit', 'sew', 'strew', 'hammer', 'dig']);
 
@@ -39,7 +40,7 @@ export class Quarter {
   }
   // Who lives behind which door.
   cast() {
-    const doors = (this.spots.door ?? []).slice().sort((a, b) => hash(a.x * 3.1) - hash(b.x * 3.1)), R = this.roll, h = (k) => hash(this.seed + k * 7.7), { count } = this.plan; if (!doors.length) return; let f = 0; const door = () => doors[f++ % doors.length];
+    const doors = (this.spots.door ?? []).slice().sort((a, b) => hash(a.x * 3.1) - hash(b.x * 3.1)), R = this.roll, h = (k) => hash(this.seed + k * 7.7), count = Math.round(this.plan.count * detail.now.crowd); if (!doors.length) return; let f = 0; const door = () => doors[f++ % doors.length];
     if (count >= 7) { const a = { who: h(1) > 0.5 ? 'smith' : 'miller', door: door(), sweet: true }, b = { who: 'maid', door: door(), sweet: true, mate: a }; R.push(a, b); }
     for (let i = 2; R.length < count; i++) { const d = door(), man = { who: h(i) > 0.5 ? 'smith' : 'miller', door: d }; R.push(man, { who: 'maid', door: d, mate: man }); if (h(i + 40) > 0.3) R.push({ who: 'child', door: d }); if (h(i + 80) > 0.45) R.push({ who: h(i + 120) > 0.5 ? 'granny' : 'elder', door: d }); if (h(i + 160) > 0.7) R.push({ who: 'child', door: d }); }
     R.length = count; if (!R.some((r) => r.who === 'child' && R.indexOf(r) < count) && count > 5) R[count - 1] = { who: 'child', door: R[count - 1].door };

@@ -8,9 +8,9 @@ const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Spher
 
 export class Scatter {
   // make(r, x0, z0, size, out) pushes `stride` numbers a piece; number `scaleAt` is its size.
-  constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1 }) {
+  constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1, room }) {
     Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed, ci: 0, cj: 0 });
-    this.data = new Float32Array(most * stride);
+    this.data = new Float32Array((room ?? most) * stride);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.DynamicDrawUsage);
     this.tiles = new Map(); this.last = [1e9, 0, 9, 9];
     this.geometry = new THREE.InstancedBufferGeometry();
@@ -25,11 +25,12 @@ export class Scatter {
     const key = (i + this.ci) * 65536 + j + this.cj; let t = this.tiles.get(key);
     if (!t) {
       const out = [], x = i * this.tile, z = j * this.tile; this.make(random((i + this.ci) * 7919 + (j + this.cj) * 104729 + this.seed), x, z, this.tile, out); t = new Float32Array(out); for (let k = 0; k < t.length; k += this.stride) { t[k] -= x; t[k + 2] -= z; }
-      this.tiles.set(key, t); if (this.tiles.size > 2600) for (const old of this.tiles.keys()) { this.tiles.delete(old); if (this.tiles.size <= 2100) break; }
+      this.tiles.set(key, t); if (this.tiles.size > 5200) for (const old of this.tiles.keys()) { this.tiles.delete(old); if (this.tiles.size <= 4400) break; }
     }
     return t;
   }
   shift(dx, dz) { this.ci += dx / this.tile; this.cj += dz / this.tile; this.last[0] = 1e9; }
+  fit([reach, most, full]) { this.reach = reach; this.most = Math.min(most, this.data.length / this.stride); this.full = full; this.last[0] = 1e9; }
   forget() { this.tiles.clear(); this.last[0] = 1e9; }
   // Refill the list when the view has moved enough to matter.
   fill(camera, yaw, pitch) {

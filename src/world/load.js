@@ -29,7 +29,7 @@ export async function loadMap(stage, base) {
   Object.entries(SHEETS).forEach(([name, use], i) => {
     const t = tex[name] = textures[i];
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = /ground|rock|wood|build|cliff/.test(name) ? 4 : 1;
+    t.anisotropy = /ground|rock|wood|build|cliff/.test(name) ? 8 : 1;
     t.colorSpace = use === 'colour' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   });
   tex.sky.wrapT = THREE.ClampToEdgeWrapping;

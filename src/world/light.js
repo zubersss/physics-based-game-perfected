@@ -11,7 +11,7 @@ import { SHADOW_LAYER } from './shadows.js';
 export const MOVING_LAYER = 4;
 const movers = { node: null };
 
-const REACH = 34;                                 // half the width of the live shadow, in metres
+const lit = uniform(34);                          // half the width of the live shadow, in metres; see detail.js
 const rgb = (r, g, b) => uniform(new THREE.Color(r, g, b));
 
 // Painting 07: a clear autumn afternoon, sun high on the left.
@@ -71,23 +71,26 @@ export const airLight = (P) => {
 // over, and hills shade whatever lies behind them.
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
-  const t = texture(air.slope, onWindow(positionWorld)), s = mix(1, (corner ? t.level(0) : t).b, smoothstep(REACH * 0.86, REACH * 0.98, m).mul(inReach(positionWorld)));
+  const t = texture(air.slope, onWindow(positionWorld)), s = mix(1, (corner ? t.level(0) : t).b, smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
   return corner ? varying(s) : s;
 };
 const hillShade = () => varying(texture(air.hills, onMap(positionWorld)).level(0).r);
 
+export const skyStep = uniform(0);                    // a sharper sky has this many levels more than the first one
 export const skyAt = (sheet, dir, level = null) => {
   const uv = equirectUV(dir), t = texture(sheet, vec2(uv.x.add(day.skyTurn), clamp(uv.y.oneMinus().mul(2), 0.004, 0.985)));
-  const s = (level === null ? t : t.level(level)).rgb;
+  const s = (level === null ? t : t.level(level ? skyStep.add(level) : 0)).rgb;
   return s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint);
 };
 
 // Two looks into the shadow map where three.js takes five. The pattern turns
 // every frame, and the picture rebuild blends the frames into a soft edge.
 export const flicker = uniform(0), sway = uniform(new THREE.Vector4());        // how far leaf shade has drifted: x, y, and its pace
+const kept = (f) => { const all = new WeakMap(); return (shadow) => { let u = all.get(shadow); if (!u) all.set(shadow, u = uniform(0).onRenderUpdate(() => f(shadow))); return u; }; };
+const breadth = kept((s) => s.camera.right), edge = kept((s) => (s.mapSize.x > 1024 && s.camera.right > 20 ? (s.mapSize.x > 2048 ? 0.026 : 0.035) / s.camera.right : 2.1 / s.mapSize.x));      // five to seven centimetres soft at any size
 const softShadow = Fn(({ depthTexture, shadowCoord: coord, shadow }) => {
-  const w = positionWorld.xz.mul(0.7), wander = vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y).div(float(shadow.camera.right).mul(2)), shadowCoord = coord.add(vec3(wander, 0));
-  const turn = interleavedGradientNoise(screenCoordinate.xy.add(flicker.mul(5.588238))).mul(Math.PI * 2), d = vec2(cos(turn), sin(turn)).mul(2.1 / shadow.mapSize.x);
+  const w = positionWorld.xz.mul(0.7), wander = vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y).div(breadth(shadow).mul(2)), shadowCoord = coord.add(vec3(wander, 0));
+  const turn = interleavedGradientNoise(screenCoordinate.xy.add(flicker.mul(5.588238))).mul(Math.PI * 2), d = vec2(cos(turn), sin(turn)).mul(edge(shadow));
   const look = (o) => texture(depthTexture, shadowCoord.xy.add(o)).compare(shadowCoord.z);
   return look(d).add(look(d.mul(-0.62))).mul(0.5);
 });
@@ -190,7 +193,7 @@ export function buildLight(stage, sheet) {
   sun.color = day.sun.value; sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const c = sun.shadow.camera;
-  c.left = -REACH; c.right = REACH; c.top = REACH; c.bottom = -REACH; c.near = 1; c.far = 260;
+  const R = lit.value; c.left = -R; c.right = R; c.top = R; c.bottom = -R; c.near = 1; c.far = 260;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.filterNode = softShadow;
   sun.shadow.autoUpdate = false;                   // nothing moves the shadows yet, so they are drawn only when the box moves
   sun.shadow.camera.layers.set(SHADOW_LAYER);
@@ -203,13 +206,14 @@ export function buildLight(stage, sheet) {
   const last = new THREE.Vector3(1e9, 0, 0), fwd = new THREE.Vector3();
   const follow = (camera, force) => {
     camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
-    const texel = REACH * 2 / 2048 * 16, x = Math.round((camera.position.x + fwd.x * 22) / texel) * texel, z = Math.round((camera.position.z + fwd.z * 22) / texel) * texel;
+    const R = lit.value, ahead = R - 12, texel = R / 64, x = Math.round((camera.position.x + fwd.x * ahead) / texel) * texel, z = Math.round((camera.position.z + fwd.z * ahead) / texel) * texel;
     if (!force && Math.hypot(x - last.x, z - last.z) < 7) return false;
     last.set(x, 0, z); lightCentre.value.copy(last);
     last.y = camera.position.y - 1.6; lightCentre.value.y = last.y; sun.target.position.copy(last); sun.position.copy(last).addScaledVector(day.toSun.value, 130);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
-    gather?.(camera, last, day.toSun.value, REACH);
+    gather?.(camera, last, day.toSun.value, R);
     return sun.shadow.needsUpdate = true;
   };
-  return { sun, small, follow, track, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); small.shadow.dispose(); movers.node = null; scene.remove(sun, sun.target); } };
+  const fit = ({ shade, near, lit: R }) => { sun.shadow.mapSize.set(shade, shade); small.shadow.mapSize.set(near, near); lit.value = R; c.left = c.bottom = -R; c.right = c.top = R; c.updateProjectionMatrix(); last.x = 1e9; };
+  return { sun, small, follow, fit, track, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); small.shadow.dispose(); movers.node = null; scene.remove(sun, sun.target); } };
 }

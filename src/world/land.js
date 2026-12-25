@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, fract, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach } from './light.js';
 import { SHADOW_LAYER } from './shadows.js';
+import { detail } from '../engine/detail.js';
 
 // One sheet of squares around the eye, half a metre across at your feet and
 // twice as wide with every ring, out to four kilometres. It is cut into eight
@@ -123,12 +124,12 @@ export function buildStones(stage, V, ground) {
   const api = {
     mat, size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
     pick(x, z) {
-      this.stale = false;
+      this.stale = false; const more = detail.now.reach;
       for (const c of cells.values()) {
-        const d = Math.max(0, Math.hypot(c.cx - ground.ox - x, c.cz - ground.oz - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n), lv = L < 0 ? 3 : L;
-        if (d > 95) { c.mesh.visible = c.plain.visible = false; continue; }
-        const g = fetch(c, lv, d), rough = Math.max(2, lv), h = d < 32 ? fetch(c, rough, d + 5) : null; if (g) { c.mesh.geometry = g; c.shown = true; } if (h) { c.plain.geometry = h; c.shaded = true; }
-        c.mesh.visible = !!c.shown; c.plain.visible = !!c.shaded && d < 30; if (d < 26) c.plain.layers.enable(2); else c.plain.layers.disable(2);
+        const d = Math.max(0, Math.hypot(c.cx - ground.ox - x, c.cz - ground.oz - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n * more), lv = L < 0 ? 3 : L;
+        if (d > 95 * more) { c.mesh.visible = c.plain.visible = false; continue; }
+        const g = fetch(c, lv, d), rough = Math.max(2, lv), h = d < 32 * more ? fetch(c, rough, d + 5) : null; if (g) { c.mesh.geometry = g; c.shown = true; } if (h) { c.plain.geometry = h; c.shaded = true; }
+        c.mesh.visible = !!c.shown; c.plain.visible = !!c.shaded && d < 30 * more; if (d < 26) c.plain.layers.enable(2); else c.plain.layers.disable(2);
       }
     },
   };

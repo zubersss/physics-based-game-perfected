@@ -5,7 +5,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
 
-const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, AT_ONCE = 26;
+const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, AT_ONCE = 48;
 const a = new Vector3(), b = new Vector3(), q = new Quaternion(), qi = new Quaternion(), rnd = (n = 1) => (Math.random() - 0.5) * 2 * n, clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // The main directions of a cloud of points: a box that lies along the piece.

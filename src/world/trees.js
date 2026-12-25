@@ -1,13 +1,14 @@
 // Trees and shrubs. Up close: scanned wood with thousands of leaf twigs on it.
-// Past `FAR` metres: a picture of the same tree, all drawn in one go.
+// Farther off: a picture of the same tree, all drawn in one go.
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
 import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
+import { detail } from '../engine/detail.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
 
-const FAR = 46, STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
+const NEARBY = 46, far = uniform(NEARBY), STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
 // gold, orange, red, green
 const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
@@ -66,7 +67,7 @@ export function buildTrees(stage, V, ground, wind) {
   for (const k of KINDS) {
     const bare = [0, 1, 2, 3].map((L) => { const g = V.shape(`${k}${L}`); return { attributes: g.attributes, index: g.index }; });
     const set = (L, layer, room) => [new Batch(scene, bare[L], woodMat, { layer, room, name: 'wood' }), new Batch(scene, crown[k], leafMat, { layer, room, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L], name: 'leaves' })];
-    lists[k] = { eye: [0, 1, 2, 3].map((L) => set(L, 0, 64)), mirror: set(2, 2, 16) };
+    lists[k] = { eye: [0, 1, 2, 3].map((L) => set(L, 0, 64 + 64 * L)), mirror: set(2, 2, 16) };
   }
   const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
 
@@ -86,7 +87,7 @@ export function buildTrees(stage, V, ground, wind) {
   ground.on('drop', (t) => { byTile.delete(t); relist(); });
   ground.on('shift', (dx, dz) => { for (const p of plants) { p.x -= dx; p.z -= dz; p.matrix.elements[12] -= dx; p.matrix.elements[14] -= dz; p.ball.center.x -= dx; p.ball.center.z -= dz; } for (const p of extra) p.shift(dx, dz); woods.stale = true; });
 
-  // --- pictures: every tree past FAR, and the woods to the horizon ----------
+  // --- pictures: every tree farther off, and the woods to the horizon ----------
   // Past the fine ground the same woods go on in wider and wider squares, one
   // larger picture for each.
   const WOODS = [{ cell: 11.5, from: 186, to: 430 }, { cell: 23, from: 415, to: 960 }, { cell: 50, from: 930, to: 2300 }, { cell: 112, from: 2230, to: 5200 }], ROOM = 13000, COLS = 8;
@@ -129,11 +130,11 @@ export function buildTrees(stage, V, ground, wind) {
     },
   };
   const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), eye = lens.eye;               // the real eye, also while the reflection is drawn
-  const code = K.x, band = floor(code.div(8)), kindOf = floor(code.mod(8).div(4)), leaf4 = code.mod(4), bands = uniformArray([new THREE.Vector2(FAR, 196), ...WOODS.map((w) => new THREE.Vector2(w.from, w.to))], 'vec2'), tones = uniformArray(TINT.map((c) => new THREE.Vector3(...c)), 'vec3');
+  const code = K.x, band = floor(code.div(8)), kindOf = floor(code.mod(8).div(4)), leaf4 = code.mod(4), bands = uniformArray([new THREE.Vector2(NEARBY, 196), ...WOODS.map((w) => new THREE.Vector2(w.from, w.to))], 'vec2'), tones = uniformArray(TINT.map((c) => new THREE.Vector3(...c)), 'vec3');
   const to = eye.sub(A.xyz), away0 = length(to.xz), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.y), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
   // Each band of woods grows out of the ground as the one before it ends.
   const span = bands.element(int(band)), wake = smoothstep(span.x, span.x.mul(1.05), away0).mul(smoothstep(span.y, span.y.mul(0.955), away0)), mirrored = step(0.05, length(cameraPosition.sub(eye)));
-  const own = mix(step(FAR, away0), step(13, away0), mirrored).mul(smoothstep(span.y, span.y.mul(0.955), away0)), Aw = A.w.mul(select(band.lessThan(0.5), own, wake));
+  const own = mix(step(far, away0), step(13, away0), mirrored).mul(smoothstep(span.y, span.y.mul(0.955), away0)), Aw = A.w.mul(select(band.lessThan(0.5), own, wake));
   const cell = kindOf.mul(16).add(leaf4.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
   const right = vec3(dir.y, 0, dir.x.negate()), fq = positionGeometry.xy;
   const fuv = varying(vec2(cx.add(fq.x.mul(0.98)).add(0.5).div(8), cy.add(1).sub(fq.y.mul(0.98).add(0.005)).div(4)));
@@ -143,8 +144,8 @@ export function buildTrees(stage, V, ground, wind) {
   const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(110, 700, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw), far = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
-  farMat.positionNode = placed(far(wind.time), far(wind.was));
+  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
+  farMat.positionNode = placed(stands(wind.time), stands(wind.was));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 
   return {
@@ -154,13 +155,15 @@ export function buildTrees(stage, V, ground, wind) {
     // Which trees are near enough to be real, and how finely. Runs when the eye
     // has moved a step or so.
     pick(x, z) {
-      close = [];
+      close = []; const more = detail.now.reach, FAR = NEARBY * more;
       for (const p of this.all()) {
-        const dx = p.x - x, dz = p.z - z, reach = p.picture ? FAR : 40; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
+        const dx = p.x - x, dz = p.z - z, reach = p.picture ? FAR : 40 * more; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
         const d = Math.sqrt(dx * dx + dz * dz); p.near = d < reach; p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
-        const L = STEPS[p.t.kind].findIndex((s) => d < s); p.level = L < 0 ? 3 : L; close.push(p);
+        const L = STEPS[p.t.kind].findIndex((s) => d < s * more); p.level = L < 0 ? 3 : L; close.push(p);
       }
     },
+    // More or less of everything, see detail.js. A crown close by has as many leaves as the step allows, and the more there are the smaller each.
+    fit(now) { far.value = NEARBY * now.reach; bands.array[0].x = far.value; for (const k of KINDS) { const b = lists[k].eye[0][1]; b.geometry.setDrawRange(0, Math.round(crown[k].all * now.crowns) * 6); b.grow = GROW[0] * Math.sqrt(SHARE[0] / now.crowns); } },
     // Every near tree is a spring in the wind: slow and heavy when tall.
     blow(dt) {
       let most = 0;

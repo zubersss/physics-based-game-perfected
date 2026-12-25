@@ -7,7 +7,7 @@ import { Fn, If, Loop, instancedArray, instanceIndex, uniform, uniformArray, tex
 import { surface, placed, airLight, groundHeight, hazeNode, day, lens } from '../world/light.js';
 
 export const KIND = { leaf: 0, splinter: 1, straw: 2, chip: 3, dust: 0, spray: 1, mist: 2, smoke: 3, spark: 4, snow: 5, flame: 6, glint: 7 };
-const TOSSES = 10, CROWNS = 24, FALLING = 900, RIDING = 420, SOLID = 3072, SOFT = 1792;
+const TOSSES = 10, CROWNS = 24, FALLING = 1400, RIDING = 800, SOLID = 7168, SOFT = 4096;
 const four = (n) => { const a = Array.from({ length: n }, () => new THREE.Vector4()); return { list: a, node: uniformArray(a, 'vec4') }; };
 
 export class Bits {

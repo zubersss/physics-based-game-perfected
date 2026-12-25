@@ -1,9 +1,11 @@
 // The speed tests. Both draw the real valley, never a stand-in.
 import { saturate, timeProcessor, phoneFacts, battery, refreshMs, median, percentile, TIMES, Stopped } from './measure.js';
-import { LIMITS, FULL_SCALE, LOW_SCALE } from '../engine/stage.js';
+import { LIMITS } from '../engine/stage.js';
+import { detail, RUNGS, FIRST } from '../engine/detail.js';
 import { POWERS } from '../powers/powers.js';
 
-const SCALES = [1, 0.85, FULL_SCALE, 0.6, LOW_SCALE];
+// The rungs that are timed, and the one on which the parts are left out in turn.
+const TIMED = [2, FIRST, 6, 8, 10, 12, 14, 16, 17], PARTS = 8;
 
 // Leaving one thing out at a time shows what each part of the picture costs.
 const WITHOUT = [
@@ -17,8 +19,15 @@ const WITHOUT = [
   ['water', 'Without the stream and its mirror', (v) => [v.water.mesh]],
 ];
 
+export const NAMES = ['Plain', 'Rich', 'Richest'];
+const NOTE = 'magus-room', noteRoom = (out) => { try { if (out) localStorage.setItem(NOTE, JSON.stringify(out)); else localStorage.removeItem(NOTE); } catch { /* storage may be off */ } };
+// A memory test the page did not live to finish.
+export const cutShort = () => { try { const q = JSON.parse(localStorage.getItem(NOTE) ?? 'null'); noteRoom(null); return q && { ...q, ended: 'the phone closed the page' }; } catch { return null; } };
+
 export class SpeedTest {
-  constructor(stage, game) { this.stage = stage; this.game = game; }
+  constructor(stage, game, pacer) { this.stage = stage; this.game = game; this.pacer = pacer; }
+  // Draw as this rung does, whatever the governor has in mind.
+  on(rung) { const [step, points] = RUNGS[rung]; detail.set(step); this.stage.draws(points); this.valley.update(0, true); this.game.send(); }
   get walker() { return this.game.walker; }
   get valley() { return this.game.valley; }
 
@@ -45,15 +54,15 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.game.send();
-    const total = WITHOUT.length + SCALES.length + 6;
-    const out = { kind: 'quick', stage: 6, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
+    const total = WITHOUT.length + TIMED.length + 6;
+    const out = { kind: 'quick', stage: 7, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), cases: {}, full: [], limits: LIMITS };
     // A check here on a slow machine may take one share of the cases: [which, of how many].
     const [share, shares] = TIMES.share ?? [0, 1]; let done = 0, job = 0; const mine = () => job++ % shares === share;
     const say = (name) => { console.debug('test:', name); onStep?.(name, done++ / total); };
     const frame = (dt, show) => { valley.simulate(dt); return stage.drawFrame({ dt, toScreen: show }); };
     const time = async (id, name, f = frame) => { if (id !== 'all' && !mine()) return; say(name); out.cases[id] = { name, ...await saturate(stage, f, { signal }) }; };
     try {
-      stage.renderScale = FULL_SCALE;
+      this.on(PARTS);
       await time('all', 'The whole view');
       for (const [id, name, parts] of WITHOUT) {
         const p = parts(valley), was = p.map((o) => o.visible);
@@ -62,13 +71,14 @@ export class SpeedTest {
       }
       await time('sim', 'Without wind and water moving', (dt, show) => stage.drawFrame({ dt, toScreen: show }));
       await time('shadow', 'Redrawing the shadows every frame', (dt, show) => { valley.light.sun.shadow.needsUpdate = true; return frame(dt, show); });
-      for (const scale of SCALES) {
-        if (!mine()) continue;
-        say(`The whole view, ${Math.round(stage.outputSize[1] * scale)} lines`);
-        stage.renderScale = scale;
-        out.full.push({ scale, lines: Math.round(stage.outputSize[1] * scale), ...await saturate(stage, frame, { signal }) });
+      for (const rung of TIMED) {
+        if (!mine()) continue; const [step, points] = RUNGS[rung]; this.on(rung); const [, tall] = stage.outputSize, lines = Math.round(tall * stage.renderScale);
+        say(`${NAMES[step]}, ${lines} lines`);
+        out.full.push({ rung, step, points, lines, scale: stage.renderScale, output: stage.outputSize, ...await saturate(stage, frame, { signal }) });
       }
-      stage.renderScale = FULL_SCALE;
+      // The richest rung that leaves the chip a quarter of each frame to itself is where the game goes on.
+      const held = out.full.filter((f) => f.ms < LIMITS.frameMs * 0.74).sort((p, q) => q.rung - p.rung)[0]; if (shares === 1) { out.best = held?.rung ?? 0; this.pacer.governor.rung = out.best; this.pacer.governor.kept?.(out.best); }
+      this.on(FIRST);
       say('Walking about');
       const go = this.stroll();
       out.walk = await timeProcessor(() => go(1 / 30), { signal });
@@ -98,23 +108,23 @@ export class SpeedTest {
     const { stage, valley } = this;
     await this.prepare();
     this.walker.home(); valley.update(0, true); this.game.send();
-    const out = { kind: 'heat', stage: 6, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
+    const out = { kind: 'heat', stage: 7, at: new Date().toISOString(), phone: this.facts, batteryStart: await battery(), probes: [], samples: [], hidden: 0, limits: LIMITS, planned: TIMES.heatMs / 60_000 };
     const onHide = () => { if (document.hidden) out.hidden++; };
     document.addEventListener('visibilitychange', onHide);
     const wasStep = pacer.step, go = this.stroll(true), gov = pacer.governor;
     // Probes always stand in the same place and draw equally finely.
     const probe = async (ms = TIMES.probeMs) => {
-      const now = stage.renderScale;
-      this.game.powers.calmDown(); this.walker.home(); valley.update(0, true); this.game.send(); stage.renderScale = FULL_SCALE;
+      const now = gov.rung;
+      this.game.powers.calmDown(); this.walker.home(); this.on(FIRST);
       const r = await saturate(stage, (dt, show) => stage.drawFrame({ dt, toScreen: show }), { warmMs: 150, runMs: ms, signal });
-      stage.renderScale = now;
+      gov.go(now);
       return r;
     };
     try {
       onStep?.('Measuring your phone while it is cool', 0);
       gov.reset();
       const first = await probe();
-      Object.assign(out, { cool: first.ms, scale: FULL_SCALE, lines: Math.round(stage.outputSize[1] * FULL_SCALE), draws: first.draws, tris: first.tris });
+      this.on(FIRST); Object.assign(out, { cool: first.ms, scale: stage.renderScale, lines: Math.round(stage.outputSize[1] * stage.renderScale), draws: first.draws, tris: first.tris }); gov.go(gov.rung);
       const t0 = performance.now(), since = () => (performance.now() - t0) / 60_000;
       out.probes.push({ min: 0, ms: out.cool });
       let nextProbe = TIMES.probeEveryMs;
@@ -122,13 +132,13 @@ export class SpeedTest {
       while (performance.now() - t0 < TIMES.heatMs) {
         // Speed is counted from frames the graphics chip has finished, not
         // from frames it was sent.
-        const cpus = [], done = []; let scales = 0;
+        const cpus = [], done = []; let rungs = 0;
         await new Promise((resolve, reject) => {
           const from = performance.now() + 300;     // settle after a probe
           pacer.onSent = (cpu) => {
             if (signal?.aborted) { reject(new Stopped()); return; }
             const now = performance.now();
-            if (now >= from) { cpus.push(cpu); scales += stage.renderScale; }
+            if (now >= from) { cpus.push(cpu); rungs += gov.rung; }
             onStep?.(null, Math.min(1, (now - t0) / TIMES.heatMs), Math.max(0, TIMES.heatMs - (now - t0)));
             if (now >= from + TIMES.sampleMs && done.length > 2) resolve();
           };
@@ -141,7 +151,7 @@ export class SpeedTest {
           min: +since().toFixed(2),
           fps: +(gaps.length / (done.at(-1) - done[0]) * 1000).toFixed(1),
           late: +(gaps.filter((g) => g > 1000 / LIMITS.fps * 1.5).length / gaps.length * 100).toFixed(1),
-          worst: Math.round(percentile(gaps, 0.99)), cpu: +median(cpus).toFixed(1), cpu95: +percentile(cpus, 0.95).toFixed(1), scale: +(scales / Math.max(1, cpus.length)).toFixed(3),
+          worst: Math.round(percentile(gaps, 0.99)), cpu: +median(cpus).toFixed(1), cpu95: +percentile(cpus, 0.95).toFixed(1), rung: +(rungs / Math.max(1, cpus.length)).toFixed(1),
         });
         if (performance.now() - t0 >= nextProbe) {
           nextProbe += TIMES.probeEveryMs;
@@ -166,7 +176,27 @@ export class SpeedTest {
     }
   }
 
-  restore() { this.game.powers.calmDown(); this.stage.renderScale = FULL_SCALE; this.walker.home(); this.valley.update(0, true); }
+  // --- the memory test ------------------------------------------------------
+
+  // Fills the chip's memory with noise, a block at a time, until the phone
+  // refuses. It may do so by closing the page, so every block is written down
+  // before it is taken; the next start finds the note and has the answer.
+  async room({ onStep, signal }) {
+    await this.prepare(); const { device } = this.stage, BLOCK = 64, MOST = 4096, out = { kind: 'room', stage: 7, at: new Date().toISOString(), phone: this.facts, held: 0, ended: 'all' }, held = [];
+    if (!device) return { ...out, ended: 'no WebGPU' };
+    const noise = device.createBuffer({ size: BLOCK << 20, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), some = new Uint32Array(1 << 20); for (let i = 0; i < some.length; i++) some[i] = Math.random() * 4294967296; for (let o = 0; o < BLOCK << 20; o += some.byteLength) device.queue.writeBuffer(noise, o, some);
+    try {
+      while (out.held < MOST) {
+        if (signal?.aborted) { out.ended = 'stopped'; break; } onStep?.(`${out.held} MB held`, out.held / MOST); noteRoom(out);
+        device.pushErrorScope('validation'); device.pushErrorScope('out-of-memory'); const t = device.createTexture({ size: [4096, 4096], format: 'rgba8unorm', usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING }), e = device.createCommandEncoder(); held.push(t);
+        e.copyBufferToTexture({ buffer: noise, bytesPerRow: 16384 }, { texture: t }, [4096, 4096]); device.queue.submit([e.finish()]); const no = await device.popErrorScope() ?? await device.popErrorScope(); await device.queue.onSubmittedWorkDone(); if (no) { out.ended = `refused: ${no.message}`.slice(0, 160); break; }
+        out.held += BLOCK; this.stage.drawFrame({ dt: 1 / 30 }); await this.stage.gpuDone(); await new Promise((r) => setTimeout(r, 60));
+      }
+      return out;
+    } finally { noise.destroy(); for (const t of held) t.destroy(); noteRoom(null); this.restore(); }
+  }
+
+  restore() { this.game.powers.calmDown(); this.pacer.governor.reset(); this.walker.home(); this.valley.update(0, true); this.game.send(); }
 }
 
 export function heatVerdict(out) {
@@ -174,7 +204,7 @@ export function heatVerdict(out) {
   const hot = Math.max(...out.probes.slice(-3).map((p) => p.ms)), slowdown = hot / out.cool;
   return {
     fps: +mean('fps').toFixed(1), late: +mean('late').toFixed(1), cpu: +mean('cpu').toFixed(1), hot, slowdown: +slowdown.toFixed(2),
-    lines: Math.round(out.lines / out.scale * mean('scale')),
+    rung: +mean('rung').toFixed(1),
     holds: tail.length > 0 && tail.every((s) => s.fps >= LIMITS.fps - 0.7 && s.late <= 2),
   };
 }

@@ -1,6 +1,7 @@
 // The one panel: start a test, read the result, hand it over.
 import { LIMITS } from '../engine/stage.js';
-import { Stopped } from './tests.js';
+import { Stopped, NAMES, cutShort } from './tests.js';
+import { RUNGS } from '../engine/detail.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -13,6 +14,7 @@ export class Panel {
     Object.assign(this, { test, pacer, keepAwake, resume });
     this.results = [];
     try { this.results = JSON.parse(localStorage.getItem('magus-runs') ?? '[]'); } catch { /* storage may be off */ }
+    const cut = cutShort(); if (cut) this.keep(cut);
     $('panel-close').onclick = () => this.close();
     $('run-stop').onclick = () => this.abort?.abort();
   }
@@ -30,22 +32,24 @@ export class Panel {
     };
     body.append(el('div', { className: 'picks' },
       pick('quick', 'Quick test', 'About 2 minutes. Shows what each part of the valley costs.'),
-      pick('heat', 'Heat test', '15 minutes. Shows whether 30 fps holds when hot.')));
+      pick('heat', 'Heat test', '15 minutes. Shows whether 30 fps holds when hot.'),
+      pick('room', 'Memory test', 'About a minute. The page may close itself: just open it again.')));
     if (/; wv\)/.test(navigator.userAgent)) body.append(el('p', { className: 'hint', textContent: 'You are inside the Claude app. For a fair result, paste this page\u2019s link into Chrome.' }));
     if (this.failed) body.append(el('p', { className: 'fail', textContent: this.failed }));
-    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 6);
-    const q = last('quick'), h = last('heat');
-    if (q || h) body.append(this.handover());
+    const last = (k) => this.results.findLast((r) => r.kind === k && r.stage === 7);
+    const q = last('quick'), h = last('heat'), m = last('room');
+    if (q || h || m) body.append(this.handover());
+    if (m) body.append(roomCard(m));
     if (h) body.append(heatCard(h));
     if (q && !globalThis.__testTimes?.share) body.append(quickCard(q));
-    if (!q && !h) body.append(el('p', { className: 'hint', textContent: 'Unplug the charger, close other apps and set brightness to about half. Run the quick test first.' }));
+    if (!q && !h && !m) body.append(el('p', { className: 'hint', textContent: 'Unplug the charger, close other apps and set brightness to about half. Run the quick test first.' }));
   }
 
   handover() {
     const box = el('div', { className: 'handover' });
     const note = el('span', { textContent: this.saved ? 'Saved. Claude can read it.' : 'Copy the numbers and paste them into the chat.' });
     const b = el('button', { textContent: 'Copy results' });
-    const text = () => JSON.stringify(['quick', 'heat'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 6)).filter(Boolean));
+    const text = () => JSON.stringify(['quick', 'heat', 'room'].map((k) => this.results.findLast((r) => r.kind === k && r.stage === 7)).filter(Boolean));
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(text()); note.textContent = 'Copied. Paste it into the chat.'; }
       catch {
@@ -118,18 +122,22 @@ const niceTop = (vals, limit) => { const m = Math.max(limit * 1.25, ...vals); re
 
 function quickCard(r) {
   const card = el('article');
-  const fits = r.full.find((f) => f.ms <= LIMITS.gpuMs);
+  const fits = r.full.filter((f) => f.ms <= LIMITS.frameMs).sort((a, b) => b.rung - a.rung)[0], least = [...r.full].sort((a, b) => a.rung - b.rung)[0];
   const head = !r.phone.webgpu ? 'WebGPU did not start, so this ran on the older WebGL 2 fallback'
-    : fits ? `The valley fits in ${LIMITS.gpuMs} ms at ${fits.lines} lines`
-    : `The valley does not fit in ${LIMITS.gpuMs} ms yet: ${ms(r.full.at(-1).ms)} at ${r.full.at(-1).lines} lines`;
+    : fits ? `Your phone can draw it ${NAMES[fits.step].toLowerCase()}, at ${fits.lines} lines`
+    : `Too slow yet: ${ms(least.ms)} a frame at ${least.lines} lines`;
   card.append(el('h2', { textContent: head }),
     el('p', { textContent: `${r.phone.gpu ?? 'Unknown graphics chip'}. Picture ${r.phone.screen.output.join(' × ')}. Textures ${r.phone.textures.format ?? 'failed to load'}.` }));
-  const f = r.full.map((x) => [`Drawn at ${x.lines} lines`, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
-  card.append(el('h3', { textContent: 'The whole view, one frame' }), bars(f, LIMITS.gpuMs, niceTop(f.map((x) => x[1]), LIMITS.gpuMs)));
+  const f = r.full.map((x) => [`${NAMES[x.step]}, ${x.lines} lines`, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
+  card.append(el('h3', { textContent: 'The whole view, one frame' }), bars(f, LIMITS.frameMs, niceTop(f.map((x) => x[1]), LIMITS.frameMs)));
   const c = Object.values(r.cases).filter((x) => x.ms).map((x) => [x.name, x.ms, `${x.tris.toLocaleString('en')} triangles, ${x.draws} draw calls, processor ${x.cpu} ms`]);
-  card.append(el('h3', { textContent: 'Leaving one thing out, one frame' }), bars(c, LIMITS.gpuMs, niceTop(c.map((x) => x[1]), LIMITS.gpuMs)));
-  if (r.walk) { const w = [['Walking about', r.walk.ms, `slowest 5%: ${r.walk.worst} ms`], ...(r.havoc ? [['A house coming down', r.havoc.ms, `slowest 5%: ${r.havoc.worst} ms`]] : []), ['Sending a frame', r.cases.all.cpu]]; card.append(el('h3', { textContent: 'Processor time per frame' }), bars(w, LIMITS.cpuMs, niceTop(w.map((x) => x[1]), LIMITS.cpuMs))); }
+  card.append(el('h3', { textContent: 'Leaving one thing out, one frame' }), bars(c, LIMITS.frameMs, niceTop(c.map((x) => x[1]), LIMITS.frameMs)));
+  if (r.walk) { const w = [['Walking about', r.walk.ms, `slowest 5%: ${r.walk.worst} ms`], ...(r.havoc ? [['A house coming down', r.havoc.ms, `slowest 5%: ${r.havoc.worst} ms`]] : []), ['Sending a frame', r.cases.all.cpu]]; card.append(el('h3', { textContent: 'Processor time per frame' }), bars(w, LIMITS.frameMs, niceTop(w.map((x) => x[1]), LIMITS.frameMs))); }
   return card;
+}
+
+function roomCard(r) {
+  const card = el('article'); card.append(el('h2', { textContent: r.ended === 'no WebGPU' ? 'No memory test without WebGPU' : `Room for ${r.held.toLocaleString('en')} MB more` }), el('p', { textContent: r.ended === 'all' ? 'The test ends there. Your phone may hold still more.' : r.ended === 'the phone closed the page' ? 'At the next step the phone closed the page.' : r.ended === 'stopped' ? 'Stopped early.' : 'At the next step the phone refused.' })); return card;
 }
 
 function heatCard(r) {
@@ -140,24 +148,24 @@ function heatCard(r) {
   if (r.hidden) card.append(el('p', { textContent: 'The screen went dark or another app was opened during this run, so treat it as a rough guide.' }));
   if (r.batteryStart?.charging) card.append(el('p', { textContent: 'The phone was charging, which adds heat.' }));
   const tile = (l, x) => el('div', {}, el('span', { textContent: l }), el('b', { textContent: x }));
-  card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Lines drawn at the end', String(v.lines ?? r.lines))));
+  card.append(el('div', { className: 'tiles' }, tile('Speed at the end', `${v.fps} fps`), tile('Late frames at the end', `${v.late}%`), tile('Slower when hot', `${Math.max(0, Math.round((v.slowdown - 1) * 100))}%`), tile('Detail at the end', `${NAMES[RUNGS[Math.round(v.rung)][0]]}, ${RUNGS[Math.round(v.rung)][1]} million points`)));
   card.append(el('h3', { textContent: `Cost of one frame at ${r.lines} lines, by minute` }), heatChart(r));
   return card;
 }
 
 function heatChart(r) {
   const W = 640, H = 190, L = 40, R = 92, T = 12, B = 26;
-  const P = r.probes, top = Math.ceil(Math.max(LIMITS.gpuMs * 1.25, ...P.map((p) => p.ms)) / 10) * 10, end = Math.max(1, P.at(-1).min);
+  const P = r.probes, top = Math.ceil(Math.max(LIMITS.frameMs * 1.25, ...P.map((p) => p.ms)) / 10) * 10, end = Math.max(1, P.at(-1).min);
   const x = (m) => L + m / end * (W - L - R), y = (v) => H - B - v / top * (H - T - B);
   const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'line', role: 'img', 'aria-label': `Frame cost went from ${P[0].ms} to ${P.at(-1).ms} milliseconds` });
   for (let v = 0; v <= top; v += 10) s.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }), svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, v));
   const stepMin = end > 6 ? 5 : 1;
   for (let m = 0; m <= end + 0.01; m += stepMin) s.append(svg('text', { x: x(m), y: H - 6, 'text-anchor': 'middle' }, m === 0 ? '0 min' : m));
-  s.append(svg('line', { x1: L, x2: W - R, y1: y(LIMITS.gpuMs), y2: y(LIMITS.gpuMs), class: 'limit' }), svg('text', { x: W - R + 8, y: y(LIMITS.gpuMs) + 4 }, `limit ${LIMITS.gpuMs} ms`));
+  s.append(svg('line', { x1: L, x2: W - R, y1: y(LIMITS.frameMs), y2: y(LIMITS.frameMs), class: 'limit' }), svg('text', { x: W - R + 8, y: y(LIMITS.frameMs) + 4 }, `limit ${LIMITS.frameMs} ms`));
   s.append(svg('path', { d: P.map((p, i) => `${i ? 'L' : 'M'}${x(p.min).toFixed(1)} ${y(p.ms).toFixed(1)}`).join(''), class: 'data' }));
   const last = P.at(-1);
   s.append(svg('circle', { cx: x(last.min), cy: y(last.ms), r: 5, class: 'dot' }));
-  if (Math.abs(y(last.ms) - y(LIMITS.gpuMs)) > 14) s.append(svg('text', { x: x(last.min) + 11, y: y(last.ms) + 4, class: 'end' }, ms(last.ms)));
+  if (Math.abs(y(last.ms) - y(LIMITS.frameMs)) > 14) s.append(svg('text', { x: x(last.min) + 11, y: y(last.ms) + 4, class: 'end' }, ms(last.ms)));
   // Tap or hover anywhere on the chart to read the nearest minute.
   const tip = svg('text', { x: L + 6, y: T + 6, class: 'end' }, ''), rule = svg('line', { y1: T, y2: H - B, class: 'rule', visibility: 'hidden' });
   s.append(rule, tip);

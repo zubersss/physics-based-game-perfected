@@ -4,12 +4,12 @@ import { HALF } from './paths.js';
 import { Quarter } from './town.js';
 import { Words } from './words.js';
 
-const RINGS = { town: [[0, 0, 22], ...[0, 1, 2, 3].map((i) => [Math.sin(i * 1.571 + 0.6) * 46, Math.cos(i * 1.571 + 0.6) * 46, 8])], city: [[0, 0, 36], ...[0, 1, 2, 3, 4, 5].map((i) => [Math.sin(i * 1.0472) * 66, Math.cos(i * 1.0472) * 66, 9])] };
+const RINGS = { town: [[0, 0, 36], ...[0, 1, 2, 3].map((i) => [Math.sin(i * 1.571 + 0.6) * 46, Math.cos(i * 1.571 + 0.6) * 46, 13])], city: [[0, 0, 56], ...[0, 1, 2, 3, 4, 5].map((i) => [Math.sin(i * 1.0472) * 66, Math.cos(i * 1.0472) * 66, 15])] };
 
 export class Folk {
   constructor(stage, map, people, tools) {
     this.stage = stage; this.map = map; this.people = people; this.towns = new Map(); this.tick = 0; this.words = new Words(stage, map); this.me = { x: 0, y: 0, z: 0 }; Object.assign(this, tools);
-    this.plans = map.V.layout.hamlets.flatMap((h, i) => { const parts = (RINGS[h.kind] ?? [[0, 0, 11]]).map(([x, z, count], k) => ({ n: i * 10 + k, home: h, x: h.x + x, z: h.z + z, count })); return parts.map((p) => ({ ...p, others: parts.filter((o) => o.n !== p.n) })); });
+    this.plans = map.V.layout.hamlets.flatMap((h, i) => { const parts = (RINGS[h.kind] ?? [[0, 0, 16]]).map(([x, z, count], k) => ({ n: i * 10 + k, home: h, x: h.x + x, z: h.z + z, count })); return parts.map((p) => ({ ...p, others: parts.filter((o) => o.n !== p.n) })); });
   }
   ground = (x, z) => this.map.land.height(x, z);
   pace() { return 1; }                                                          // how fast time runs here, and how heavy things are

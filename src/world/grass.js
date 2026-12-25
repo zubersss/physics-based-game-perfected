@@ -6,6 +6,7 @@ import { uniformArray, int, select } from 'three/tsl';
 import { surface, flip, placed, airLight } from './light.js';
 import { stem } from '../sim/wind.js';
 import { Scatter } from './scatter.js';
+import { RICHEST } from '../engine/detail.js';
 
 // For each plant: how high it reaches, then its left and right limits at four
 // heights from foot to tip.
@@ -17,7 +18,7 @@ const TRIM = [
 ];
 
 export function buildGrass(stage, V, land, wind) {
-  const field = new Scatter({ rows: 3, reach: 78, most: 26000, height: land.height, make(r, x0, z0, size, out) {
+  const field = new Scatter({ rows: 3, reach: 78, most: 26000, room: RICHEST.grass[1], height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 380; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), d = r(), e = r();
       const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5) continue;
@@ -63,7 +64,7 @@ const stand = (b, t) => A.xyz.add(across.mul(q.x.mul(size))).add(stem(vec3(0, 1,
 
 // Fallen leaves, lying where the wind has not yet been.
 export function buildFallen(stage, V, land, wind) {
-  const field = new Scatter({ reach: 46, most: 9000, full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
+  const field = new Scatter({ reach: 46, most: 9000, room: RICHEST.fallen[1], full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35) continue;
       if (a > (wet ? 0.3 : 0.05 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.12)) continue;

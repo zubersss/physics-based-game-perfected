@@ -54,13 +54,13 @@ After `npm run build`:
 | Command | What it shows |
 |---|---|
 | `node tools/check.mjs scene` | the page starts, both thumbs work, pictures in `.cache/` |
-| `node tools/check.mjs quick`, `heat`, `webgl` | both speed tests run to the end, and the WebGL2 fallback works |
+| `node tools/check.mjs quick`, `heat`, `room`, `webgl` | the three tests run to the end, and the WebGL2 fallback works |
 | `node tools/checks/touch.mjs` | real fingers on every control, alone and together |
 | `node tools/check.mjs eval .cache/check tools/checks/lead.js` | each power can be steered every way, lifted, used and let go |
 | `node tools/check.mjs eval .cache/check tools/checks/powers.js` | what each power promises: things fall, break, freeze, return |
 | `node tools/check.mjs eval .cache/check tools/checks/towns.js` | every kind of town building breaks when struck and comes back whole |
 | `node tools/check.mjs eval .cache/check tools/checks/people.js` | people take up every trade, court, talk, flee and sleep; herds and hens live their day |
-| `node tools/check.mjs eval .cache/check tools/checks/counts.js` | draw calls and triangles all over the map |
+| `node tools/check.mjs eval .cache/check tools/checks/counts.js` | draw calls and triangles all over the map, on each step |
 
 `SHARE=0/3` in front runs a third of `quick`, `powers.js`, `lead.js`, `people.js`, `towns.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
 
@@ -68,7 +68,9 @@ After `npm run build`:
 
 | Path | What it does |
 |---|---|
-| `src/engine/stage.js` | Renderer, picture pipeline, brushwork, 30 fps pacing, the speed limits |
+| `src/engine/stage.js` | Renderer, picture pipeline, brushwork, pacing |
+| `src/engine/detail.js` | How much is drawn: the ladder, and what moves the game up and down it |
+| `src/world/finer.js` | Sharper surfaces, fetched while you play |
 | `src/world/valley.js` | Puts a map together |
 | `src/world/window.js`, `tile.js`, `tile.worker.js` | The moving window of ground around you, made in background threads |
 | `src/world/light.js`, `hours.js`, `shadows.js` | Sun, baked light, haze, the hours of the day, shadows |
@@ -85,15 +87,22 @@ After `npm run build`:
 
 ## Speed
 
-The quick test draws the first view off-screen as fast as the graphics chip allows and counts finished frames, so the screen's refresh rate cannot hide the cost. It then leaves out one part at a time to show what each costs, and times the processor while walking and while a house comes down. The heat test plays for 15 minutes at 30 fps, casting as it goes, and once a minute checks how much speed heat has taken.
+There are no fixed caps on triangles, draw calls, picture size or download. One thing must hold: every frame is ready in time (30 a second, or 60 if chosen in Settings), also after 15 minutes when the phone is hot.
 
-If frames start to come late, the game draws a little more coarsely (from 70% of the lines down to 50% at most) and goes back when there is room.
+`src/engine/detail.js` is a ladder of 18 rungs in three steps: plain, rich and richest. The game starts on the rung the phone held last time. While the graphics chip and the processor have time to spare it climbs: more points drawn, fine trees, houses and stones farther out, denser grass, sharper shadows and reflections, light shafts, more people about. When either runs short it steps down again.
 
-### Counted in 640 views over the whole map, with everyone out of doors
+The surfaces start small, so the game starts soon. `src/world/finer.js` then fetches sheets twice as sharp (four times for loose things and the sky) while you play. No page can ask a phone how much picture memory it has, so before each sheet it writes down which one it is trying. If the phone closes the page, the next start stops before that sheet.
 
-| | Highest | On a frame that redraws shadows | Limit |
+Settings has three tests. The quick test draws the first view off-screen on several rungs and counts finished frames, so the screen's refresh rate cannot hide the cost. It then leaves out one part at a time to show what each costs, and times the processor while walking and while a house comes down. The heat test plays for 15 minutes, casting as it goes, and once a minute checks how much speed heat has taken. The memory test fills picture memory until the phone says no; if it closes the page, the result is there on the next start.
+
+### Counted all over the map, with everyone out of doors
+
+| Step | Draw calls | Triangles | Triangles in a middling view |
 |---|---|---|---|
-| Draw calls | 124 | 155 | 200 |
-| Triangles | about 650,000 | about 890,000 | 1,000,000 |
+| Plain | up to 130, 164 on a frame that redraws shadows | up to 1.0 million, 1.2 with shadows | 450,000 |
+| Rich | up to 138, 171 | up to 1.2 million, 1.4 | 620,000 |
+| Richest | up to 166, 201 | up to 1.5 million, 1.8 | 860,000 |
 
-First load: 159 MB. There is no fixed limit on it any more: what the phone's memory can hold decides, and that has not been measured yet.
+Counted in 720 views; the most are in the towns' squares, with up to 142 people about.
+
+First load: 163 MB. Sharper surfaces fetched while playing: 355 MB. No test on a real phone has yet shown how far one can climb.

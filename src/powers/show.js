@@ -6,7 +6,7 @@ import {
 } from 'three/tsl';
 import { surface, placed, airLight, groundHeight, hazeNode, skyAt, day, lens, lamps, inReach } from '../world/light.js';
 
-const RIBBONS = 160, LONG = 26, FORKS = 3600, ICE = 150, RAIN = 1500;
+const RIBBONS = 320, LONG = 26, FORKS = 7200, ICE = 400, RAIN = 3000;
 const glass = (out, at, before = null) => { const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = false; m.lights = false; m.fog = false; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.colorNode = vec4(0, 0, 0, 1); m.outputNode = out; if (at) m.positionNode = placed(at, before); return m; };
 const daylight = () => day.sun.mul(0.09).add(day.skyLight.mul(0.55)), noise = (p) => sin(p.x.mul(1.7).add(sin(p.y.mul(2.3)).mul(1.4))).mul(sin(p.y.mul(1.9).add(sin(p.z.mul(1.6)).mul(1.7)))).mul(sin(p.z.mul(2.1).add(sin(p.x.mul(1.3)).mul(1.5))));
 

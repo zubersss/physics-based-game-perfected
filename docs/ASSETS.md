@@ -22,6 +22,8 @@ All CC0 except the elevation data, which is public domain.
 | Sky | Poly Haven `kloppenheim_06_puresky` |
 | Shape of the hills | USGS elevation of the White River valley in Vermont, through the public Terrain Tiles set |
 
+The sheets the game starts with are made from the 1K scans. `python tools/assets/finer.py` fetches the same scans at 2K and 4K (the sky at 8K), and `python tools/assets/textures.py <ktx> <kind> fine` writes only the extra levels, to `public/maps/autumn/fine/` and `public/people/fine/`. The game lays them on top while you play.
+
 ## People and animals
 
 | Used for | From | Terms |
