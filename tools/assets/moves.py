@@ -25,6 +25,23 @@ CLIPS = {
     "cower": ("79_73", 2.9, 5.9, "loop"), "pick": ("80_08", 1.0, 6.3, "once"), "hammer": ("62_07", 2.6, 6.7, "loop"), "reach": ("13_20", 22.0, 31.0, "loop"), "hop": ("118_01", .8, 4.6, "once"),
 }
 
+# What the magus does with his hands: a move of its own for every spell. The
+# last number is when, in the clip, the power leaves them.
+SPELLS = {
+    # wind: pushed away, hauled in, fanned aside, wheeled round, swum through, held off with both arms
+    "push": ("80_21", 3.35, 4.9, "once", .38), "haul": ("80_12", 2.95, 4.05, "once", .3), "fan": ("79_92", 3.1, 4.4, "once", .28), "wheel": ("15_08", 1.6, 6.2, "loop", 0), "crawl": ("79_02", 1.1, 5.5, "loop", 0), "brace": ("81_10", 4.1, 7.5, "loop", 0),
+    # storm: a dart from one hand, a great cast from both, a blow from above, a lash aside, a crown of arms, thrown wide again and again, a beam from the palm
+    "dart": ("55_22", 18.75, 20.9, "once", .3), "cast": ("120_03", 2.8, 3.75, "once", .3), "smite": ("56_08", 4.35, 5.5, "once", .4), "lash": ("124_07", 2.65, 4.0, "once", .35), "crown": ("13_27", 19.7, 22.7, "loop", 0), "staccato": ("120_04", 17.3, 20.0, "loop", 0), "beam": ("54_16", 10.5, 12.7, "once", .35),
+    # gravity: up out of a crouch, slammed down into one, hewn aside, turned about, stamped, raised wide, hurled
+    "hoist": ("120_04", 48.0, 49.7, "once", .35), "slam": ("120_04", 29.5, 31.0, "once", .45), "hew": ("02_07", 7.0, 8.4, "once", .4), "orbit": ("55_03", 3.9, 6.6, "loop", 0), "pound": ("80_71", 1.1, 4.4, "loop", 0), "hover": ("56_03", 9.2, 11.6, "once", .5), "hurl": ("124_01", 3.15, 4.8, "once", .45),
+    # water: bowled, drawn up, poured out, sent as a tide, jabbed, clutched
+    "pitch": ("124_13", 4.9, 6.3, "once", .38), "well": ("120_04", 32.9, 34.7, "once", .6), "pour": ("120_04", 34.0, 36.2, "once", .6), "tide": ("120_04", 49.9, 52.1, "once", .5), "jabs": ("143_23", .3, 4.5, "loop", 0), "clutch": ("55_23", 10.8, 13.9, "once", .5),
+    # time: both palms up, pressed to rest, drawn like a bow, waved on, turned like the hands of a clock, all a-flutter
+    "halt": ("13_27", 5.9, 7.8, "once", .3), "still": ("12_04", 10.4, 15.0, "once", .8), "bow": ("79_86", 2.2, 4.7, "once", .4), "usher": ("13_27", 9.3, 11.3, "loop", 0), "clock": ("14_25", 17.5, 20.0, "loop", 0), "flutter": ("54_24", 1.6, 3.9, "loop", 0),
+    # space: a stride out of the world, reeled in, whisked aside, torn open, woven, burst
+    "stride": ("120_04", 26.2, 28.5, "once", .35), "reel": ("62_21", 1.4, 3.9, "loop", 0), "whisk": ("05_12", 9.2, 11.2, "once", .4), "tear": ("80_72", 5.5, 6.5, "once", .35), "weave": ("55_03", 7.5, 10.3, "loop", 0), "burst": ("13_27", 4.2, 5.4, "once", .28),
+}
+
 
 def straight(clip, rate=30):
     """A capture as whole-body turns of our bones, its legs measured from hanging straight down."""
@@ -86,14 +103,14 @@ def cut(name, clip, a, b, kind):
     else: H[:, [0, 2]] -= H[0, [0, 2]]
     if name == "idle":                                                     # he was reading the floor; lift his eyes
         for b in ("neck", "head"): k = BONES.index(b); one = np.broadcast_to(np.array([0, 0, 0, 1.]), Q[:, k].shape); Q[:, k] = M.nlerp(Q[:, k], one, .72)
-    fv = np.linalg.norm(np.gradient(foot, axis=0), axis=-1)[i:i + len(Q)] * 30; low = foot[i:i + len(Q), :, 1] - ground; hold = (low < .07) & (fv < .35)
+    fv = np.linalg.norm(np.gradient(foot, axis=0), axis=-1)[i:i + len(Q)] * 30; floor = min(ground + .15 * leg, max(ground, np.percentile(foot[i:i + len(Q), :, 1].min(-1), 20))); low = foot[i:i + len(Q), :, 1] - floor; hold = (low < .07) & (fv < .35)
     return Q, H / leg, 0, hold, dict(beat=len(Q) / 30)
 
 
 if __name__ == "__main__":
     out, info = {}, {}
-    for name, (clip, a, b, kind) in CLIPS.items():
-        Q, H, v, hold, more = cut(name, clip, a, b, kind); info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip, beat=round(more["beat"], 4), **({"duty": more["duty"]} if kind == "stride" else {})); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
+    for name, (clip, a, b, kind, *cue) in {**CLIPS, **SPELLS}.items():
+        Q, H, v, hold, more = cut(name, clip, a, b, kind); info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip, beat=round(more["beat"], 4), **({"duty": more["duty"]} if kind == "stride" else {}), **({"cue": cue[0]} if cue else {})); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
         jump = 1 - np.abs((Q[0] * Q[-1]).sum(-1)).mean() if kind != "once" else 0; print(f"{name:8s} {clip} {len(Q):4d} frames  {v:5.2f} legs/s  hips {H[:, 1].mean():.2f}  held L {hold[:, 0].mean():.2f} R {hold[:, 1].mean():.2f}  seam {jump:.4f}", more if kind == "stride" else "")
     np.savez("assets/raw/work/moves.npz", **out); json.dump(dict(bones=BONES, parent=PARENT, clips=info), open("assets/raw/work/moves.json", "w"))
     print(sum(v.nbytes for v in out.values()) // 1024, "KB")

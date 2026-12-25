@@ -6,7 +6,7 @@ import {
 } from 'three/tsl';
 import { surface, placed, airLight, groundHeight, hazeNode, skyAt, day, lens, lamps, inReach } from '../world/light.js';
 
-const RIBBONS = 96, LONG = 26, FORKS = 720, ICE = 150, RAIN = 1500;
+const RIBBONS = 160, LONG = 26, FORKS = 3600, ICE = 150, RAIN = 1500;
 const glass = (out, at, before = null) => { const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = false; m.lights = false; m.fog = false; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.colorNode = vec4(0, 0, 0, 1); m.outputNode = out; if (at) m.positionNode = placed(at, before); return m; };
 const daylight = () => day.sun.mul(0.09).add(day.skyLight.mul(0.55)), noise = (p) => sin(p.x.mul(1.7).add(sin(p.y.mul(2.3)).mul(1.4))).mul(sin(p.y.mul(1.9).add(sin(p.z.mul(1.6)).mul(1.7)))).mul(sin(p.z.mul(2.1).add(sin(p.x.mul(1.3)).mul(1.5))));
 
@@ -33,21 +33,29 @@ export class Show {
 
   // --- lightning --------------------------------------------------------------
   buildFork() {
-    const g = new THREE.BufferGeometry(), A = this.forkAt = new Float32Array(FORKS * 3), T = this.forkTo = new Float32Array(FORKS * 4), idx = []; for (let i = 0; i + 3 < FORKS; i += 4) idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3); g.setAttribute('position', new THREE.BufferAttribute(A, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('along', new THREE.BufferAttribute(T, 4).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx); g.setDrawRange(0, 0); this.flare = uniform(0); this.hot = uniform(new THREE.Color(0.75, 0.86, 1.25));
-    const to = attribute('along', 'vec4'), P = positionGeometry, see = cameraPosition.sub(P), wide = abs(to.w), side = normalize(cross(to.xyz, see)), v = varying(select(to.w.lessThan(0), -1, 1)), w = max(wide, length(see).mul(0.0035));
-    return this.put(new THREE.Mesh(g, glass(Fn(() => { const k = abs(v), core = smoothstep(0.34, 0.1, k), halo = pow(k.oneMinus(), 2.4).mul(0.35); return vec4(this.hot.mul(core.mul(46).add(halo.mul(9))).mul(this.flare), 0); })(), P.add(side.mul(v.mul(w.mul(4))))) ), 'lightning', 10);
+    const g = new THREE.BufferGeometry(), A = this.forkAt = new Float32Array(FORKS * 3), T = this.forkTo = new Float32Array(FORKS * 4), W = this.forkHot = new Float32Array(FORKS), idx = []; for (let i = 0; i + 3 < FORKS; i += 4) idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3); g.setAttribute('position', new THREE.BufferAttribute(A, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('along', new THREE.BufferAttribute(T, 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('heat', new THREE.BufferAttribute(W, 1).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx); g.setDrawRange(0, 0); this.hot = uniform(new THREE.Color(0.75, 0.86, 1.25));
+    // A thread of white heat inside a wide blue glow.
+    const to = attribute('along', 'vec4'), P = positionGeometry, see = cameraPosition.sub(P), wide = abs(to.w), side = normalize(cross(to.xyz, see)), v = varying(select(to.w.lessThan(0), -1, 1)), heat = varying(attribute('heat', 'float')), w = max(wide, length(see).mul(0.0021));
+    return this.put(new THREE.Mesh(g, glass(Fn(() => { const k = abs(v), end = smoothstep(1, 0.75, k), core = smoothstep(0.115, 0.045, k), near = exp(k.mul(-13)), glow = exp(k.mul(-4.2)).mul(end); return vec4(mix(this.hot, vec3(1, 1, 1.05), 0.7).mul(core.mul(42)).add(this.hot.mul(near.mul(8))).add(this.hot.mul(this.hot).mul(glow.mul(1.1))).mul(heat), 0); })(), P.add(side.mul(v.mul(w.mul(11))))) ), 'lightning', 10);
   }
   // Draws a jagged path with forks between two places, for a moment.
-  bolt(from, to, { wide = 0.05, forks = 5, life = 0.34, jag = 0.16, hue = [0.75, 0.86, 1.25] } = {}) { this.bolts.push({ from: { ...from }, to: { ...to }, wide, forks, jag, left: life, life, again: 0 }); this.hot.value.setRGB(...hue); }
+  bolt(from, to, { wide = 0.05, forks = 5, life = 0.34, jag = 0.16, hue = [0.55, 0.80, 1.5], live = false } = {}) { if (this.bolts.length > 15) this.bolts.shift(); this.bolts.push({ from: live ? from : { ...from }, to: { ...to }, live, wide, forks, jag, left: life, life }); this.hot.value.setRGB(...hue); }
+  // One that is `live` leaves a hand, and goes on leaving it as the hand moves.
   trace() {
-    const { forkAt: A, forkTo: T } = this; let n = 0; const seg = (p, q, w0, w1) => { if (n + 4 > FORKS) return; const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]; for (const [e, w] of [[p, -w0], [p, w0], [q, -w1], [q, w1]]) { A.set(e, n * 3); T.set([...d, w], n * 4); n++; } };
-    const run = (a, b, wide, jag, forks, depth) => { const pts = [a, b]; let r = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * jag; for (let s = 0; s < (depth ? 3 : 5); s++) { for (let i = pts.length - 1; i > 0; i--) { const p = pts[i - 1], q = pts[i]; pts.splice(i, 0, [0, 1, 2].map((k) => (p[k] + q[k]) / 2 + (Math.random() - 0.5) * r * (k === 1 ? 0.5 : 1))); } r *= 0.54; } pts.forEach((p, i) => { if (i) seg(pts[i - 1], p, wide, wide); if (!depth && forks && i > 2 && Math.random() < forks / pts.length) { const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * (0.1 + Math.random() * 0.16), t = Math.random() * 6.28; run(p, [p[0] + Math.sin(t) * l * 0.8, p[1] - l * (0.5 + Math.random() * 0.4) * Math.sign(a[1] - b[1] || 1), p[2] + Math.cos(t) * l * 0.8], wide * 0.45, 0.22, 0, 1); } }); };
-    for (const b of this.bolts) run([b.from.x, b.from.y, b.from.z], [b.to.x, b.to.y, b.to.z], b.wide, b.jag, b.forks, 0); const g = this.fork.geometry; g.setDrawRange(0, n / 4 * 6); g.attributes.position.needsUpdate = g.attributes.along.needsUpdate = true;
+    const { forkAt: A, forkTo: T, forkHot: H } = this; let n = 0, heat = 1; const rnd = (r) => (Math.random() - 0.5) * r;
+    const line = (pts, wide, end) => { const last = pts.length - 1, dir = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(last, i + 1)]; return [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; }); for (let i = 0; i < last && n + 4 <= FORKS; i++) for (const [k, m] of [[i, -1], [i, 1], [i + 1, -1], [i + 1, 1]]) { A.set(pts[k], n * 3); T.set(dir[k], n * 4); T[n * 4 + 3] = m * (wide + (end - wide) * k / last); H[n++] = heat; } };
+    const run = (a, b, wide, jag, forks, depth) => {
+      const pts = [a, b], long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), flat = Math.abs(b[1] - a[1]) < long * 0.7; let r = long * jag; for (let s = 0; s < (depth ? 3 : long < 1 ? 3 : 5); s++) { for (let i = pts.length - 1; i > 0; i--) { const p = pts[i - 1], q = pts[i]; pts.splice(i, 0, [(p[0] + q[0]) / 2 + rnd(r), (p[1] + q[1]) / 2 + rnd(r * (flat ? 0.9 : 0.5)), (p[2] + q[2]) / 2 + rnd(r)]); } r *= 0.54; } line(pts, wide, depth ? wide * 0.25 : wide);
+      // Branches run on the way it was going, and spread.
+      if (depth < 2) for (let i = 2; i < pts.length - 1; i++) if (Math.random() < forks / pts.length) { const p = pts[i], l = long * (0.10 + Math.random() * 0.16) * (depth ? 0.8 : 1), k = 1 / long; run(p, [0, 1, 2].map((c) => p[c] + ((b[c] - a[c]) * k * 0.9 + rnd(1.05)) * l), wide * 0.42, 0.2, depth ? 0 : 0.5, depth + 1); }
+    };
+    for (const b of this.bolts) { heat = Math.min(1, b.left / b.life * 1.3) * (0.55 + Math.random() * 0.6); run([b.from.x, b.from.y, b.from.z], [b.to.x, b.to.y, b.to.z], b.wide, b.jag, b.forks, 0); } const g = this.fork.geometry; g.setDrawRange(0, n / 4 * 6); for (const k of ['position', 'along', 'heat']) { const q = g.attributes[k]; q.clearUpdateRanges(); q.addUpdateRange(0, n * q.itemSize); q.needsUpdate = true; }
   }
 
   // --- shells: slowed time, no weight, a tear in space --------------------------
   veil(kind) {
     let o = this.veils.find((q) => q.kind === kind && !q.used); if (!o) {
+      if (this.veils.filter((q) => q.kind === kind).length >= 5) return null;
       const at = uniform(new THREE.Vector4()), power = uniform(0), turn = uniform(0), { time } = this, sky = this.map.V.tex.sky; let mesh;
       if (kind === 'rift') {
         // A window that opens onto another sky, its edge torn and burning.
@@ -69,6 +77,17 @@ export class Show {
           const k = smoothstep(-0.52, 0.40, cloud).mul(smoothstep(0.02, 0.62, round)).mul(smoothstep(0, 0.05, up)).mul(smoothstep(1, 0.55, up.add(cloud.mul(0.16)))).mul(mix(0.92, 0.66, up)).mul(power).toVar(), air = hazeNode();
           const c = mix(vec3(0.11, 0.075, 0.045), vec3(0.40, 0.31, 0.21), smoothstep(-0.3, 0.75, cloud)).mul(daylight()); return vec4(mix(c, air.rgb, air.a).mul(k), k);
         })(); mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 40, 16, true), glass(out, P));
+      } else if (kind === 'spout' || kind === 'swirl') {
+        // Water that stands up: a jet that falls back over its own edge, or a
+        // twisting spout, wide at the top. `at.w` is its height.
+        const n = positionGeometry, d0 = vec2(n.x, n.z), h0 = n.y.add(0.5), H = at.w, jet = kind === 'spout';
+        const form = (d, h) => {
+          if (jet) { const rise = clamp(h.div(0.70)), fall = clamp(h.sub(0.70).div(0.30)), y = rise.mul(float(2).sub(rise)).mul(0.35).add(rise.mul(0.65)).sub(fall.mul(fall).mul(0.42)), w = noise(vec3(d.x.mul(2.4), h.mul(H).mul(1.1).sub(time.mul(8)), d.y.mul(2.4))).mul(0.20).add(noise(vec3(d.x.mul(5), h.mul(H).mul(2.3).sub(time.mul(11)), d.y.mul(5))).mul(0.10)), r = mix(0.72, 0.40, smoothstep(0, 0.4, h)).add(pow(smoothstep(0.55, 1, h), 1.4).mul(H).mul(0.24)).mul(w.add(1)); return at.xyz.add(vec3(d.x.mul(r), y.mul(H), d.y.mul(r))); }
+          const f = atan(d.y, d.x), r = pow(h, 1.35).mul(H).mul(0.26).add(0.50).mul(sin(f.mul(3).add(h.mul(15)).sub(time.mul(9))).mul(0.10).add(sin(f.mul(5).add(h.mul(31)).sub(time.mul(13))).mul(0.05)).add(1)), lean = vec3(sin(time.mul(1.7).add(h.mul(2.6))), 0, cos(time.mul(1.3).add(h.mul(3.1)))).mul(h.mul(h).mul(H).mul(0.07)); return at.xyz.add(vec3(d.x.mul(r), h.mul(H), d.y.mul(r))).add(lean);
+        };
+        const P = form(d0, h0), round = normalize(d0.add(vec2(d0.y.negate(), d0.x).mul(0.12))), N = varying(normalize(cross(form(d0, h0.add(0.02)).sub(P), form(round, h0).sub(P)))), wp = varying(P), h = varying(h0), turn_ = varying(d0);
+        const foam = jet ? smoothstep(0.45, 0.95, h).mul(0.42).add(0.22).add(smoothstep(0.14, 0, h).mul(0.4)) : sin(atan(turn_.y, turn_.x).mul(3).add(h.mul(15)).sub(time.mul(9))).mul(0.24).add(0.30).add(smoothstep(0.16, 0, h).mul(0.4)), thick = smoothstep(0, 0.06, h).mul(smoothstep(1, jet ? 0.80 : 0.62, h)).mul(jet ? 0.80 : 0.66); const w = this.look(wp, N, foam, thick), ends = smoothstep(0, 0.04, h).mul(smoothstep(1, 0.72, h.add(noise(vec3(turn_.x.mul(4), h.mul(9).sub(time.mul(4)), turn_.y.mul(4))).mul(0.10)))).mul(power);
+        mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 44, 30, true), glass(w.mul(ends), P));
       } else {
         const n = positionGeometry, P = at.xyz.add(n.mul(at.w).mul(noise(n.mul(2.2).add(vec3(0, time.mul(kind === 'time' ? 0.15 : 0.8), 0))).mul(0.035).add(1))), N = varying(n), wp = varying(P);
         const out = Fn(() => {
@@ -94,7 +113,7 @@ export class Show {
       const g = new THREE.PlaneGeometry(2, 1, 48, 22); g.translate(0, 0.5, 0); const m = glass(this.look(wp, N, foam, thick), P); return { mesh: this.put(new THREE.Mesh(g, m), 'wave', 7), at, dir, busy: false };
     }, ball = () => {
       const at = uniform(new THREE.Vector4()), run = uniform(new THREE.Vector4()), q = positionGeometry, form = (n) => { const d = dot(n, run.xyz), tail = smoothstep(0.1, -1, d), w = noise(n.mul(2.1).add(vec3(time.mul(2.6), time.mul(1.9), 0))).mul(0.20).add(noise(n.mul(4.7).add(vec3(0, time.mul(3.4), time.mul(2.7)))).mul(0.09)).add(1); return at.xyz.add(n.mul(at.w).mul(w)).sub(run.xyz.mul(tail.mul(tail).mul(run.w).mul(at.w))); };
-      const t1 = normalize(cross(q, vec3(0.31, 0.92, 0.2))), t2 = cross(q, t1), P = form(q), N = varying(normalize(cross(form(normalize(q.add(t1.mul(0.05)))).sub(P), form(normalize(q.add(t2.mul(0.05)))).sub(P)))), wp = varying(P), foam = varying(smoothstep(-0.35, -1, dot(q, run.xyz)).mul(0.8).mul(min(run.w, 1)).add(0.12)); const m = glass(this.look(wp, N, foam, float(0.8)), P); m.side = THREE.FrontSide; m.depthWrite = true; return { mesh: this.put(new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), m), 'thrown water', 7), at, run, busy: false };
+      const t1 = normalize(cross(q, vec3(0.31, 0.92, 0.2))), t2 = cross(q, t1), P = form(q), N = varying(normalize(cross(form(normalize(q.add(t1.mul(0.05)))).sub(P), form(normalize(q.add(t2.mul(0.05)))).sub(P)))), wp = varying(P), foam = varying(smoothstep(-0.35, -1, dot(q, run.xyz)).mul(0.5).mul(min(run.w, 1)).sub(0.06)); const m = glass(this.look(wp, N, foam, float(0.8)), P); m.side = THREE.FrontSide; m.depthWrite = true; return { mesh: this.put(new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), m), 'thrown water', 7), at, run, busy: false };
     }; return { waves: [wave(), wave()], balls: [ball(), ball(), ball()] };
   }
   // Hands out one of the few shapes; whoever takes it moves it and gives it back.
@@ -130,13 +149,13 @@ export class Show {
     // streaks
     for (const s of this.strokes) s.age += dt / s.life; if (this.strokes.length) this.strokes = this.strokes.filter((s) => s.age < 1); const n = this.strokes.length; this.ribbon.visible = n > 0; this.ribbon.geometry.instanceCount = n; if (n) { this.strokes.forEach((s, i) => { const o = s.of; this.rows.set([s.x + (o?.x ?? 0), s.y + (o?.y ?? 0), s.z + (o?.z ?? 0), s.age, s.bx, s.by, s.bz, s.life, s.r0, s.r1, s.turns, s.wide, ...s.hue, s.glow + s.seed], i * 16); }); this.buffer.needsUpdate = true; }
     // lightning
-    if (this.bolts.length) { this.tick = !this.tick; for (const b of this.bolts) b.left -= dt; this.bolts = this.bolts.filter((b) => b.left > 0); this.trace(); const b = this.bolts[0]; this.flare.value = b ? Math.min(1, b.left / b.life * 1.3) * (0.55 + Math.random() * 0.6) : 0; } this.fork.visible = this.bolts.length > 0;
+    if (this.bolts.length) { for (const b of this.bolts) b.left -= dt; this.bolts = this.bolts.filter((b) => b.left > 0); this.trace(); } this.fork.visible = this.bolts.length > 0;
     for (const o of this.veils) if (o.used) { o.now += (o.want - o.now) * Math.min(1, dt * (o.want ? 14 : 7)); o.power.value = o.now; if (!o.want && o.now < 0.02) { o.used = false; o.mesh.visible = false; } }
     this.rain.visible = this.map.wind.rain.value > 0.02;
     // ice grows in a breath, stands, then sinks away
     if (this.crystals.length) { const D = this.iceRows; this.crystals = this.crystals.filter((c) => (c.t += dt) < c.life); this.crystals.forEach((c, i) => { const g = Math.min(1, Math.max(0, c.t / 0.22)), k = (1 - (1 - g) ** 3) * Math.min(1, (c.life - c.t) / 2.5); D.set([c.x, c.y - 0.05, c.z, Math.max(1e-4, k), c.nx, c.ny, c.nz, c.spin, c.wide, c.tall, 0, 0], i * 12); }); this.iceBuffer.needsUpdate = true; } this.ice.geometry.instanceCount = this.crystals.length; this.ice.visible = this.crystals.length > 0;
   }
-  shift(dx, dz) { for (const s of [...this.strokes, ...this.crystals]) if (!s.of) { s.x -= dx; s.z -= dz; } for (const b of this.bolts) for (const e of [b.from, b.to]) { e.x -= dx; e.z -= dz; } for (const o of [...this.veils, ...this.water.waves, ...this.water.balls]) { o.at.value.x -= dx; o.at.value.z -= dz; } for (const l of lamps) { l.at.value.x -= dx; l.at.value.z -= dz; } }
+  shift(dx, dz) { for (const s of [...this.strokes, ...this.crystals]) if (!s.of) { s.x -= dx; s.z -= dz; } for (const b of this.bolts) for (const e of b.live ? [b.to] : [b.from, b.to]) { e.x -= dx; e.z -= dz; } for (const o of [...this.veils, ...this.water.waves, ...this.water.balls]) { o.at.value.x -= dx; o.at.value.z -= dz; } for (const l of lamps) { l.at.value.x -= dx; l.at.value.z -= dz; } }
   close() { for (const l of lamps) l.colour.value.setRGB(0, 0, 0); }
 }
 void texture; void uniformArray; void inReach;

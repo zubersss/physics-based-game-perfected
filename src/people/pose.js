@@ -26,6 +26,9 @@ const HANDS = { rest: [0.38, 0.55, 0.12, 0.25], open: [0.02, 0.06, -0.2, 0], fis
 export const UPPER = new Map([['spine', 0.2], ['mid', 0.45], ['chest', 0.75], ['neck', 0.6], ['head', 0.6], ...['L', 'R'].flatMap((s) => ['clav', 'arm', 'fore', 'hand'].map((b) => [b + s, 1]))]);
 const HEEL = 0.05, turned = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+// The same clip as it looks in a mirror.
+const flipped = (c, other) => { const q = new Float32Array(c.q.length), h = Float32Array.from(c.h); for (let i = 0; i < c.n; i++) { for (let j = 0; j < 22; j++) { const a = (i * 22 + j) * 4, b = (i * 22 + other[j]) * 4; q[a] = c.q[b]; q[a + 1] = -c.q[b + 1]; q[a + 2] = -c.q[b + 2]; q[a + 3] = c.q[b + 3]; } h[i * 5] = -c.h[i * 5]; h[i * 5 + 3] = c.h[i * 5 + 4]; h[i * 5 + 4] = c.h[i * 5 + 3]; } return { ...c, name: `${c.name}*`, q, h }; };
+
 export class Pose {
   constructor(build, moves, seed = 0) {
     this.B = build; this.M = moves; const n = build.n; this.local = new Float64Array(22 * 4); this.hip = new Float64Array(3); this.g = new Float64Array(n * 4); this.p = new Float64Array(n * 3); this.mat = new Float32Array(n * 12);
@@ -44,7 +47,9 @@ export class Pose {
     });
   }
   // Starts a gesture on top of whatever the legs are doing.
-  play(name, { rate = 1, from = 0, hold = null, legs = false, fade = 0.12, out = 0.3 } = {}) { if (this.act && this.act.w > 0.05) this.swap = 1; this.act = { name, t: from, rate, hold, legs, fade, out, w: this.swap ? this.act.w : 0, leg: this.act?.leg ?? 0 }; }
+  // A star after its name turns it left for right. One that goes round and
+  // round (a loop) does so until it is released.
+  play(name, { rate = 1, from = 0, hold = null, legs = false, fade = 0.12, out = 0.3 } = {}) { if (name.endsWith('*')) this.M.clips[name] ??= flipped(this.M.clips[name.slice(0, -1)], this.M.other); if (this.act && this.act.w > 0.05) this.swap = 1; this.act = { name, t: from, rate, hold, legs, fade, out, w: this.swap ? this.act.w : 0, leg: this.act?.leg ?? 0 }; }
   release() { if (this.act) this.act.hold = null; }
 
   // Adds one clip at a moment (0 to 1) to the running blend.
@@ -55,7 +60,7 @@ export class Pose {
   }
   // Lays a gesture over the blend: w of it on the arms, less down the back, and leg of it on the rest.
   over(name, at, w, leg) {
-    const c = this.M.clips[name], f = at * (c.n - 1), a = Math.min(c.n - 1, Math.floor(f)), b = Math.min(c.n - 1, a + 1), t = f - a, { q, h } = c, up = this.M.upper; for (let j = 0; j < 22; j++) { const m = up[j] + (1 - up[j]) * leg; if (!m) continue; const p = (a * 22 + j) * 4, r = (b * 22 + j) * 4; for (let i = 0; i < 4; i++) tmp[i] = q[p + i]; Q.mix(tmp, 0, q, r, t); Q.mix(this.local, j * 4, tmp, 0, w * m); }
+    const c = this.M.clips[name], f = at * (c.loop ? c.n : c.n - 1), a = Math.min(c.n - 1, Math.floor(f)), b = c.loop ? (a + 1) % c.n : Math.min(c.n - 1, a + 1), t = f - a, { q, h } = c, up = this.M.upper; for (let j = 0; j < 22; j++) { const m = up[j] + (1 - up[j]) * leg; if (!m) continue; const p = (a * 22 + j) * 4, r = (b * 22 + j) * 4; for (let i = 0; i < 4; i++) tmp[i] = q[p + i]; Q.mix(tmp, 0, q, r, t); Q.mix(this.local, j * 4, tmp, 0, w * m); }
     const k = w * leg; for (let i = 0; i < 3; i++) this.hip[i] += (h[a * 5 + i] * (1 - t) + h[b * 5 + i] * t - this.hip[i]) * k; for (let i = 0; i < 2; i++) this.held[i] += (h[a * 5 + 3 + i] - this.held[i]) * k;
   }
 
@@ -73,8 +78,8 @@ export class Pose {
     }
     // --- a gesture on top -------------------------------------------------
     const act = this.act; if (act) {
-      const c = M.clips[act.name], end = c.n / 30; act.t += dt * act.rate; if (act.hold !== null && act.t > act.hold) act.t = act.hold + Math.sin(this.time * 2.2) * 0.05; const left = (end - act.t) / act.rate; act.w = clamp(act.w + (left < act.out ? -dt / act.out : dt / act.fade)); act.leg += ((act.legs ? 1 - go : 0) - act.leg) * (1 - Math.exp(-dt * 14));
-      if (act.t >= end || (left < act.out && act.w <= 0)) this.act = null; else this.over(act.name, clamp(act.t / end), act.w * act.w * (3 - 2 * act.w), act.leg);
+      const c = M.clips[act.name], end = c.n / 30, round = c.loop && act.hold !== null; act.t += dt * act.rate; if (c.loop) act.t %= end; else if (act.hold !== null && act.t > act.hold) act.t = act.hold + Math.sin(this.time * 2.2) * 0.05; const left = round ? 9 : c.loop ? 0 : (end - act.t) / act.rate; act.w = clamp(act.w + (left < act.out ? -dt / act.out : dt / act.fade)); act.leg += ((act.legs ? 1 - go : 0) - act.leg) * (1 - Math.exp(-dt * 14));
+      if ((act.t >= end && !c.loop) || (left < act.out && act.w <= 0)) this.act = null; else this.over(act.name, clamp(act.t / end), act.w * act.w * (3 - 2 * act.w), act.leg);
     }
     this.mend(dt);
     // --- something carried: an arm hangs with a bucket, or both hold a basket --

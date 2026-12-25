@@ -8,7 +8,7 @@ import { Magus } from './people/magus.js';
 import { Folk } from './people/folk.js';
 import { Animals, loadAnimals } from './people/animals.js';
 import { Settings, prefs, savePrefs } from './ui/settings.js';
-import { Wheel } from './ui/wheel.js';
+import { Orb } from './ui/orb.js';
 import { Powers } from './powers/powers.js';
 import { Sound } from './engine/sound.js';
 import { SpeedTest } from './speedtest/tests.js';
@@ -16,10 +16,18 @@ import { Panel } from './speedtest/panel.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Full screen from the first touch to the last: a browser only allows it during
+// a touch, so whenever it has been lost the next one asks for it again.
+let entered = false, asking = false;
 async function goFullScreen() {
+  if (asking || document.fullscreenElement) return; asking = true;
   try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* the page may be framed */ }
   try { await screen.orientation.lock('landscape'); } catch { /* the turn-your-phone note covers this */ }
+  asking = false;
 }
+for (const kind of ['pointerup', 'click', 'keydown']) addEventListener(kind, (e) => { if (entered && e.key !== 'Escape') goFullScreen(); }, true);
+// Inside an app's own window there is no full screen to be had.
+const barred = () => !document.fullscreenEnabled || /; wv\)/.test(navigator.userAgent);
 async function keepAwake() {
   try { return await navigator.wakeLock.request('screen'); } catch { return null; }
 }
@@ -42,9 +50,10 @@ class Game {
 }
 
 async function boot() {
-  const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
+  let orb = null; const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'), $('orb'));
   await game.enter(prefs.map);
-  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
+  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); point(); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
+  const spot = new Vector3(), point = () => { const p = game.powers, f = p?.finger; if (!f || (p.on && !p.on.M.steer)) { orb?.point(null); return; } const a = p.on ? null : p.target, live = a?.what && !['house', 'tree'].includes(a.what.kind); if (live) { spot.set(a.what.of?.x ?? a.x, a.y, a.what.of?.z ?? a.z).project(stage.camera); orb.point([(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight], true); } else orb.point(p.spot, !!a?.what); };
   const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
   const change = async (id) => {
@@ -54,17 +63,17 @@ async function boot() {
   const settings = new Settings({
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('orb').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  const wheel = new Wheel($('orb'), $('fan'), $('tip'), { choose: (id) => game.powers.choose(id), settings: () => settings.open() });
-  thumbs.cast = { tap: (x, y) => { if (!panel.busy) game.powers?.cast(x, y); }, begin: (x, y) => { if (!panel.busy) game.powers?.begin(x, y); }, steer: (x, y) => game.powers?.steer(x, y), end: () => game.powers?.end() };
+  orb = thumbs.button = new Orb($('orb'), $('card'), $('help'), $('mark'), { choose: (id) => game.powers.choose(id), settings: () => settings.open() });
+  thumbs.cast = Object.fromEntries(Object.entries({ tap: 'cast', touch: 'touch', sign: 'sign', steer: 'steer', leave: 'leave', also: 'also' }).map(([k, f]) => [k, (...a) => { if (!panel.busy) game.powers?.[f](...a); }]));
 
   stage.drawFrame({ dt: 0 });
   await stage.gpuDone();
   pacer.start();
 
   $('start-note').remove();
-  $('enter').hidden = false;
-  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; wheel.hint(); };
-  globalThis.__magus = { game, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change, thumbs, wheel, get powers() { return game.powers; } };
+  $('gate').hidden = false; $('bars').hidden = !barred();
+  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); entered = true; document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; };
+  globalThis.__magus = { game, point, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change, thumbs, orb, get powers() { return game.powers; } };
   globalThis.__magusReady?.();
 }
 

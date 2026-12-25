@@ -23,7 +23,7 @@ export const day = {
   hazeNear: rgb(0.37, 0.35, 0.45),          // violet, for woods and hills
   skyLow: rgb(0.86, 0.92, 0.98),            // the pale foot of the sky
   fill: uniform(1.55),                      // painters lift the shade; so does this
-  haze: uniform(0.0078),
+  haze: uniform(0.0056),
   floor: uniform(0),                        // the height of the valley floor hereabouts
   skyTurn: uniform(0.42),
   skyGain: uniform(0.92),
@@ -101,16 +101,16 @@ export const hazeNode = Fn(() => {
   const ray = positionWorld.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
   // The haze pools in the valleys and thins with height, so ridges stand clear.
   const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = positionWorld.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
-  const thick = float(1).sub(exp(max(far.sub(14), 0).mul(day.haze).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
+  const thick = float(1).sub(exp(max(far.sub(20), 0).mul(day.haze).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
   return vec4(hazeColour(dir), thick.mul(0.93));
 });
 
 // One cheap surface answer for the whole valley: sun with soft shadow, light
 // from the sky and the ground, light through leaves, and a wet gleam.
 export class Surface extends THREE.LightingModel {
-  constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky
+  constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky; `own` is how much sun its own leaves let through
   direct({ lightColor, reflectedLight }) {
-    lightColor = lightColor.mul(hillShade()); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
+    lightColor = lightColor.mul(hillShade()); if (this.o.own) lightColor = lightColor.mul(this.o.own); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);

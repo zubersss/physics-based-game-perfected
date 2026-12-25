@@ -48,13 +48,13 @@ export function buildTrees(stage, V, ground, wind) {
   const luv = varying(vec2(col.add(0.5).add(q.x).div(4), line.add(1).sub(q.y).div(2)));
   const leaf = texture(leaves_c, luv).bias(-0.7), lrel = texture(leaves_n, luv);
   const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(front));
-  const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(smoothstep(0.03, 0.30, grow.w));
+  const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(grow.w.max(0));
   const tint = varying(row.hue.xyz).mul(dab.mul(0.42).add(0.79));
   // Fire runs through a crown leaf by leaf: a bright edge, then black, then gone.
   const alight = varying(row.stir.w.mul(2.0).sub(chanceOf(round.w, face.w).mul(1.35))), black = smoothstep(0.18, 0.5, alight), burning = smoothstep(0.01, 0.07, alight).mul(smoothstep(0.24, 0.12, alight));
   const lc = leaf.rgb.mul(tint).mul(mix(vec3(1), vec3(0.09, 0.07, 0.06), black)).mul(varying(row.stir.z).mul(0.3).oneMinus());
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.25, through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.60).add(0.80).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.2, own: open.mul(0.62).add(0.38), through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.85).add(0.55).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   // Each twig nods on its stalk, faster and wider as the wind gets up.
   const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
   const twig = (t, stir) => { const n = nod(t, stir); return at.add(side.mul(q.x.mul(size))).add(stalk.add(front.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
@@ -137,12 +137,12 @@ export function buildTrees(stage, V, ground, wind) {
   const cell = kindOf.mul(16).add(leaf4.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
   const right = vec3(dir.y, 0, dir.x.negate()), fq = positionGeometry.xy;
   const fuv = varying(vec2(cx.add(fq.x.mul(0.98)).add(0.5).div(8), cy.add(1).sub(fq.y.mul(0.98).add(0.005)).div(4)));
-  const pic = texture(far_c, fuv), pn = texture(far_n, fuv), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
+  const pic = texture(far_c, fuv).bias(-0.8), pn = texture(far_n, fuv).bias(-0.8), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
-  const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), fraw = pic.rgb.mul(hueOf), away = varying(smoothstep(45, 190, away0));
+  const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(110, 700, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
-  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.25, through: fc.mul(fc.add(0.4)).mul(0.8), open: smoothstep(0.03, 0.30, pn.z).mul(0.6).add(0.4).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw), far = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
   farMat.positionNode = placed(far(wind.time), far(wind.was));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);

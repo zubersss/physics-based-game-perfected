@@ -2,6 +2,7 @@
 import gzip
 from scipy.spatial import cKDTree
 from blend import *
+from crown import openness
 
 blob = bytearray(); index = {}
 turn = lambda v: np.column_stack([v[:, 0], v[:, 2], -v[:, 1]])      # Blender z-up to game y-up
@@ -38,7 +39,7 @@ for k in ("maple", "spread", "shrub", "shrub2"):
     for L in range(4): shape(f"{k}{L}", turn(z[f"v{L}"]), turn(z[f"n{L}"]), z[f"u{L}"], z[f"f{L}"], z[f"a{L}"], z[f"y{L}"])
     n = len(z["card_pos"]); g = np.random.default_rng(1)
     put(k + ".card", np.column_stack([turn(z["card_pos"]), z["card_size"]]), 4, "f32")
-    put(k + ".grow", np.column_stack([snorm(turn(z["card_grow"])), snorm(z["card_sky"])]), 4, "i8")
+    put(k + ".grow", np.column_stack([snorm(turn(z["card_grow"])), snorm(openness(z["card_pos"], z["card_size"]))]), 4, "i8")
     put(k + ".face", np.column_stack([snorm(turn(z["card_face"])), snorm(g.random(n))]), 4, "i8")
     put(k + ".round", np.column_stack([snorm(turn(z["card_round"])), snorm(g.random(n))]), 4, "i8")
     V = z["v0"]; info[k] = dict(cards=n, base=float(V[:, 2].min()), top=float(V[:, 2].max()), reach=float(np.abs(z["card_pos"][:, :2]).max() + z["card_size"].max()), height=float(z["card_pos"][:, 2].max() + z["card_size"].max()))

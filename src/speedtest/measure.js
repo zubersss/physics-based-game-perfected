@@ -83,7 +83,7 @@ export function phoneFacts(stage) {
     fallbackAdapter: i.isFallbackAdapter ?? null, deviceNote: stage.deviceNote ?? null,
     features: a ? [...a.features].sort() : [],
     limits: { buffer: L.maxBufferSize, storage: L.maxStorageBufferBindingSize, vertexStorage: L.maxStorageBuffersInVertexStage, texture: L.maxTextureDimension2D, workgroup: L.maxComputeInvocationsPerWorkgroup },
-    screen: { css: [innerWidth, innerHeight], full: [screen.width, screen.height], dpr: devicePixelRatio, output: stage.outputSize },
+    screen: { css: [innerWidth, innerHeight], full: [screen.width, screen.height], dpr: devicePixelRatio, output: stage.outputSize, whole: !!document.fullscreenElement, mayBe: !!document.fullscreenEnabled },
     cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory ?? null,
   };
 }

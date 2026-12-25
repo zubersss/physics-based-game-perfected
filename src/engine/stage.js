@@ -1,7 +1,7 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, If, min, max, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
@@ -13,36 +13,47 @@ THREE.NodeBuilder.prototype.getOutputType = function (i) { const t = outputType.
 
 export const LIMITS = { gpuMs: 24, cpuMs: 8, fps: 30, triangles: 1_000_000, draws: 200 };
 // Share of output lines actually drawn; the picture rebuild fills in the rest.
-export const FULL_SCALE = 0.7, LOW_SCALE = 0.5;
+// A cool phone with time to spare draws more of them, up to BEST_SCALE.
+export const FULL_SCALE = 0.65, LOW_SCALE = 0.45, BEST_SCALE = 0.85;
 
 // The most pixels the finished picture may have. Counting pixels, not lines,
 // keeps the cost the same in a very wide window as in full screen. The phone's
 // own scaler covers the last step to its panel. In full screen on an S23 Ultra
-// this is about 2070 x 965.
-const MAX_OUTPUT_PIXELS = 2_000_000;
+// this is about 2310 x 1080.
+const MAX_OUTPUT_PIXELS = 2_500_000;
 
-// The painter's hand. Each point looks a few pixels along four lines and takes
-// its colour mostly from the lines along which least changes, so tone gathers
-// into short strokes that follow branches, blades and banks, and edges stay
-// clean. Being part of the picture, not laid over it, the strokes move with
-// the world. A slight relief along their edges catches light like thick paint.
+// The painter's hand, and his eye. What is near is drawn crisp: each point is
+// set off against its four neighbours, as far as it can be without a halo.
+// Further off a point looks a few pixels along four lines and takes its colour
+// mostly from the lines along which least changes, so tone gathers into short
+// strokes that follow branches and banks, and edges stay clean. The strokes are
+// part of the picture, not laid over it, and move with the world.
 const LINES = [[0.98, 0.2], [0.55, 0.83], [-0.2, 0.98], [-0.83, 0.55]];
-const brushwork = (picture, depth) => Fn(() => {
-  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).rgb.max(0).toVar();
-  const tone = (c) => luminance(c).add(0.02).log2();
-  const away = perspectiveDepthToViewZ(depth.sample(at).r, cameraNear, cameraFar).negate();
-  const reach = mix(0.55, 1, smoothstep(3, 30, away)).mul(screenSize.y.div(880)).mul(STROKE), t0 = tone(here).toVar();
-  const sum = here.mul(0.06).toVar(), all = float(0.06).toVar();
+const tone = (c) => luminance(c).add(0.02).log2();
+const finish = (picture, depth) => Fn(() => {
+  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).rgb.max(0).toVar(), size = screenSize.y.div(880);
+  const away = perspectiveDepthToViewZ(depth.sample(at).r, cameraNear, cameraFar).negate().toVar();
+  // Crisp: worked out on a folded scale, where nothing is brighter than one.
+  const fold = (c) => c.div(luminance(c).add(1)), side = (x, y) => fold(picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0)).toVar();
+  const n = side(0, -1), s = side(0, 1), e = side(1, 0), w = side(-1, 0), c = fold(here).toVar(), lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
+  const most = min(min(lo, c).div(max(hi, 1e-4).mul(4)), max(hi, c).oneMinus().max(0).div(max(lo.oneMinus(), 1e-3).mul(4))).toVar(), lobe = min(min(most.r, min(most.g, most.b)), 0.1875).mul(CRISP).mul(mix(1, 0.62, smoothstep(40, 160, away))).toVar();
+  const sharp = c.sub(n.add(s).add(e).add(w).mul(lobe)).div(float(1).sub(lobe.mul(4))).clamp(0, 0.985), crisp = sharp.div(luminance(sharp).oneMinus().max(0.015)).toVar();
+  // Strokes, for the distance.
+  const far = smoothstep(FROM, FROM.mul(5), away).mul(MOST).toVar(), painted = crisp.toVar();
+  If(far.greaterThan(0.02), () => {
+  const t0 = tone(here).toVar(), sum = here.mul(0.06).toVar(), all = float(0.06).toVar(), reach = size.mul(STROKE);
   for (const [x, y] of LINES) for (const way of [1, -1]) {
-    const step1 = vec2(x, y).mul(px).mul(reach).mul(way), a = picture.sample(at.add(step1)).rgb.max(0).toVar(), b = picture.sample(at.add(step1.mul(2.3))).rgb.max(0).toVar();
+    const step1 = vec2(x, y).mul(px).mul(reach).mul(way), a = picture.sample(at.add(step1)).level(0).rgb.max(0).toVar(), b = picture.sample(at.add(step1.mul(2.3))).level(0).rgb.max(0).toVar();
     const ta = tone(a), tb = tone(b), mean = ta.add(tb).add(t0).div(3), spread = ta.sub(mean).pow(2).add(tb.sub(mean).pow(2)).add(t0.sub(mean).pow(2));
-    const w = float(1).div(spread.mul(26).add(0.09).pow(2)).mul(0.01);
-    sum.addAssign(a.add(b).add(here.mul(0.5)).div(2.5).mul(w)); all.addAssign(w);
+    const k = float(1).div(spread.mul(26).add(0.09).pow(2)).mul(0.01);
+    sum.addAssign(a.add(b).add(here.mul(0.5)).div(2.5).mul(k)); all.addAssign(k);
   }
-  const painted = sum.div(all).toVar(), lift = vec2(-0.8, 0.9).mul(px).mul(screenSize.y.div(880)).mul(1.4);
-  const relief = tone(picture.sample(at.add(lift)).rgb.max(0)).sub(tone(picture.sample(at.sub(lift)).rgb.max(0)));
-  return painted.mul(float(1).sub(relief.clamp(-1, 1).mul(0.07)));
+  const relief = tone(e.add(n)).sub(tone(w.add(s))).clamp(-1, 1).mul(0.05).mul(far);
+  painted.assign(mix(crisp, sum.div(all), far).mul(float(1).sub(relief)));
+  });
+  return painted;
 })();
+const CRISP = uniform(0.85), FROM = uniform(16), MOST = uniform(0.55);
 const STROKE = uniform(1.5);
 
 // The upscaler judges whether a point is still the one it knew as if nothing
@@ -64,7 +75,7 @@ function keepsPace(taau) {
 }
 
 export class Stage {
-  stroke = STROKE;                                          // how long the brush strokes are, in pixels
+  stroke = STROKE; crisp = CRISP; strokesFrom = FROM; strokes = MOST;   // the brush: length in pixels, how crisp near things are, where strokes begin (m) and how strong they get
   moonlit = uniform(0);                                     // 1 at night, when the eye loses colour
   constructor(canvas) {
     this.canvas = canvas;
@@ -168,7 +179,7 @@ export class Stage {
     const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
     upscaled.currentFrameWeight = uniform(0.05);
     upscaled.depthThreshold = 0.0008; this.upscaler = upscaled; keepsPace(upscaled);
-    let rgb = brushwork(upscaled.getTextureNode(), depth);
+    let rgb = finish(upscaled.getTextureNode(), depth);
 
     if (this.shafts) {
       const rays = godrays(depth, this.camera, this.sun);
@@ -255,7 +266,7 @@ const MAX_WAITING = 2;
 // chip nears its limit this draws a little more coarsely, and goes back once
 // there is clear room. It watches the chip's own working time: frames that come
 // late for other reasons would not come sooner for being drawn coarser.
-const HIGH = 25.5, LOW = 19.5;
+const HIGH = 25.5, LOW = 19.5, SPARE = 16.5;
 export class Governor {
   constructor(stage) { this.stage = stage; this.reset(); }
   reset() { this.stage.renderScale = FULL_SCALE; this.busy = 0; this.changed = 0; this.patience = 12_000; this.raised = false; }
@@ -267,9 +278,9 @@ export class Governor {
     if (this.busy > HIGH && since > 2000 && s.renderScale > LOW_SCALE) {
       if (this.raised) this.patience = Math.min(120_000, this.patience * 2);
       this.move(-0.05, now); this.raised = false;
-    } else if (this.busy < LOW && since > this.patience && s.renderScale < FULL_SCALE) { this.move(0.05, now); this.raised = true; }
+    } else if (this.busy < (s.renderScale < FULL_SCALE - 0.01 ? LOW : SPARE) && since > this.patience && s.renderScale < BEST_SCALE) { this.move(0.05, now); this.raised = true; }
   }
-  move(by, now) { const s = this.stage; s.renderScale = Math.min(FULL_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.busy = 0; }
+  move(by, now) { const s = this.stage; s.renderScale = Math.min(BEST_SCALE, Math.max(LOW_SCALE, +(s.renderScale + by).toFixed(2))); this.changed = now; this.busy = 0; }
 }
 
 export class Pacer {

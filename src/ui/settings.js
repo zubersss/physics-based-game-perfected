@@ -1,5 +1,5 @@
 // The settings page: which map, what hour, how strong the buzz and the sound,
-// and the speed test. Reached from the powers' fan.
+// and the speed test. Reached from the powers' card.
 import { MAPS } from '../maps.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };

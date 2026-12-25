@@ -86,7 +86,7 @@ if WHAT == "leaves":
 elif WHAT == "plants":
     c, d = atlas("plant", 8, 2, 1024, 512); write("plants_c", [c], True); write("plants_n", [d], False, 2)
 elif WHAT == "far":
-    c, d = atlas("far", 32, 8, 256, 256); write("far_c", [c], True); write("far_n", [d], False, 1.5)
+    c, d = atlas("far", 32, 8, 512, 512); write("far_c", [c], True); write("far_n", [d], False, 1.5)
 elif WHAT == "fallen":                                              # sixteen single leaves for the ground and the stream
     L = json.load(open(f"{RAW}/leaves.json")); by = {g: [l for l in L if l["group"] == g] for g in ("gold", "orange", "red", "green")}
     pickd = by["gold"][:6] + by["orange"][:5] + by["red"][:4] + by["green"][:1]; C, A = np.zeros((1024, 1024, 3), np.float32), np.zeros((1024, 1024), np.float32)

@@ -17,7 +17,7 @@
   const t1 = tree(); P.strike({ x: t1.x, y: t1.y + 2, z: t1.z, what: { kind: 'tree', of: t1 } }); go(60); ok('lightning splits a tree', t1.hidden && t1.halves?.every((q) => q.angle > 0.7), t1.halves?.map((q) => +q.angle.toFixed(2))); const t2 = tree(); P.timber.snap(t2, 1, 0, 1); go(75); ok('a trunk snaps and lies down', t2.gone && t2.log && Math.abs(t2.log.body.y - v.ground.height(t2.log.body.x, t2.log.body.z)) < 3.5, t2.log && +(t2.log.body.y - v.ground.height(t2.log.body.x, t2.log.body.z)).toFixed(2));
   const s = P.boulders.find(w.pos.x, w.pos.z, 30); const lifted = s && P.boulders.lift(s); go(10); ok('a stone comes out of the ground', !!lifted);
   // Time puts back what is near.
-  at(-31, -2); h = house().find((q) => q.lz < w.pos.z - 8); P.choose('time'); P.begin(...px(h.lx, h.y + 0.2, h.lz + 3)); go(170); P.end(); go(30); ok('a house is whole again', !P.ruin.live.has(h) && !h.broken && !h.down, count()); P.timber.mend(w.pos.x, w.pos.z, 400); P.boulders.mend(w.pos.x, w.pos.z, 400); go(90); ok('trees and stones are back', v.trees.extra.length === 0 && !t1.hidden && !t2.gone && P.boulders.list.length === 0, count());
+  at(-31, -2); h = house().find((q) => q.lz < w.pos.z - 8); P.choose('time'); P.touch(...px(h.lx, h.y + 0.2, h.lz + 3)); P.sign('slide', { way: 'left', x: -1, y: 0 }); go(170); P.end(); go(30); ok('a house is whole again', !P.ruin.live.has(h) && !h.broken && !h.down, count()); P.timber.mend(w.pos.x, w.pos.z, 400); P.boulders.mend(w.pos.x, w.pos.z, 400); go(90); ok('trees and stones are back', v.trees.extra.length === 0 && !t1.hidden && !t2.gone && P.boulders.list.length === 0, count());
   }
   // Space: what falls in comes out.
   if (mine('space and time')) { at(-31, -2); const h = house().find((q) => q.lz < w.pos.z - 8);
@@ -29,7 +29,7 @@
   if (mine('water and storm')) {
   at(-4, 44, 0, -0.12); P.choose('water'); const r = v.water.reaches.map((q) => [q[0], q[2], Math.hypot(q[0] - w.pos.x, q[2] - w.pos.z)]).filter((q) => q[2] > 5 && P.wet(q[0], q[1]) !== null).sort((a, b) => a[2] - b[2])[0]; P.begin(...px(r[0], P.wet(r[0], r[1]), r[1])); go(50); P.end(); const f = P.frozen[0], ice = f && P.footing(r[0], r[1]); ok('the stream freezes and bears weight', ice !== null && w.ground(r[0], r[1]) >= P.wet(r[0], r[1]), ice);
   // Storm comes and goes.
-  P.choose('storm'); P.begin(...px(w.pos.x + 3, w.pos.y + 1, w.pos.z - 20)); go(75); P.end(); ok('the storm brings rain', v.wind.rain.value > 0.8 && P.storm > 0.9, P.storm); P.stormLeft = 0; go(420); ok('and passes', P.storm === 0 && v.wind.rain.value === 0 && Math.abs(v.wind.speed.value - 1.7) < 0.01, [P.storm, v.wind.speed.value]);
+  P.choose('storm'); P.touch(...px(w.pos.x + 3, w.pos.y + 1, w.pos.z - 20)); go(75, (i) => { if (i % 5 === 0) P.sign('circle', { turn: 1 }); }); P.end(); ok('the storm brings rain', v.wind.rain.value > 0.8 && P.storm > 0.9, P.storm); P.stormLeft = 0; go(420); ok('and passes', P.storm === 0 && v.wind.rain.value === 0 && Math.abs(v.wind.speed.value - 1.7) < 0.01, [P.storm, v.wind.speed.value]);
   // Everyone is still somewhere sensible.
   const lost = v.folk.all.filter((p) => !Number.isFinite(p.x + p.y + p.z) || Math.abs(p.y - v.ground.height(p.x, p.z)) > 4).length; ok('no villager is lost', lost === 0, lost);
   }
