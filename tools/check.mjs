@@ -93,7 +93,7 @@ if (mode === 'shot') {
 } else if (mode === 'scene') {
   await page.evaluate(() => __magus.pacer.stop());
   await still('start', 3);
-  await page.evaluate(() => { document.getElementById('start').remove(); document.getElementById('orb').hidden = false; });
+  await page.evaluate(() => { document.getElementById('start').remove(); document.getElementById('hands').hidden = false; });
   await still('scene', 5);
   // Left thumb forward and right thumb across, for two simulated seconds.
   const moved = await page.evaluate(() => {

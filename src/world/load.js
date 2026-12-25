@@ -50,10 +50,11 @@ export async function loadMap(stage, base) {
   // hand-made plot in the middle of it.
   const { size, low, high, info } = layout, lo = array('top.low'), hi = array('top.high'), n = Math.round(Math.sqrt(lo.length)), height = new Float32Array(n * n), k = (high - low) / 65535; let start = 0;
   for (let j = 0; j < n; j++) { let v = start; for (let i = 0; i < n; i++) { const o = j * n + i, d = lo[o] | (hi[o] << 8); v = (v + d) & 65535; if (!i) start = v; height[o] = low + v * k; } }
+  info.houses.forEach((h) => { h.solid ??= [[0, 0, h.size[0] / 2, h.size[1] / 2]]; });
   const own = array('height'), home = { height: new Float32Array(own.length), ground: array('ground').slice(), worn: array('worn').slice(), glow: array('home.glow').slice(), air: array('home.air').slice(), trees: layout.trees.filter(vista(layout.eye)), shrubs: layout.shrubs, rocks: layout.rocks, eye: layout.eye };
   for (let i = 0; i < own.length; i++) home.height[i] = THREE.DataUtils.fromHalfFloat(own[i]);
   const each = (name, count) => Array.from({ length: count }, (_, i) => array(name + i).slice());
-  const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2'].map((q) => [q, info[q]])), home, fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } };
+  const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2', 'houses'].map((q) => [q, info[q]])), home, fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } };
   const rocks = info.rockLayer.map((_, q) => [0, 1, 2, 3].map((L) => Object.fromEntries(['p', 'n', 'u', 'i'].map((a) => [a, array(`rock${q}_${L}.${a}`).slice()]))));
   return { layout, tex, format, array, attr, shape, atlas, rocks, dispose() { for (const t of Object.values(tex)) t.dispose(); } };
 }

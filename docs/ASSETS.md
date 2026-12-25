@@ -15,8 +15,8 @@ All CC0 except the elevation data, which is public domain.
 | Cliffs | Poly Haven `namaqualand_cliff_01`, `namaqualand_cliff_02` |
 | Ground | ambientCG `Grass004`, `Moss002`; Poly Haven `leaves_forest_ground`, `brown_mud_leaves_01`, `ganges_river_pebbles` |
 | Grass and weeds | Poly Haven `grass_medium_01`, `grass_medium_02`, `celandine_01`, `shrub_01`, `weed_plant_02`, `dandelion_01`, `nettle_plant`, `fern_02` |
-| Houses and the bridge | Poly Haven surfaces `beam_wall_01`, `worn_mossy_plasterwall`, `reed_roof_03`, `roof_slates_02`, `medieval_blocks_02`; objects `large_castle_door`, `modular_wooden_pier`, `rock_moss_set_01` |
-| Things about the hamlets | Poly Haven `wooden_barrels_01`, `wooden_bucket_01`, `wicker_basket_01`, `wicker_basket_02`, `wooden_crate_02`, `wooden_ladder`, `wooden_lantern_01`, `spinning_wheel_01`, `wooden_stool_01`, `wooden_table_02`, `tree_stump_01`, `wooden_axe`, `wooden_broom`, `jug_01`, `stone_fire_pit`, `dead_tree_trunk_02` |
+| Houses, towns and the bridge | Poly Haven surfaces `beam_wall_01`, `worn_mossy_plasterwall`, `reed_roof_03`, `roof_slates_02`, `clay_roof_tiles_02`, `medieval_blocks_02`, `hessian_230`, `cobblestone_floor_04`; objects `large_castle_door`, `modular_wooden_pier`, `modular_fort_01`, `rock_moss_set_01` |
+| Things about the hamlets | Poly Haven `wooden_barrels_01`, `wooden_bucket_01`, `wicker_basket_01`, `wicker_basket_02`, `wooden_crate_02`, `wooden_ladder`, `wooden_lantern_01`, `spinning_wheel_01`, `wooden_stool_01`, `wooden_table_02`, `tree_stump_01`, `wooden_axe`, `wooden_broom`, `jug_01`, `stone_fire_pit`, `dead_tree_trunk_02`, `painted_wooden_bench`, `horse_statue_01`, `ceramic_vase_01`, `food_apple_01`, `wine_barrel_01` |
 | Cloth | Poly Haven `velour_velvet`, `crepe_satin`, `rough_linen`, `poly_wool_herringbone`, `hessian_230`, `floral_jacquard`, `quatrefoil_jacquard_fabric`, `brown_leather` |
 | Sky | Poly Haven `kloppenheim_06_puresky` |
 | Shape of the hills | USGS elevation of the White River valley in Vermont, through the public Terrain Tiles set |

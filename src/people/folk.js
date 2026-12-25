@@ -19,7 +19,7 @@ class Paths {
   constructor(map, x, z) {
     this.x = x - HALF; this.z = z - HALF; const { ground, places, land, trees } = map, G = this.shut = new Uint8Array(SIDE * SIDE); this.cost = new Float32Array(SIDE * SIDE); this.from = new Int32Array(SIDE * SIDE); this.heap = [];
     const block = (cx, cz, c, s, hx, hz) => { const R = Math.hypot(hx, hz), i0 = Math.max(0, Math.floor(cx - R - this.x)), i1 = Math.min(SIDE - 1, Math.ceil(cx + R - this.x)), j0 = Math.max(0, Math.floor(cz - R - this.z)), j1 = Math.min(SIDE - 1, Math.ceil(cz + R - this.z)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = this.x + i + 0.5 - cx, dz = this.z + j + 0.5 - cz, u = dx * c - dz * s, v = dx * s + dz * c; if (Math.abs(u) < hx && Math.abs(v) < hz) G[j * SIDE + i] = 1; } };
-    for (const h of places.homes) if (h.plan !== 5 && !h.down) { const s = h.I.size ?? [7.4, 5.4]; block(h.lx, h.lz, Math.cos(h.yaw), Math.sin(h.yaw), s[0] / 2 + 0.7, s[1] / 2 + 0.7); }
+    for (const h of places.homes) if (h.plan !== 5 && !h.down) for (const [u, v, a, b] of h.I.solid) block(h.lx + u * h.cos + v * h.sin, h.lz - u * h.sin + v * h.cos, h.cos, h.sin, a + 0.7, b + 0.7);
     for (const s of places.stands) for (const o of s.list) { const r = Math.max(o.half[0], o.half[2]); if (r > 0.17) block(o.x - ground.ox, o.z - ground.oz, 1, 0, r + 0.42, r + 0.42); }
     for (const p of trees.plants) if (Math.abs(p.x - x) < HALF && Math.abs(p.z - z) < HALF) block(p.x, p.z, 1, 0, 0.75, 0.75);
     for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) { const X = this.x + i + 0.5, Z = this.z + j + 0.5, y = land.height(X, Z); if (land.level(X, Z) > y - 0.02 || Math.abs(land.height(X + 1, Z) - y) + Math.abs(land.height(X, Z + 1) - y) > 0.95) G[j * SIDE + i] = 1; }

@@ -21,17 +21,22 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #start-note { margin: 0; padding: 0 24px; text-align: center; font-size: 18px; }
 #enter { padding: 14px 28px; border-radius: 28px; background: var(--ink); color: #221d10; font-size: 19px; font-weight: 700; }
 
-#orb { position: fixed; z-index: 4; right: calc(var(--r) + 10px); bottom: calc(var(--b) + 12px); width: 92px; height: 92px; padding: 0; border-radius: 50%; border: 1.5px solid rgb(243 234 214 / .38); background: rgb(29 26 18 / .22); color: var(--ink); touch-action: none; }
-#orb i { position: absolute; inset: 14px; padding: 15px; border-radius: 50%; background: rgb(29 26 18 / .62); }
-#orb.held i { background: var(--ink); color: #221d10; }
-#orb svg, #card svg { display: block; width: 100%; height: 100%; pointer-events: none; }
-#card { position: fixed; z-index: 3; right: calc(var(--r) + 122px); bottom: calc(var(--b) + 12px); display: grid; grid-template-columns: repeat(3, 84px); gap: 6px; padding: 8px; border-radius: 18px; background: rgb(29 26 18 / .86); touch-action: none; }
-#card button { height: 64px; padding: 8px 0 0; border-radius: 12px; background: none; color: var(--ink); touch-action: none; }
-#card button svg { width: 27px; height: 27px; margin: 0 auto; } #card button span { display: block; font-size: 15px; line-height: 20px; text-align: center; pointer-events: none; }
-#card button.on { background: var(--ink); color: #221d10; }
-#card button[data-id=settings] { grid-column: 1 / 4; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; } #card button[data-id=settings] svg { width: 20px; height: 20px; margin: 0; }
-#help { position: fixed; z-index: 3; right: calc(var(--r) + 122px); bottom: calc(var(--b) + 12px); margin: 0; padding: 10px 16px 10px 12px; border-radius: 14px; background: rgb(29 26 18 / .72); display: grid; gap: 3px; pointer-events: none; font-size: 17px; line-height: 24px; }
-#help span { display: flex; align-items: center; gap: 10px; } #help svg { width: 20px; height: 20px; flex: none; color: var(--accent); }
+/* The controls: a pad, a slider and four buttons round them, all in the corner. */
+#hands { position: fixed; z-index: 4; right: var(--r); bottom: var(--b); width: 258px; height: 204px; pointer-events: none; transition: opacity .5s; }
+#hands.calm { opacity: .62; }
+#hands > * { position: absolute; pointer-events: auto; touch-action: none; padding: 0; color: var(--ink); background: rgb(29 26 18 / .46); border: 1.5px solid rgb(243 234 214 / .34); }
+#hands svg, #card svg { display: block; pointer-events: none; } #hands span { pointer-events: none; }
+#pad { right: 56px; bottom: 0; width: 108px; height: 108px; border-radius: 50%; } #pad svg { position: absolute; inset: 0; opacity: .6; }
+#pad i { position: absolute; inset: 30px; border-radius: 50%; background: rgb(243 234 214 / .5); } .led #pad { border-color: var(--accent); } .led #pad i { background: var(--accent); } #pad.on i { background: var(--ink); }
+#rail { right: 0; bottom: 0; width: 42px; height: 124px; border-radius: 21px; } #rail i { position: absolute; left: 6px; bottom: 3px; width: 27px; height: 27px; border-radius: 50%; background: rgb(243 234 214 / .62); } .led #rail i { background: var(--accent); } #rail.on i { background: var(--ink); }
+#rail::before { content: ''; position: absolute; left: 50%; top: 32px; bottom: 16px; border-left: 2px solid rgb(243 234 214 / .3); } #rail b { position: absolute; left: 0; right: 0; top: 7px; text-align: center; font-size: 13px; line-height: 16px; font-weight: 700; pointer-events: none; }
+.deed, #power { width: 56px; height: 56px; border-radius: 50%; } .deed svg { width: 22px; height: 22px; margin: 5px auto 0; } .deed span, #power span { display: block; font-size: 12.5px; line-height: 14px; font-weight: 700; text-align: center; }
+.deed[data-i='0'] { right: 190px; bottom: 30px; } .deed[data-i='1'] { right: 172px; bottom: 85px; } .deed[data-i='2'] { right: 128px; bottom: 124px; } .deed[data-i='3'] { right: 70px; bottom: 136px; }
+.deed.lit { border-color: var(--accent); color: var(--accent); } #hands .deed.on, #power[aria-expanded=true] { background: var(--ink); color: #221d10; }
+#power { right: -5px; bottom: 138px; width: 52px; height: 52px; border-radius: 16px; } #power svg { width: 22px; height: 22px; margin: 5px auto 0; }
+#card { position: fixed; z-index: 5; right: var(--r); bottom: calc(var(--b) + 204px); display: flex; gap: 2px; padding: 5px; border-radius: 16px; background: rgb(29 26 18 / .88); touch-action: none; }
+#card button { width: 58px; height: 52px; padding: 5px 0 0; border-radius: 12px; background: none; color: var(--ink); touch-action: none; } #card button svg { width: 23px; height: 23px; margin: 0 auto; } #card button span { display: block; font-size: 13px; line-height: 17px; text-align: center; pointer-events: none; } #card button.on { background: var(--ink); color: #221d10; }
+@media (max-height: 285px) { #card { bottom: auto; top: var(--t); right: calc(var(--r) + 258px); } }
 #mark { position: fixed; z-index: 2; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgb(243 234 214 / .85); box-shadow: 0 0 6px rgb(0 0 0 / .5), inset 0 0 4px rgb(0 0 0 / .35); pointer-events: none; }
 #mark.on { border-color: var(--accent); }
 
@@ -94,3 +99,4 @@ article { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line)
 .credits { margin-top: 22px; opacity: 0.86; max-width: 62ch; }
 .credits summary { padding: 12px 0; cursor: pointer; }
 .credits p { margin: 0 0 10px; line-height: 1.45; }
+.strokes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 22px; margin: 0 0 10px; } .strokes p { margin: 0; line-height: 1.4; } .strokes b { font-weight: 700; } .strokes span { color: var(--soft); }

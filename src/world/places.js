@@ -1,21 +1,23 @@
-// The hamlets, the footbridges, the things lying about, and the cliffs.
+// The hamlets, towns and city walls, the footbridges, the things lying about,
+// and the cliffs.
 //
-// A house is one draw call, however broken it is. Every vertex knows which
-// piece it belongs to; when a house is broken a small texture says where each
-// of its pieces has got to. Houses built to one plan share their shape.
+// Whole houses of one plan are drawn together in one go, each from a row that
+// says where it stands. A house that has been hit is drawn by itself: every
+// vertex knows which piece it belongs to, and a small texture says where each
+// of its pieces has got to.
 import * as THREE from 'three/webgpu';
-import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, modelWorldMatrix } from 'three/tsl';
-import { surface, bump, shaped, airLight, day, groundHeight } from './light.js';
+import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
+import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
 import { SHADOW_LAYER } from './shadows.js';
 
-const WIDE = 512, PER = 1024, SLOTS = 10, NEAR = [13, 30, 62];
+const WIDE = 512, PER = 1024, SLOTS = 10, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
 
 // Every plan's pieces: where their middles are. And, for the few houses that
 // are broken at any time, how far each piece has moved and how it is turned.
 export class Pieces {
   constructor() {
     const sheet = (rows) => { const t = new THREE.DataTexture(new Float32Array(WIDE * rows * 4), WIDE, rows, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
-    this.mids = sheet(16); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
+    this.mids = sheet(32); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
   }
   // Gives a plan's pieces their place in the table; returns where they start.
   plan(mids) { const base = this.top, d = this.mids.image.data; for (let i = 0; i < mids.length / 3; i++) d.set([mids[i * 3], mids[i * 3 + 1], mids[i * 3 + 2], 1], (base + i) * 4); this.top += mids.length / 3; this.mids.needsUpdate = true; return base; }
@@ -47,44 +49,72 @@ function join(parts) {
   return g;
 }
 
+// The houses of one plan at one distance, drawn together.
+class Street {
+  constructor(group, shape, material, name, casts) { this.shape = shape; this.material = material; this.name = name; this.casts = casts; this.group = group; this.room = 0; this.count = 0; this.grow(12); }
+  grow(room) {
+    const old = this.data; this.room = room; this.data = new Float32Array(room * ROW); if (old) this.data.set(old); const g = new THREE.InstancedBufferGeometry(); for (const a in this.shape.attributes) g.setAttribute(a, this.shape.attributes[a]); g.setIndex(this.shape.index);
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); } const m = this.mesh = new THREE.Mesh(g, this.material); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = this.casts; m.name = this.name; m.visible = false; if (this.casts) m.layers.set(SHADOW_LAYER); this.group.add(m);
+  }
+  add(h) { if (this.count >= this.room) this.grow(this.room * 2); const d = this.data; let o = this.count++ * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o] = h.hue; }
+  done() { this.mesh.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0; if (this.count) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.count * ROW); this.buffer.needsUpdate = true; } this.count = 0; }
+}
+
 export function buildPlaces(stage, V, ground) {
   const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
   const raw = (n) => ({ p: V.array(`${n}.p`), n: V.array(`${n}.n`), u: V.array(`${n}.u`), i: V.array(`${n}.i`), w: layout.index[`${n}.w`] ? V.array(`${n}.w`) : null }), zero = new THREE.Vector3(), still = new THREE.Quaternion();
 
   // --- what houses are made of ---------------------------------------------
-  const who = attribute('who', 'vec2'), n4 = attribute('norm', 'vec4'), uv = varying(attribute('uv', 'vec2')), sheet = varying(who.y), ly = int(sheet.add(0.5)), id = varying(fract(who.x.mul(0.61803).add(modelWorldMatrix.element(3).x.mul(0.377))));
-  const state = uniform(new THREE.Vector2(0, -1)).onObjectUpdate(({ object }, self) => { self.value.set(object.userData.base ?? 0, object.userData.slot ?? -1); });       // where this plan starts in the table, and its broken pieces' slot
+  const who = attribute('who', 'vec2'), n4 = attribute('norm', 'vec4'), uv = varying(attribute('uv', 'vec2')), sheet = varying(who.y), ly = int(sheet.add(0.5)), site = attribute('site', 'vec4'), way = attribute('way', 'vec4');
+  const state = uniform(new THREE.Vector4(0, -1)).onObjectUpdate(({ object }, self) => { const d = object.userData; self.value.set(d.base ?? 0, d.slot ?? -1, d.seed ?? 0, d.hue ?? 0); });       // where this plan starts in the table, its broken pieces' slot, its own luck and its colour
   const load = (t, j) => textureLoad(t, ivec2(j.mod(WIDE), j.div(WIDE)));
   const carry = (t) => { const j = int(state.y.max(0).mul(PER).add(who.x)).mul(2), off = load(t, j), q = load(t, j.add(1)), mid = load(pieces.mids, int(state.x.add(who.x))).xyz, v = positionGeometry.sub(mid).mul(off.w), k = cross(q.xyz, v).mul(2); return select(state.y.lessThan(0), positionGeometry, v.add(k.mul(q.w)).add(cross(q.xyz, k)).add(mid).add(off.xyz)); };
   const turned = (() => { const q = load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2).add(1)), k = cross(q.xyz, n4.xyz).mul(2); return select(state.y.lessThan(0), n4.xyz, n4.xyz.add(k.mul(q.w)).add(cross(q.xyz, k))); })();
-  const N = normalize(varying(modelWorldMatrix.mul(vec4(turned, 0)).xyz)), open = varying(n4.w), foot = varying(modelWorldMatrix.element(3).y);
+  const open = varying(n4.w), about = (v) => vec3(v.x.mul(way.x).add(v.z.mul(way.y)), v.y, v.z.mul(way.x).sub(v.x.mul(way.y)));
   // Thatch and shingle, limewashed clay, oak, fieldstone.
-  const is = (k) => select(ly.equal(int(k)), 1, 0), tint = [[0.62, 0.45, 0.30], [1.0, 1.0, 1.0], [1.62, 1.32, 0.80], [1.05, 0.92, 0.78], [0.62, 0.66, 0.70], [1.15, 0.98, 0.80], [1.25, 1.05, 0.85], [1.35, 1.25, 1.10], [0.95, 0.82, 0.68], [1, 1, 1]];
+  const is = (k) => select(ly.equal(int(k)), 1, 0), tint = [[0.62, 0.45, 0.30], [1.0, 1.0, 1.0], [1.62, 1.32, 0.80], [1.05, 0.92, 0.78], [0.62, 0.66, 0.70], [1.15, 0.98, 0.80], [1.25, 1.05, 0.85], [1.35, 1.25, 1.10], [0.95, 0.82, 0.68], [1, 1, 1], [1.30, 1.14, 0.95], [0.86, 0.80, 0.74], [1, 1, 1]];      // then the city's stone, tiles, and cloth
+  // What towns paint their walls: cream, ochre, rose, white, a grey green.
+  const paint = (h) => { const p = [[1, 1, 1], [1.05, 0.84, 0.55], [1.02, 0.78, 0.66], [1.10, 1.14, 1.20], [0.84, 0.93, 0.78]]; return p.reduce((a, c, i) => a.add(vec3(...c).mul(select(int(h.add(0.5)).equal(int(i)), 1, 0))), vec3(0)); }, dyes = [[0.62, 0.10, 0.07], [0.13, 0.22, 0.42], [0.20, 0.34, 0.14], [0.72, 0.42, 0.08], [0.42, 0.12, 0.30]];
   const hue = tint.reduce((a, c, i) => a.add(vec3(...c).mul(is(i))), vec3(0));
-  const build = (props) => {
+  // `many`: whole houses in rows; else one house or one lot of things, which may be in pieces.
+  const build = (props, many = false) => {
+    const seed = many ? site.w : state.z, own = varying(many ? way.z : state.w), id = varying(fract(who.x.mul(0.61803).add(seed))), N = normalize(varying(many ? about(n4.xyz) : modelWorldMatrix.mul(vec4(turned, 0)).xyz)), foot = varying(many ? site.y : modelWorldMatrix.element(3).y);
     const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(-0.5), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : is(9), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
-    const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86);
+    const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86).mul(props ? 1 : paint(own));
+    const dye = props ? null : dyes.reduce((a, q, i) => a.add(vec3(...q).mul(select(int(own.add(0.5)).equal(int(i)), 1, 0))), vec3(0)), cloth = props ? null : is(12), weave = props ? null : mix(dye, vec3(0.80, 0.70, 0.52), step(0.5, fract(uv.x.mul(3)))).mul(dot(c.rgb, vec3(0.33, 0.45, 0.22)).mul(1.5).add(0.45));
     const ruddy = props ? is(0).mul(0.88) : float(0);                                            // the scanned barrels were painted red
-    const dust = props ? vec3(1.25) : hue.mul(id.mul(0.22).add(0.89)), base = mix(mix(mix(c.rgb.mul(dust), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
-    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, soot.mul(0.25).add(0.66), lime);      // big limewashed panels carry their shade too coarsely to show it in full
-    const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
-    m.positionNode = shaped(carry(pieces.now), carry(pieces.before)); return m;
+    const fired = props ? is(19).add(is(18)).min(1) : null, dust = props ? mix(vec3(1.25), mix(vec3(0.74, 0.42, 0.25), vec3(0.50, 0.47, 0.42), is(18)), fired).mul(id.mul(0.3).add(0.85)) : hue.mul(id.mul(0.22).add(0.89)), base = mix(mix(mix(props ? c.rgb.mul(dust) : mix(c.rgb.mul(dust), weave, cloth), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
+    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props || many ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, soot.mul(0.25).add(0.66), lime);      // big limewashed panels carry their shade too coarsely to show it in full
+    const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(many ? varying(about(n4.xyz)).mul(1.3) : modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
+    m.positionNode = many ? placed(about(positionGeometry).add(site.xyz)) : shaped(carry(pieces.now), carry(pieces.before)); return m;
   };
-  const houseMat = build(false), propMat = build(true), at = new THREE.Vector3();
+  const houseMat = build(false), propMat = build(true), wholeMat = build(false, true), at = new THREE.Vector3();
   const show = (name, mat, data = {}) => {
     const eye = new THREE.Mesh(new THREE.BufferGeometry(), mat), shade = new THREE.Mesh(eye.geometry, mat); shade.castShadow = true; shade.layers.set(SHADOW_LAYER);
     for (const m of [eye, shade]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.visible = false; m.name = name; m.userData = data; group.add(m); }
     return { eye, shade, data };
   };
-  const steps = (d, near = NEAR) => { const L = near.findIndex((n) => d < n); return L < 0 ? 3 : L; };
-  const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
+  const steps = (d, near = NEAR) => { const L = near.findIndex((n) => d < n); return L < 0 ? near.length : L; };
+  const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); if (o.eye) { o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; } o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
 
   const plans = info.houses.map((I, k) => ({ ...I, base: pieces.plan(V.array(`house${k}.mid`)), mid: V.array(`house${k}.mid`), half: V.array(`house${k}.half`), stuff: V.array(`house${k}.stuff`), levels: [] }));
   const planShape = (k, L) => (plans[k].levels[L] ??= join([{ ...raw(`house${k}_${L}`), m: zero, q: still }]));
-  const homes = layout.houses.map((h) => ({ ...h, q: spin(h.yaw), I: plans[h.plan], ...show(h.plan === 5 ? 'bridge' : 'house', houseMat, { base: plans[h.plan].base, slot: -1 }), ball: new THREE.Sphere(new THREE.Vector3(), 8.5), lift: new THREE.Vector3(0, 2.5, 0), broken: false, level: -1 }));
+  // `solid` is what stands in a body's way, in the house's own axes; `reach` how far it extends from its middle.
+  const painted = new Set(layout.hamlets.filter((g) => g.kind).map((g) => g.name)), homes = layout.houses.map((h) => {
+    const I = plans[h.plan], [w, d] = I.size, tall = h.plan > BRIDGE ? I.size[2] : 5.2, luck = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1, seed = (h.x * 0.377) % 1, hue = painted.has(h.hamlet) ? Math.floor(luck * 5) : 0, reach = Math.max(...I.solid.map(([u, v, a, b]) => Math.hypot(Math.abs(u) + a, Math.abs(v) + b)));
+    return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
+  });
+  const single = (h) => { if (!h.eye) { Object.assign(h, show(h.plan === BRIDGE ? 'bridge' : 'house', houseMat, h.data)); place(h); } return h; };
+  const streets = new Map(), row = (k, L, casts) => { const key = k * 16 + L * 2 + (casts ? 1 : 0); let s = streets.get(key); if (!s) { if (L === 4 && !plans[k].far) L = 3; streets.set(key, s = new Street(group, planShape(k, L), wholeMat, 'houses', casts)); } return s; };
   // Things belong to the hamlet they lie in and are drawn with it in one go.
-  const stands = layout.hamlets.map((g) => ({ ...g, x: g.x, y: 0, z: g.z, q: still, list: [], levels: [], ...show('things', propMat, { base: 0, slot: -1 }), ball: new THREE.Sphere(new THREE.Vector3(), 32), lift: new THREE.Vector3(0, g.y ?? 1.1, 0), level: -1, broken: false }));
-  for (const o of layout.props) { const s = stands.reduce((a, b) => (Math.hypot(a.x - o.x, a.z - o.z) < Math.hypot(b.x - o.x, b.z - o.z) ? a : b)); if (Math.hypot(s.x - o.x, s.z - o.z) < 32) { const z = info.props[o.kind].size.map((k) => k * o.scale / 2), q = spin(o.yaw, o.lean), m = new THREE.Vector3(o.x - s.x, o.y, o.z - s.z); s.list.push({ ...o, q, m, mid: new THREE.Vector3(0, z[2], 0).applyQuaternion(q).add(m), half: [z[0], z[2], z[1]], stuff: o.kind === 14 || o.kind === 13 ? 3 : 0, piece: s.list.length }); } }
+  // A town's are gathered by quarter, so that only those near by are drawn.
+  const QUARTER = 30, stand = (g, x, z, r) => ({ ...g, x, y: 0, z, q: still, list: [], levels: [], ...show('things', propMat, { base: 0, slot: -1 }), r, ball: new THREE.Sphere(new THREE.Vector3(), r), lift: new THREE.Vector3(0, g.y ?? 1.1, 0), level: -1, broken: false }), stands = layout.hamlets.filter((g) => !g.kind).map((g) => stand(g, g.x, g.z, 32)), quarters = new Map();
+  for (const o of layout.props) {
+    const g = layout.hamlets.reduce((a, b) => (Math.hypot(a.x - o.x, a.z - o.z) < Math.hypot(b.x - o.x, b.z - o.z) ? a : b)); let s;
+    if (g.kind) { const a = Math.round((o.x - g.x) / QUARTER), b = Math.round((o.z - g.z) / QUARTER), key = `${g.name} ${a} ${b}`; s = quarters.get(key); if (!s) { quarters.set(key, s = stand(g, g.x + a * QUARTER, g.z + b * QUARTER, 23)); stands.push(s); } } else s = stands.find((q) => q.name === g.name);
+    if (Math.hypot(s.x - o.x, s.z - o.z) < 32) { const z = info.props[o.kind].size.map((k) => k * o.scale / 2), q = spin(o.yaw, o.lean), m = new THREE.Vector3(o.x - s.x, o.y, o.z - s.z); s.list.push({ ...o, q, m, mid: new THREE.Vector3(0, z[2], 0).applyQuaternion(q).add(m), half: [z[0], z[2], z[1]], stuff: o.kind === 14 || o.kind === 13 ? 3 : 0, piece: s.list.length }); }
+  }
   for (const s of stands) s.data.base = pieces.plan(s.list.flatMap((o) => o.mid.toArray()));
 
   // --- the cliffs -------------------------------------------------------------
@@ -100,24 +130,31 @@ export function buildPlaces(stage, V, ground) {
   const cliffs = layout.cliffs.map((c) => { const s = show('cliff', stone), size = info.cliff[c.kind].size; s.eye.layers.enable(2); return { ...c, q: spin(c.yaw), size1: c.scale, ...s, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(size[0], size[2]) * c.scale / 2), lift: new THREE.Vector3(0, size[2] * c.scale / 2, 0), level: -1 }; });
 
   const all = [...homes, ...stands, ...cliffs]; for (const o of all) place(o);
-  let live = [];
+  let live = [], whole = [];
   return {
     pieces, homes, stands, cliffs, plans, group, houseMat, propMat,
     shift() { for (const o of all) place(o); },
     // Choose detail by distance; runs every step or so.
     pick(x, z) {
-      live = [];
+      live = []; whole = [];
       for (const h of homes) {
-        const d = Math.max(0, Math.hypot(h.lx - x, h.lz - z) - 4); if (d > 520) { h.eye.visible = h.shade.visible = false; continue; } const L = h.broken ? Math.min(1, steps(d)) : steps(d); live.push(h);
+        const d = Math.max(0, Math.hypot(h.lx - x, h.lz - z) - Math.min(h.reach, 6)), alone = h.broken || h.plan === BRIDGE; if (h.eye && !alone) h.eye.visible = h.shade.visible = false;
+        if (d > (h.plan === BRIDGE ? 520 : h.city ? 1700 : 900)) { if (h.eye) h.eye.visible = h.shade.visible = false; continue; } const step = steps(d, h.near);
+        if (!alone) { h.level = step; h.cast = d < 62 ? (d < 26 ? 2 : 3) : 0; whole.push(h); continue; }
+        const L = h.broken ? Math.min(1, step) : Math.min(3, step); single(h); live.push(h);
         if (L !== h.level || h.changed) { h.changed = false; h.level = L; h.eye.geometry = planShape(h.plan, L); h.shade.geometry = planShape(h.plan, h.broken ? 1 : Math.max(2, L)); }
-        h.shade.visible = d < 62; if (h.plan === 5) h.eye.layers.enable(2);
+        h.shade.visible = d < 62; if (h.plan === BRIDGE) h.eye.layers.enable(2);
       }
       for (const s of stands) {
-        const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - 18), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 && s.list.length > 0; if (d > 75 || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
+        const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 && s.list.length > 0; if (d > 75 || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
         if (L !== s.level) { s.level = L; const make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${l}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
       }
       for (const c of cliffs) { const d = Math.max(0, Math.hypot(c.lx - x, c.lz - z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60; }
     },
-    show(camera, frustum) { for (const o of live) o.eye.visible = o.broken || frustum.intersectsSphere(o.ball); },
+    show(camera, frustum) {
+      for (const o of live) o.eye.visible = o.broken || frustum.intersectsSphere(o.ball);
+      for (const h of whole) { if (frustum.intersectsSphere(h.ball)) row(h.plan, h.level, false).add(h); if (h.cast) row(h.plan, h.cast, true).add(h); }
+      for (const s of streets.values()) s.done();
+    },
   };
 }

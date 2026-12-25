@@ -55,6 +55,20 @@ for i in range(int(z["n"])):
         put(n + ".p", V, 3, "f32"); put(n + ".n", np.column_stack([snorm(N), snorm(np.clip(z[f"h{i}a{L}"], 0, 1))]), 4, "i8"); put(n + ".u", np.column_stack([U[:, 0], 1 - U[:, 1]]), 2, "f32")
         put(n + ".w", np.column_stack([z[f"h{i}p{L}"], z[f"h{i}y{L}"]]), 2, "f32"); put(n + ".i", z[f"h{i}f{L}"], 1, "u32" if len(V) > 65535 else "u16")
     H_ = z[f"h{i}half"]; put(f"house{i}.mid", turn(z[f"h{i}mid"]), 3, "f32"); put(f"house{i}.half", H_[:, [0, 2, 1]], 3, "f32"); put(f"house{i}.stuff", z[f"h{i}stuff"], 1, "u8"); info["houses"].append(dict(pieces=len(H_), size=z["size"][i].tolist()))
+def far_look(z, i, k):                                                # walls and a roof, for a town on the horizon
+    if f"o{k}v" not in z.files: return False
+    n = f"house{i}_4"; V, N, U = turn(z[f"o{k}v"]), turn(z[f"o{k}n"]), z[f"o{k}u"]; put(n + ".p", V, 3, "f32"); put(n + ".n", np.column_stack([snorm(N), snorm(z[f"o{k}a"])]), 4, "i8"); put(n + ".u", np.column_stack([U[:, 0], 1 - U[:, 1]]), 2, "f32"); put(n + ".w", np.column_stack([z[f"o{k}p"], z[f"o{k}y"]]), 2, "f32"); put(n + ".i", z[f"o{k}f"], 1, "u16"); return True
+z = np.load(f"{WORK}/town.npz"); firm = json.loads(str(z["solid"]))
+for i in range(5): info["houses"][i]["far"] = far_look(z, i, i)
+for t in range(int(z["n"])):                                         # the buildings of the towns, by the same rules
+    i = 6 + t
+    for L in range(4):
+        n = f"house{i}_{L}"; V, N, U = turn(z[f"t{t}v{L}"]), turn(z[f"t{t}n{L}"]), z[f"t{t}u{L}"]
+        put(n + ".p", V, 3, "f32"); put(n + ".n", np.column_stack([snorm(N), snorm(np.clip(z[f"t{t}a{L}"], 0, 1))]), 4, "i8"); put(n + ".u", np.column_stack([U[:, 0], 1 - U[:, 1]]), 2, "f32")
+        put(n + ".w", np.column_stack([z[f"t{t}p{L}"], z[f"t{t}y{L}"]]), 2, "f32"); put(n + ".i", z[f"t{t}f{L}"], 1, "u32" if len(V) > 65535 else "u16")
+    H_ = z[f"t{t}half"]; W_, D_, T_ = z[f"t{t}size"].tolist(); put(f"house{i}.mid", turn(z[f"t{t}mid"]), 3, "f32"); put(f"house{i}.half", H_[:, [0, 2, 1]], 3, "f32"); put(f"house{i}.stuff", z[f"t{t}stuff"], 1, "u8")
+    # what stands in the way of a body: middle and half size, x along the front and z toward it
+    info["houses"].append(dict(name=str(z["names"][t]), pieces=len(H_), size=[round(W_, 2), round(D_, 2), round(T_, 2)], solid=[[b[0], -b[1], b[2], b[3]] for b in firm[t]] if firm[t] else [[0, 0, round(W_ / 2, 2), round(D_ / 2, 2)]], far=far_look(z, i, i)))
 for kind in ("props", "cliff"):
     z = np.load(f"{WORK}/{kind}.npz"); names = json.load(open(f"{WORK}/{kind}.json")); info[kind] = [dict(name=n["name"], size=n["size"]) for n in names]
     for k in range(len(names)):

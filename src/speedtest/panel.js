@@ -17,8 +17,8 @@ export class Panel {
     $('run-stop').onclick = () => this.abort?.abort();
   }
 
-  open() { $('panel').hidden = false; $('orb').hidden = true; this.draw(); }
-  close() { $('panel').hidden = true; $('orb').hidden = false; }
+  open() { $('panel').hidden = false; $('hands').hidden = true; this.draw(); }
+  close() { $('panel').hidden = true; $('hands').hidden = false; }
 
   draw() {
     const body = $('panel-body');

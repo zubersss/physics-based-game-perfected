@@ -13,24 +13,25 @@ A physics sandbox for the phone browser. You are a green-robed magus who command
 
 **Not timed on the phone since stage 2.** The last phone run was before the 10 km map, the people and the powers.
 
-The autumn map is 10.24 km across: 11 hamlets, 71 houses, 36 streams, 156 cliffs. Only the half kilometre around you is in memory. Each map is its own folder under `public/maps/`, picked in Settings, one loaded at a time. The other maps are named there but not built.
+The autumn map is 10.24 km across: a walled city (Aldermoor), three towns, 11 hamlets, 36 streams, 156 cliffs. Only the half kilometre around you is in memory. Each map is its own folder under `public/maps/`, picked in Settings, one loaded at a time. The other maps are named there but not built. Settings also has a list of places to go to.
 
 ## Playing
 
 - **Left thumb** moves. Push further to run.
-- **Right thumb** looks. A quick tap casts at that spot; press and hold for the stronger form, and slide to steer it.
-- **The round button** opens the six powers and Settings. Hold it and slide to a power, or tap twice.
+- **Right thumb** looks: drag anywhere on the right.
+- **The corner controls** are the same for every power. The round pad calls the magic and steers it any way over the ground; a tap on it lets go. The slider lifts it. Four small buttons say what to do with it. The square button changes the power and opens Settings.
+- **On the world itself**: tap for a quick blow, or touch, stay a moment, then slide, circle, wiggle or hold. The list is in Settings.
 
-| Power | Tap | Hold |
-|---|---|---|
-| Wind | throw a gust | raise a whirlwind |
-| Storm | strike with lightning | call the storm |
-| Time | slow a place | turn time back: houses and trees rebuild |
-| Space | step there | open a rift, which swallows things and drops them elsewhere |
-| Gravity | grab and throw, or crush | make a place weightless |
-| Water | throw a wave | freeze |
+| Power | What the pad steers | Slider | Buttons |
+|---|---|---|---|
+| Wind | a whirlwind | lifts it, or him when he flies | Push, Pull, Gale, Fly |
+| Storm | a ball of lightning that strikes what it passes | lifts it | Bolt, Many, Sky, Storm |
+| Time | a bubble where time is slow | its size | Stop, Back, Fast, Sun |
+| Space | a tear that swallows things and gives them back | lifts it | Step, Bring, Gates, Shatter |
+| Gravity | everything it picks up | lifts it | Slam, Throw, Spin, Quake |
+| Water | a floating body of water | lifts it | Throw, Pour, Freeze, Wave |
 
-On a computer: W A S D, mouse, keys 1 to 6.
+On a computer: W A S D, mouse, keys 1 to 6 for the powers, Z X C V for the buttons, right mouse button to draw on the world.
 
 ## Run it
 
@@ -48,10 +49,12 @@ After `npm run build`:
 |---|---|
 | `node tools/check.mjs scene` | the page starts, both thumbs work, pictures in `.cache/` |
 | `node tools/check.mjs quick`, `heat`, `webgl` | both speed tests run to the end, and the WebGL2 fallback works |
+| `node tools/checks/touch.mjs` | real fingers on every control, alone and together |
+| `node tools/check.mjs eval .cache/check tools/checks/lead.js` | each power can be steered every way, lifted, used and let go |
 | `node tools/check.mjs eval .cache/check tools/checks/powers.js` | what each power promises: things fall, break, freeze, return |
 | `node tools/check.mjs eval .cache/check tools/checks/counts.js` | draw calls and triangles all over the map |
 
-`SHARE=0/3` in front runs a third of `quick`, `powers.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
+`SHARE=0/3` in front runs a third of `quick`, `powers.js`, `lead.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
 
 ## Where things are
 
@@ -64,8 +67,8 @@ After `npm run build`:
 | `src/world/land.js`, `trees.js`, `grass.js`, `water.js`, `places.js` | Ground and stones, trees, ground cover, streams, houses and cliffs |
 | `src/sim/` | Wind, grass, water, leaves and dust, on the graphics chip |
 | `src/people/` | The magus, villagers and animals, and how they move |
-| `src/powers/` | The six powers, how houses and trees break, rigid bodies |
-| `src/input/thumbs.js`, `src/ui/` | Thumbs, the powers' fan, Settings |
+| `src/powers/` | The six powers: `lead.js` what the pad steers, `spells.js` the strokes, `powers.js` how the world answers; how houses and trees break, rigid bodies |
+| `src/input/thumbs.js`, `src/ui/` | Thumbs, the corner controls, Settings |
 | `src/speedtest/` | Timing on the real map, results panel |
 | `tools/assets/` | Blender and KTX2 tools: cut, build, place, bake, pack |
 | `docs/ASSETS.md` | Scans, bodies, movement and sounds used, and their licences |

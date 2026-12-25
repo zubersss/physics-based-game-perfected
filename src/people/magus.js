@@ -8,28 +8,30 @@ import { SLIM } from '../world/solids.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (dt, k) => 1 - Math.exp(-dt * k), turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // How fast he goes, how briskly he picks up speed and stops, and how fast he turns.
 const TRAIL = [['x', 14], ['z', 14], ['y', 7]], at = new THREE.Vector3();
-const WALK = 1.6, RUN = 4.5, REAR = 2.4, GO = 9, STOP = 12, TURN = 8.5, BACK = 5.0, SIDE = 0.85, RISE = 1.78;
+const WALK = 1.6, RUN = 4.5, REAR = 2.4, GO = 9, STOP = 12, TURN = 8.5, BACK = 5.0, SIDE = 0.85, RISE = 1.78, SOAR = 11;
 
 export class Magus {
   constructor(stage, map, people) {
     this.stage = stage; this.camera = stage.camera; this.map = map; this.people = people; this.me = people.add('magus', { seed: 0 }); this.camera.rotation.order = 'YXZ';
-    this.pos = Object.assign(new THREE.Vector3(), { yV: 0 }); this.vel = new THREE.Vector3(); this.wind = [0, 0, 0]; this.focus = new THREE.Vector3(); this.led = new THREE.Vector3(); this.kick = new THREE.Vector3(); this.kickV = new THREE.Vector3(); this.roll = 0; this.fly = 0; this.calm = 9; this.home();
+    this.pos = Object.assign(new THREE.Vector3(), { yV: 0 }); this.vel = new THREE.Vector3(); this.wind = [0, 0, 0]; this.focus = new THREE.Vector3(); this.led = new THREE.Vector3(); this.kick = new THREE.Vector3(); this.kickV = new THREE.Vector3(); this.roll = 0; this.aloft = this.lift = this.liftV = 0; this.home();
   }
   async travel(wx, wz, yaw = 0, pitch = -0.05) { await this.map.travel(wx, wz, yaw); this.home({ x: wx, z: wz, yaw, pitch }); this.map.update(0, true); this.send(); }
   // Which way he looks, as the camera sees it.
   home(at = this.map.home) {
-    const p = this.map.here(at.x, at.z); this.pos.set(p.x, this.map.land.height(p.x, p.z), p.z); this.vel.set(0, 0, 0); this.yaw = this.tYaw = at.yaw ?? 0; this.pitch = this.tPitch = at.pitch ?? -0.05; this.face = this.yaw + Math.PI; this.back = BACK; this.side = SIDE;
+    const p = this.map.here(at.x, at.z); this.pos.set(p.x, this.map.land.height(p.x, p.z), p.z); this.vel.set(0, 0, 0); this.aloft = this.lift = this.liftV = 0; this.yaw = this.tYaw = at.yaw ?? 0; this.pitch = this.tPitch = at.pitch ?? -0.05; this.face = this.yaw + Math.PI; this.back = BACK; this.side = SIDE;
     const { pose } = this.me; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; pose.x = this.pos.x; pose.y = this.pos.y; pose.z = this.pos.z; pose.yaw = this.face; pose.speed = 0; this.me.first = true; pose.update(0.001, this.ground, this.wind); this.focus.copy(this.pos); this.place(1);
   }
   // The ground under a foot, or the ice that has closed over the water.
   ground = (x, z) => { const h = this.map.land.height(x, z), ice = this.map.powers?.frozen.length ? this.map.powers.footing(x, z) : null; return ice !== null && ice > h ? ice : h; };
+  // Up in the air his feet find nothing.
+  air = () => this.pos.y;
   // Somewhere else, at once.
   leap(x, z) { const { pose } = this.me; this.pos.set(x, this.ground(x, z), z); this.vel.set(0, 0, 0); pose.x = x; pose.y = this.pos.y; pose.z = z; pose.speed = 0; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; this.me.first = true; }
 
   update(dt, input) {
     const { pos, vel, map } = this, { pose } = this.me; this.tYaw -= input.look.x * 0.0042; this.tPitch = clamp(this.tPitch - input.look.y * 0.0034, -1.15, 0.95); const k = ease(dt, 20); this.yaw += (this.tYaw - this.yaw) * k; this.pitch += (this.tPitch - this.pitch) * k;
     // --- walking -----------------------------------------------------------
-    const push = Math.min(1, Math.hypot(input.x, input.y)), want = push < 0.62 ? push / 0.62 * WALK : WALK + (push - 0.62) / 0.38 * (RUN - WALK), s = Math.sin(this.yaw), c = Math.cos(this.yaw), nx = push ? input.x / push : 0, ny = push ? input.y / push : 0, slow = this.slow ?? 1, wade = clamp((map.land.level(pos.x, pos.z) - pos.y - 0.15) * 0.9, 0, 0.55), top = want * slow * (1 - wade);
+    const up = clamp(this.lift / 1.2, 0, 1), push = Math.min(1, Math.hypot(input.x, input.y)), want = up > 0.3 ? push * SOAR : push < 0.62 ? push / 0.62 * WALK : WALK + (push - 0.62) / 0.38 * (RUN - WALK), s = Math.sin(this.yaw), c = Math.cos(this.yaw), nx = push ? input.x / push : 0, ny = push ? input.y / push : 0, slow = this.slow ?? 1, wade = up > 0.3 ? 0 : clamp((map.land.level(pos.x, pos.z) - pos.y - 0.15) * 0.9, 0, 0.55), top = want * slow * (1 - wade);
     // --- which way he faces: where he is going; while casting, toward the spell,
     // his legs still going his way and his back turned between the two. Going
     // away from the spell he steps backward.
@@ -41,13 +43,13 @@ export class Magus {
     // Turning gathers and dies away too. Anything he runs into takes his speed.
     const by = turn(aim - this.face), body = { a: 0, v: this.spin ?? 0 }; spring(body, 'a', 'v', by, 0.075, dt); body.v = clamp(body.v, -TURN, TURN); this.spin = body.v; this.face = turn(this.face + clamp(body.a, -TURN * dt, TURN * dt));
     const real = Math.hypot(pos.x - was[0], pos.z - was[1]) / Math.max(dt, 1e-3); if (real < going * 0.8) { const f = clamp(real / Math.max(going, 1e-3) + 0.1, 0, 1); vel.x *= 1 - (1 - f) * ease(dt, 12); vel.z *= 1 - (1 - f) * ease(dt, 12); }
-    const h = this.ground(pos.x, pos.z); this.lift = Math.max(0, (this.lift ?? 0) + (this.rise ?? 0) * dt); spring(pos, 'y', 'yV', h + this.lift, 0.055, dt);
-    pose.x = pos.x; pose.y = pos.y; pose.z = pos.z; pose.yaw = this.face; pose.back = this.rear; pose.speed += (Math.min(going, real) - pose.speed) * ease(dt, 22); const sf = Math.sin(this.face), cf = Math.cos(this.face), inv = 1 / Math.max(dt, 1e-3), fwd = (ax * sf + az * cf) * inv, side = (ax * cf - az * sf) * inv + (this.spin * going) * 0.6;
-    this.tip ??= { l: 0, lV: 0, p: 0, pV: 0 }; spring(this.tip, 'l', 'lV', clamp(-side * 0.012, -0.17, 0.17), 0.11, dt); spring(this.tip, 'p', 'pV', clamp(fwd * 0.011, -0.13, 0.12), 0.10, dt); pose.lean = this.tip.l; pose.pitch = this.tip.p;
+    const h = this.ground(pos.x, pos.z); if (this.aloft || this.lift) { spring(this, 'lift', 'liftV', this.aloft, 0.34, dt); if (this.lift < 0.02 && !this.aloft) this.lift = this.liftV = 0; } spring(pos, 'y', 'yV', h + Math.max(0, this.lift), up > 0.3 ? 0.16 : 0.055, dt);
+    pose.x = pos.x; pose.y = pos.y; pose.z = pos.z; pose.yaw = this.face; pose.back = this.rear; pose.speed += ((up > 0.3 ? 0 : Math.min(going, real)) - pose.speed) * ease(dt, 22); const sf = Math.sin(this.face), cf = Math.cos(this.face), inv = 1 / Math.max(dt, 1e-3), fwd = (ax * sf + az * cf) * inv, side = (ax * cf - az * sf) * inv + (this.spin * going) * 0.6;
+    this.tip ??= { l: 0, lV: 0, p: 0, pV: 0 }; spring(this.tip, 'l', 'lV', clamp(-side * 0.012, -0.17, 0.17), 0.11, dt); spring(this.tip, 'p', 'pV', clamp(fwd * 0.011, -0.13, 0.12) + up * (vel.x * sf + vel.z * cf) / SOAR * 0.55, up ? 0.22 : 0.10, dt); pose.lean = this.tip.l; pose.pitch = this.tip.p;
     const wring = casting ? clamp(turn(spell - this.face), -1.35, 1.35) : 0; this.wring ??= { a: 0, v: 0 }; spring(this.wring, 'a', 'v', wring, 0.07, dt); pose.twist = this.wring.a;
     const lx = clamp(turn(this.yaw + Math.PI - this.face - pose.twist), -1.2, 1.2), ly = clamp(-this.pitch, -0.6, 0.6); pose.look[0] += (lx * (going > 0.3 && !this.casting ? 0.35 : 0.9) - pose.look[0]) * ease(dt, 7); pose.look[1] += (ly * 0.8 - pose.look[1]) * ease(dt, 7);
-    map.wind.at(pos.x, pos.z, this.wind, 1.2); map.wind.body(pos.x, pos.y, pos.z, 0.42, vel.x, vel.z);
-    pose.update(dt, this.ground, this.wind); this.place(dt);
+    map.wind.at(pos.x, pos.z, this.wind, 1.2); if (up) this.wind[1] += 6 * up; map.wind.body(pos.x, pos.y, pos.z, 0.42, vel.x, vel.z);
+    pose.update(dt, up > 0.05 ? this.air : this.ground, this.wind); this.place(dt);
     if (pose.fell) { const w = map.stream.surface(pos.x, pos.z), at = { x: pos.x, y: pos.y, z: pos.z }, deep = w !== null && w > pos.y + 0.05; this.stage.sound?.step(deep ? 'water' : map.land.crag(pos.x, pos.z) > 0.3 ? 'stone' : map.land.litter(pos.x, pos.z) > 0.25 ? 'leaves' : 'grass', Math.min(1, going / 5), at); if (deep) map.bits.toss(KIND.spray, Math.round(5 + going * 6), { x: pos.x, y: w + 0.03, z: pos.z, spread: 0.18, vx: vel.x * 0.4, vy: 0.9 + going * 0.35, vz: vel.z * 0.4, wild: 0.7, life: 0.7 }); pose.fell = 0; }
   }
   // The camera: behind the right shoulder. It goes round trunks as it passes

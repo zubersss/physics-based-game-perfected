@@ -52,7 +52,7 @@ export class Ground {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * n + i, dx = (C[j * n + Math.min(n - 1, i + 1)] - C[j * n + Math.max(0, i - 1)]) / (2 * cell), dz = (C[Math.min(n - 1, j + 1) * n + i] - C[Math.max(0, j - 1) * n + i]) / (2 * cell), l = 1 / Math.hypot(dx, 1, dz); lie[o * 4] = (-dx * l * 0.5 + 0.5) * 255; lie[o * 4 + 1] = (-dz * l * 0.5 + 0.5) * 255; lie[o * 4 + 2] = 255; lie[o * 4 + 3] = 255; }
     const edge = THREE.ClampToEdgeWrapping; m.top = flat(splitHeights(C), n, THREE.RGFormat, THREE.HalfFloatType, edge); m.lie = flat(lie, n, THREE.RGBAFormat, undefined, edge); m.cover = flat(new Uint8Array(covers), this.atlas.m, THREE.RGBAFormat, undefined, edge); m.hills = flat(new Uint8Array((n / 2) ** 2).fill(255), n / 2, THREE.RedFormat, undefined, edge);
     lens.size.value = this.size; this.staging = new Map(); this.sun = [-0.8, 0.585, -0.13]; this.crew = new Crew(2);
-    this.canopy = this.reader(this.G, 4, 3, 255); this.litter = this.reader(this.G, 4, 1, 255); this.meadow = this.reader(this.G, 4, 2, 255); this.worn = this.reader(this.S, 4, 3, 255); const e = this.reader(this.G, 4, 0, 255); this.edge = (x, z) => (e(x, z) - 0.5) * 8;
+    this.canopy = this.reader(this.G, 4, 3, 255); this.litter = this.reader(this.G, 4, 1, 255); this.meadow = this.reader(this.G, 4, 2, 255); this.worn = this.reader(this.S, 4, 3, 204); const e = this.reader(this.G, 4, 0, 255); this.edge = (x, z) => (e(x, z) - 0.5) * 8;
     const h = this.reader(this.H, 1, 0, 1); this.height = (x, z) => (this.has(x, z) ? h(x, z) : this.atlas.coarse(x + this.ox, z + this.oz));
   }
   on(what, f) { this.listeners[what].push(f); }

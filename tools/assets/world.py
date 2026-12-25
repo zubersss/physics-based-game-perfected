@@ -154,6 +154,17 @@ for q in hamlets[1:]:
             if kit == 6: put(u, .6, BUCKET, 25); put(u * .8, .45, BROOM, 0, 1.05, 0, 9)
     a = rng.uniform(0, 6.28); q["tree"] = [q["x"] + 4.2 * math.cos(a), q["z"] + 4.2 * math.sin(a)]; q["fire"] = [q["x"] - 3.6 * math.cos(a), q["z"] - 3.6 * math.sin(a)]; q["count"] = n
     fx, fz = q["fire"]; props += [dict(kind=FIRE, x=fx, z=fz, y=q["y"], yaw=0., scale=1., lean=0.), dict(kind=STUMP, x=fx + 1.6, z=fz + .4, y=q["y"], yaw=1., scale=.55, lean=0.), dict(kind=LOG, x=fx - .4, z=fz + 1.8, y=q["y"], yaw=.2, scale=.5, lean=0.)]
+# --- a walled city and market towns, on wide level ground within a walk of a river -----------------
+from settle import Town, FACE, TOWERS
+luck = np.random.default_rng(21); hs = ndimage.gaussian_filter(H, 1.2)
+def site(room, wet, near_, far_, others):
+    """The levellest ground of that size: `wet` from a river at least, so far from home and from the others."""
+    k = int(room / CELL); disc = np.hypot(*np.mgrid[-k:k + 1, -k:k + 1]) <= k; mean = ndimage.uniform_filter(hs, 2 * k + 1); rough_ = np.sqrt(np.maximum(ndimage.uniform_filter(hs * hs, 2 * k + 1) - mean * mean, 0)); hd_ = np.min([np.hypot(gx - q["x"], gz - q["z"]) for q in hamlets], 0); d0 = np.hypot(gx, gz)
+    v = -rough_ - .004 * np.abs(rd - wet * 1.25) - .0009 * d0; v[(rd < wet) | (d0 < near_) | (d0 > far_) | (hd_ < others) | (np.maximum(np.abs(gx), np.abs(gz)) > SIZE / 2 - 500)] = -99; j = np.unravel_index(np.argmax(v), v.shape); print("  site", round(float(gx[j])), round(float(gz[j])), "rough", round(float(rough_[j]), 2), "river", round(float(rd[j]))); return float(gx[j]), float(gz[j]), float(mean[j])
+towns = []
+for name, kind, room, wet, near_, far_, others in (("Aldermoor", "city", 112, 128, 1000, 2600, 700), ("Cressbrook", "town", 66, 78, 700, 1900, 600), ("Hollinford", "town", 66, 78, 1500, 3600, 700), ("Eldergate", "town", 66, 78, 1500, 4600, 700)):
+    x, z, y = site(room, wet, near_, far_, others); q = dict(name=name, x=x, z=z, y=y, kind=kind, room=room); hamlets.append(q); towns.append(q)
+    k = smooth(room * 1.9, room, np.hypot(gx - x, gz - z)) * smooth(16, 60, rd); H = H * (1 - k) + y * k
 print("hamlets", [(q["name"], round(q["x"]), round(q["z"])) for q in hamlets])
 
 # --- ways between them ------------------------------------------------------------
@@ -179,6 +190,22 @@ for a, b in links:
     if a == 0: P = np.vstack([GATES[src - m][2], P])
     else: P[0] = [hamlets[a]["x"], hamlets[a]["z"]]
     P, _, _ = resample(P, np.zeros(len(P)), 4); ends = P[0].copy(), P[-1].copy(); P = np.column_stack([ndimage.gaussian_filter1d(P[:, k], 5, mode="nearest") for k in (0, 1)]); P[0], P[-1] = ends; ways.append(P)
+# Towns are laid out once it is known from where the ways come in; each way then runs through its gate.
+def ending(w_, q): return 0 if np.hypot(*(w_[0] - [q["x"], q["z"]])) < 6 else -1 if np.hypot(*(w_[-1] - [q["x"], q["z"]])) < 6 else None
+for q in towns:
+    c_ = np.array([q["x"], q["z"]]); far_out = q["room"] + 26; coming = []
+    for i, w_ in enumerate(ways):
+        e = ending(w_, q)
+        if e is None: continue
+        P = w_ if e == 0 else w_[::-1]; j = int(np.argmax(np.hypot(*(P - c_).T) > far_out)); v = P[j] - c_; coming.append((i, e, j, math.atan2(v[0], v[1])))
+    t = Town(q, q["kind"], [a for *_, a in coming], luck); q["first"] = len(houses); houses += t.houses; props += t.props
+    for i, e, j, a in coming:
+        P = ways[i] if e == 0 else ways[i][::-1]; g_ = min(t.gates, key=lambda g: abs((g[2] - a + math.pi) % (2 * math.pi) - math.pi)); o = np.array([math.sin(g_[2]), math.cos(g_[2])]); G0 = np.array(g_[:2]); K = np.vstack([[G0 - o * 4, G0, G0 + o * 9], P[j:]])
+        n = 3 + max(1, int(np.hypot(*(P[j] - K[2])) / 4)); K = np.vstack([K[:3], [K[2] + (P[j] - K[2]) * f for f in np.linspace(0, 1, n - 1)[1:-1]], P[j:]]); S = np.column_stack([ndimage.gaussian_filter1d(K[:, k], 2.2, mode="nearest") for k in (0, 1)]); b = smooth(1, 6, np.arange(len(K)))[:, None] * smooth(60, 30, np.arange(len(K)))[:, None]; K = K * (1 - b) + S * b; K, _, _ = resample(K, np.zeros(len(K)), 4); ways[i] = K if e == 0 else K[::-1]
+    for i, w_ in enumerate(ways):                                 # a way that only passes by keeps outside
+        d = np.hypot(*(w_ - c_).T); near_ = (d < q["r"] + 9) & np.array([min(np.hypot(*(p - g[:2])) for g in t.gates) > 9 for p in w_])
+        if near_.any(): w_[near_] = c_ + (w_[near_] - c_) / np.maximum(d[near_], 1)[:, None] * (q["r"] + 9); print("  way", i, "goes round", q["name"], int(near_.sum()))
+    print(q["name"], q["kind"], len(t.houses), "buildings", len(t.props), "things", len(coming), "ways in", len(t.gates), "gates")
 # Where a way crosses water it goes straight over: a bridge on wider water, stones in a shallow stream.
 for w_ in ways:
     d, k = rt.query(w_); j = 0
@@ -200,7 +227,7 @@ print("ways", len(ways), round(sum(np.hypot(*np.diff(w_, axis=0).T).sum() for w_
 
 # --- cliffs on the steepest ground -------------------------------------------------
 Hs = ndimage.gaussian_filter(H, 1.5); dz_, dx_ = np.gradient(Hs, CELL); steep = np.hypot(dx_, dz_); wayP = np.vstack(ways); wd = cKDTree(wayP).query(np.column_stack([gx.ravel(), gz.ravel()]))[0].reshape(N, N); rd2 = cKDTree(allP).query(np.column_stack([gx.ravel(), gz.ravel()]))[0].reshape(N, N)
-sc = steep + .10 * rng.random((N, N)) + .22 * smooth(420, 60, np.minimum(wd, rd2)); sc[(wd < 24) | (rd2 < 20) | (np.maximum(np.abs(gx), np.abs(gz)) > SIZE / 2 - 60) | (np.hypot(gx, gz) < 300)] = 0; cliffs = []
+sc = steep + .10 * rng.random((N, N)) + .22 * smooth(420, 60, np.minimum(wd, rd2)); town_d = np.min([np.hypot(gx - q["x"], gz - q["z"]) - q["r"] for q in towns], 0); sc[(town_d < 60) | (wd < 24) | (rd2 < 20) | (np.maximum(np.abs(gx), np.abs(gz)) > SIZE / 2 - 60) | (np.hypot(gx, gz) < 300)] = 0; cliffs = []
 while len(cliffs) < 150:
     j = np.unravel_index(np.argmax(sc), sc.shape)
     if sc[j] < .34: break
@@ -214,7 +241,7 @@ print("cliffs", len(cliffs), "| steepest", round(float(steep.max()), 2))
 rough = wide["rough"]
 def noise(size, seed): return ndimage.map_coordinates(rough, [gz / size + 97.3 * seed + 40000 % 768, gx / size + 61.7 * seed], order=1, mode="wrap")
 blot = ndimage.gaussian_filter(rng.normal(size=(N, N)), 9); blot /= blot.std(); blot2 = ndimage.gaussian_filter(rng.normal(size=(N, N)), 22); blot2 /= blot2.std(); blot3 = ndimage.gaussian_filter(rng.normal(size=(N, N)), 14); blot3 /= blot3.std()
-wood = .74 + .20 * blot2 + .16 * blot + .10 * smooth(.04, .25, slope); hd = np.min([np.hypot(gx - q["x"], gz - q["z"]) for q in hamlets], 0)
+wood = .74 + .20 * blot2 + .16 * blot + .10 * smooth(.04, .25, slope); hd = np.min([np.hypot(gx - q["x"], gz - q["z"]) - max(q.get("r", 0) - 22, 0) for q in hamlets], 0)
 wood = np.clip(wood, 0, .95) * (1 - .8 * smooth(110, 40, hd)) * (1 - .35 * smooth(40, 12, np.minimum(wd, rd2))); wood[wood < .22] *= .4
 near_home = smooth(700, 420, far); wood = wood * (1 - near_home) + np.maximum(wood, .86) * near_home
 crag = smooth(.42, .72, steep); meadow = np.clip(.5 + .3 * blot, 0, 1); red = np.clip(.5 + .30 * blot3 + .12 * blot, 0, 1); green = np.clip(.5 + .3 * blot2 - .1 * blot3 + smooth(90, 260, H) * .25, 0, 1)

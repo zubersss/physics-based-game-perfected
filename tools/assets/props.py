@@ -4,7 +4,7 @@ import glob
 from blend import *
 
 PH = f"{RAW}/polyhaven"
-PROPS = ["wooden_barrels_01", "wooden_bucket_01", "wicker_basket_01", "wicker_basket_02", "wooden_crate_02", "wooden_ladder", "wooden_lantern_01", "spinning_wheel_01", "wooden_stool_01", "wooden_table_02", "tree_stump_01", "wooden_axe", "wooden_broom", "jug_01", "stone_fire_pit", "dead_tree_trunk_02", "bark_debris_01"]
+PROPS = ["wooden_barrels_01", "wooden_bucket_01", "wicker_basket_01", "wicker_basket_02", "wooden_crate_02", "wooden_ladder", "wooden_lantern_01", "spinning_wheel_01", "wooden_stool_01", "wooden_table_02", "tree_stump_01", "wooden_axe", "wooden_broom", "jug_01", "stone_fire_pit", "dead_tree_trunk_02", "bark_debris_01", "painted_wooden_bench", "horse_statue_01", "ceramic_vase_01", "food_apple_01", "wine_barrel_01"]
 CLIFF = [("namaqualand_cliff_02", "LOD3"), ("namaqualand_cliff_01", "LOD3")]
 
 
@@ -39,7 +39,7 @@ sc = fresh()
 for file, items, tris in (("props", [(p, {"wooden_barrels_01": "barrel01", "bark_debris_01": "a_LOD3"}.get(p, "")) for p in PROPS], (1400, 420, 140, 48)), ("cliff", CLIFF, (14000, 5200, 1900, 600))):
     res, info = {}, []
     for k, (name, key) in enumerate(items):
-        lv = gather(name, tris if file == "cliff" or name not in ("spinning_wheel_01", "stone_fire_pit", "wooden_ladder") else tuple(t * 2 for t in tris), lambda n: key in n and "stash" not in n and "bristles" not in n.lower().replace("wooden_broom_bristles", "") and not (name == "dead_tree_trunk_02" and "LOD3" not in n))
+        lv = gather(name, tris if file == "cliff" or name not in ("spinning_wheel_01", "stone_fire_pit", "wooden_ladder") else tuple(t * 2 for t in tris), lambda n: key in n and "bung" not in n and "stash" not in n and "bristles" not in n.lower().replace("wooden_broom_bristles", "") and not (name == "dead_tree_trunk_02" and "LOD3" not in n))
         for L, (v, n, u, f) in enumerate(lv): res |= {f"p{k}v{L}": v.astype(np.float32), f"p{k}n{L}": n.astype(np.float32), f"p{k}u{L}": u.astype(np.float32), f"p{k}f{L}": f.astype(np.int32)}
         info.append(dict(name=name, size=[round(float(q), 2) for q in np.ptp(lv[0][0], axis=0)], diff=pick(name, "diff", 0), nor=pick(name, "nor_gl", 0), rough=pick(name, "rough", 0))); print(k, name, info[-1]["size"], [len(a[3]) for a in lv])
     np.savez_compressed(f"{WORK}/{file}.npz", **res); json.dump(info, open(f"{WORK}/{file}.json", "w"))

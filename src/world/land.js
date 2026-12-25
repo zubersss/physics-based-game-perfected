@@ -28,7 +28,7 @@ export function buildLand(stage, V, ground) {
   const s = texture(m.slope, here), wide = texture(m.lie, onMap(P)), flat = mix(vec2(wide.r, wide.g), vec2(s.r, s.g), near).mul(2).sub(1), base = vec3(flat.x, float(1).sub(flat.dot(flat)).max(0.05).sqrt(), flat.y);
   const lie = varying(texture(m.cover, onMap(P)).level(0));
 
-  // Four scanned grounds. Each point shows the two that belong there most,
+  // Five scanned grounds, the last of them cobbles. Each point shows the two that belong there most,
   // and the taller one (pebble over mud, leaf over grass) wins at the seam.
   // The colour is worked out first and leaves the rest here for the lighting.
   const pick = { n: property('vec4', 'landDetail'), wet: property('float', 'landWet') };
@@ -37,7 +37,7 @@ export function buildLand(stage, V, ground) {
     const pebble = max(smoothstep(-0.20, 0.16, edge).oneMinus(), crag.mul(0.92)), mud = smoothstep(-0.15, 0.05, edge).mul(smoothstep(0.15, 0.75, edge).oneMinus()).mul(0.95);
     const litter = g.g.mul(1.5).mul(pebble.oneMinus()), grass = float(0.55).add(g.b.mul(0.25)).mul(pebble.oneMinus());
     // Trodden earth, with leaves blown into the ruts.
-    const worn = s.a.toVar(), swept = texture(ground_c, P.xz.mul(53 / 512)).depth(int(3)).a, trodden = smoothstep(0.25, 0.62, worn.add(swept.sub(0.5).mul(0.35)));
+    const worn = s.a.div(0.8).min(1).toVar(), laid = smoothstep(0.80, 0.99, s.a), swept = texture(ground_c, P.xz.mul(53 / 512)).depth(int(3)).a, trodden = smoothstep(0.25, 0.62, worn.add(swept.sub(0.5).mul(0.35)));
     const a = float(grass.mul(trodden.oneMinus())).toVar(), ia = int(0).toVar(), b = float(mix(litter, swept.mul(0.9).add(0.12), trodden)).toVar(), ib = int(1).toVar();
     const consider = (w, i) => {
       const w0 = float(w).toVar(), first = w0.greaterThan(a), low = select(first, a, w0).toVar(), lowI = select(first, ia, int(i)).toVar();
@@ -46,11 +46,11 @@ export function buildLand(stage, V, ground) {
     };
     const swap = b.greaterThan(a), ta = select(swap, b, a).toVar(), ti = select(swap, ib, ia).toVar();
     b.assign(select(swap, a, b)); ib.assign(select(swap, ia, ib)); a.assign(ta); ia.assign(ti);
-    consider(max(mud, trodden.mul(0.78)), 2); consider(pebble, 3);
+    consider(max(mud, trodden.mul(0.78)), 2); consider(pebble, 3); consider(laid.mul(1.12), 4);
     const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const n = mix(texture(ground_n, uv).depth(ia), texture(ground_n, uv).depth(ib), t).toVar();
-    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), mix(vec3(0.72, 0.64, 0.56), vec3(1.02, 0.94, 0.88), crag)));
+    const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), select(i.equal(int(4)), vec3(1.02, 0.90, 0.76), mix(vec3(0.72, 0.64, 0.56), vec3(1.02, 0.94, 0.88), crag))));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar(), wet = smoothstep(0.06, -0.10, edge).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
     // Farther off: meadow, the floor of the woods, or bare rock.

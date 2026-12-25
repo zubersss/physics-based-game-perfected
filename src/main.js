@@ -8,7 +8,7 @@ import { Magus } from './people/magus.js';
 import { Folk } from './people/folk.js';
 import { Animals, loadAnimals } from './people/animals.js';
 import { Settings, prefs, savePrefs } from './ui/settings.js';
-import { Orb } from './ui/orb.js';
+import { Controls } from './ui/controls.js';
 import { Powers } from './powers/powers.js';
 import { Sound } from './engine/sound.js';
 import { SpeedTest } from './speedtest/tests.js';
@@ -50,20 +50,27 @@ class Game {
 }
 
 async function boot() {
-  let orb = null; const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'), $('orb'));
+  let controls = null; const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
   await game.enter(prefs.map);
-  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); point(); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
-  const spot = new Vector3(), point = () => { const p = game.powers, f = p?.finger; if (!f || (p.on && !p.on.M.steer)) { orb?.point(null); return; } const a = p.on ? null : p.target, live = a?.what && !['house', 'tree'].includes(a.what.kind); if (live) { spot.set(a.what.of?.x ?? a.x, a.y, a.what.of?.z ?? a.z).project(stage.camera); orb.point([(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight], true); } else orb.point(p.spot, !!a?.what); };
+  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); point(); controls?.sync(dt); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game);
+  // The ring: on the ground beneath what he leads, or where a finger on the world points.
+  const spot = new Vector3(), glass = (x, y, z) => { spot.set(x, y, z).project(stage.camera); return [(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight]; }, point = () => {
+    const p = game.powers, f = p?.finger, c = p?.charge; if (c && p.gripped && c.power !== 'time' && c.h > 1.2) { controls?.point(glass(c.x, c.g + 0.05, c.z)); return; }
+    if (!f || f.led || p.on?.button || (p.on && !p.on.M.steer)) { controls?.point(null); return; } const a = p.on ? null : p.target, live = a?.what && !['house', 'tree'].includes(a.what.kind); if (live) controls.point(glass(a.what.of?.x ?? a.x, a.y, a.what.of?.z ?? a.z), true); else controls?.point(p.spot, !!a?.what);
+  };
   const go = () => { pacer.governor.reset(); game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
   const change = async (id) => {
-    const veil = $('veil'); veil.firstElementChild.textContent = `Travelling to ${MAPS.find((m) => m.id === id).name.toLowerCase()}`; veil.hidden = false; $('orb').hidden = true; pacer.stop(); await stage.gpuDone();
-    game.leave(); prefs.map = id; savePrefs(); await game.enter(id); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('orb').hidden = false;
+    const veil = $('veil'); veil.firstElementChild.textContent = `Travelling to ${MAPS.find((m) => m.id === id).name.toLowerCase()}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); await stage.gpuDone();
+    game.leave(); prefs.map = id; savePrefs(); await game.enter(id); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false;
   };
+  // Somewhere else on this map: before the gate of a town, or home.
+  const travel = async (q) => { const veil = $('veil'), w = game.walker, g = q.gates?.[0]; veil.firstElementChild.textContent = `Travelling to ${q.name}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); game.powers.calmDown(); await stage.gpuDone(); if (g) { const far = q.r + 40, x = q.x + Math.sin(g[2]) * far, z = q.z + Math.cos(g[2]) * far; await w.travel(x, z, g[2]); } else { const h = game.valley.home; await w.travel(h.x, h.z, h.yaw ?? 0); } stage.cut(); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false; };
   const settings = new Settings({
-    current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('orb').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
+    places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,
+    current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('hands').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  orb = thumbs.button = new Orb($('orb'), $('card'), $('help'), $('mark'), { choose: (id) => game.powers.choose(id), settings: () => settings.open() });
+  controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms) });
   thumbs.cast = Object.fromEntries(Object.entries({ tap: 'cast', touch: 'touch', sign: 'sign', steer: 'steer', leave: 'leave', also: 'also' }).map(([k, f]) => [k, (...a) => { if (!panel.busy) game.powers?.[f](...a); }]));
 
   stage.drawFrame({ dt: 0 });
@@ -72,8 +79,8 @@ async function boot() {
 
   $('start-note').remove();
   $('gate').hidden = false; $('bars').hidden = !barred();
-  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); entered = true; document.body.classList.add('entered'); $('start').remove(); $('orb').hidden = false; };
-  globalThis.__magus = { game, point, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change, thumbs, orb, get powers() { return game.powers; } };
+  $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); entered = true; document.body.classList.add('entered'); $('start').remove(); $('hands').hidden = false; };
+  globalThis.__magus = { game, point, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, settings, change, thumbs, controls, get powers() { return game.powers; } };
   globalThis.__magusReady?.();
 }
 

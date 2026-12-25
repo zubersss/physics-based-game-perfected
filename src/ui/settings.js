@@ -1,6 +1,7 @@
 // The settings page: which map, what hour, how strong the buzz and the sound,
-// and the speed test. Reached from the powers' card.
+// where on the map, what the strokes do, and the speed test. Reached from the powers' card.
 import { MAPS } from '../maps.js';
+import { MOVES } from '../powers/spells.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const NAMES = [[5, 'Night'], [6.2, 'Dawn'], [9.5, 'Morning'], [11, 'Late morning'], [13.5, 'Noon'], [17, 'Afternoon'], [19.3, 'Sunset'], [20.5, 'Dusk'], [24, 'Night']];
@@ -20,6 +21,9 @@ const CREDITS = [
 ];
 const credits = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Credits' }), ...CREDITS.map(([a, b]) => el('p', {}, el('b', { textContent: a }), ` ${b}`)));
 
+// Every stroke a finger can draw on the world, power by power.
+const strokes = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Drawing on the world' }), el('p', { textContent: 'Tap a thing for a quick blow. Touch it and stay a moment, then slide, circle, wiggle or hold.' }), el('div', { className: 'strokes' }, ...Object.entries(MOVES).map(([id, m]) => el('p', {}, el('b', { textContent: id[0].toUpperCase() + id.slice(1) }), el('span', { textContent: `: ${[['up', m.up], ['down', m.down], ...(m.side ? [['aside', m.side]] : [['left', m.left], ['right', m.right]]), ['circle', m.circle], ['wiggle', m.wiggle], ['hold', m.hold]].map(([how, w]) => `${how} ${w.say.toLowerCase()}`).join(', ')}` })))));
+
 export class Settings {
   // game: { current(), change(id), hour(t), sound(v), test() }
   constructor(game) {
@@ -37,7 +41,8 @@ export class Settings {
     const s = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: prefs.sound, id: 'loud' }); s.oninput = () => { prefs.sound = +s.value; savePrefs(); game.sound(prefs.sound); };
     const z = el('input', { type: 'checkbox', checked: prefs.buzz, id: 'buzz' }); z.onchange = () => { prefs.buzz = z.checked; savePrefs(); game.buzz(z.checked); if (z.checked) navigator.vibrate?.(30); };
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
+    const places = el('div', { className: 'maps' }); for (const q of [{ name: 'Your hamlet', note: 'Where you began' }, ...game.places()]) { const b = el('button', { className: 'map' }, el('b', { textContent: q.name }), el('span', { textContent: q.note ?? (q.kind === 'city' ? 'Walled city' : 'Town') })); b.onclick = async () => { this.close(); await game.travel(q); }; places.append(b); }
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
-    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), test, credits());
+    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), el('h2', { textContent: 'Go to' }), places, test, strokes(), credits());
   }
 }

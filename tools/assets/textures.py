@@ -121,6 +121,7 @@ elif WHAT == "ground":
     norm = lambda h: np.clip((h - np.percentile(h, 1)) / (np.percentile(h, 99) - np.percentile(h, 1)), 0, 1)
     sets = [(g + "Color.jpg", g + "NormalGL.jpg", g + "Displacement.jpg", g + "Roughness.jpg", None)]
     for s in ("leaves_forest_ground", "brown_mud_leaves_01", "ganges_river_pebbles"): sets.append((*[f"{PH}/{s}/{x}" for x in ("c.jpg", "n.png", "d.png", "a.jpg")], 1))
+    k = f"{RAW}/polyhaven_tex/cobblestone_floor_04/"; ext = lambda n: next(k + n + e for e in (".jpg", ".png") if os.path.exists(k + n + e)); sets.append((ext("col"), ext("nor"), ext("disp"), ext("rough"), None))      # the streets
     C, D = [], []
     for c, n, h, r, arm in sets:
         n = next(p for p in (n, n[:-3] + "jpg") if os.path.exists(p)); h = next(p for p in (h, h[:-3] + "jpg") if os.path.exists(p))
@@ -132,8 +133,10 @@ elif WHAT == "build":                                             # what the hou
     T = f"{RAW}/polyhaven_tex"; M = lambda s, k: next(p for p in [f"{PH}/{s}/textures/{q}_1k.{e}" for q in (f"{s}_{k}",) for e in ("jpg", "png", "exr")] if os.path.exists(p))
     scan = lambda n: (f"{T}/{n}/col.jpg", f"{T}/{n}/nor.jpg", f"{T}/{n}/rough.jpg"); pier = lambda n: tuple(M("modular_wooden_pier", f"{n}_{k}") for k in ("diff", "nor_gl", "rough"))
     r = lambda k: next(p for p in [f"{PH}/rock_moss_set_01/textures/rock_moss_set_01_{k}_2k.{e}" for e in ("jpg", "png", "exr")] if os.path.exists(p))
-    sets = [scan("beam_wall_01"), scan("worn_mossy_plasterwall"), scan("reed_roof_03"), scan("roof_slates_02"), scan("medieval_blocks_02"), pier("planks"), tuple(M("large_castle_door", k) for k in ("diff", "nor_gl", "rough")), (r("diff"), r("nor_gl"), r("rough")), pier("poles")]
-    write("build_c", [mips(read(c, 1024)) for c, _, _ in sets], True); write("build_n", [mips(np.dstack([read(n, 1024)[..., :2], read(q, 1024, True)]), None, False) for _, n, q in sets], False, 2)
+    sets = [scan("beam_wall_01"), scan("worn_mossy_plasterwall"), scan("reed_roof_03"), scan("roof_slates_02"), scan("medieval_blocks_02"), pier("planks"), tuple(M("large_castle_door", k) for k in ("diff", "nor_gl", "rough")), (r("diff"), r("nor_gl"), r("rough")), pier("poles"), None, tuple(f"{PH}/modular_fort_01/textures/modular_fort_01_wall_{k}_1k.png" for k in ("diff", "nor_gl", "rough")), scan("clay_roof_tiles_02"), scan("hessian_230")]
+    blank = np.full((1024, 1024, 3), .5, np.float32)                # panes have no scan of their own
+    if len(sys.argv) < 4 or sys.argv[3] == "c": write("build_c", [mips(read(q[0], 1024) if q else blank) for q in sets], True, 1.5)
+    if len(sys.argv) < 4 or sys.argv[3] == "n": write("build_n", [mips(np.dstack([read(q[1], 1024)[..., :2], read(q[2], 1024, True)]) if q else blank, None, False) for q in sets], False, 2)
 elif WHAT in ("props", "cliff"):
     first = read
     read = lambda f, size, grey=False: first(f, size, grey) if f else np.full((size, size), .75, np.float32)      # a few scans carry no roughness

@@ -6,7 +6,7 @@
 // tools, or on the page itself if workers are not allowed. All places are in
 // the map's own metres, with the hand-made plot in the middle.
 export const TILE = 128, RES = 256, STEP = TILE / RES, HOME = 128, LIGHT = 128, AIR = 32, HEIGHTS = [0.25, 1.6, 4, 8, 14];
-const SIZES = [[7.6, 5.0], [5.6, 4.6], [9.4, 5.4], [6.4, 4.8], [6.8, 4.8], [2.4, 6.2]];
+const BRIDGE = 5, LAID = 0.8;                               // plan 5 is the footbridge; worn earth fills the scale up to LAID, and paving the rest of it
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
 
@@ -57,6 +57,12 @@ export class Atlas {
     }
     return out;
   }
+  // How far a place is from the nearest street or square of a town (below 0 on it), and how well that is paved.
+  street(g, x, z, out) {
+    out.d = 1e4; out.paved = 0; if (!g.streets) return out; const [sx, sz, sr] = g.square, q = Math.hypot(x - sx, z - sz) - sr; out.d = q; out.paved = g.kind === 'city' ? 1 : 0.96;
+    for (const [ax, az, ex, ez, half, paved] of g.streets) { const bx = ex - ax, bz = ez - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), d = Math.hypot(x - ax - bx * t, z - az - bz * t) - half; if (d < out.d) { out.d = d; out.paved = paved; } }
+    return out;
+  }
   // A tree of the open woods, one for each square of a grid. Wider grids give
   // the same woods more coarsely, for the distance.
   tree(ci, cj, cell, salt = 0) {
@@ -67,10 +73,12 @@ export class Atlas {
   }
 }
 
-const boxFar = (x, z, h) => { const [w, l] = SIZES[h.plan], c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.x, dz = z - h.z, u = Math.max(Math.abs(dx * c - dz * s) - w / 2, 0), v = Math.max(Math.abs(dx * s + dz * c) - l / 2, 0); return Math.sqrt(u * u + v * v); };
+// How far a place is from a building's walls.
+const boxFar = (x, z, h, plans) => { const c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.x, dz = z - h.z, a = dx * c - dz * s, b = dx * s + dz * c; let d = 1e9; for (const [mu, mv, hu, hv] of plans[h.plan].solid) { const u = Math.max(Math.abs(a - mu) - hu, 0), v = Math.max(Math.abs(b - mv) - hv, 0); d = Math.min(d, u * u + v * v); } return Math.sqrt(d); };
 
 export class TileMaker {
-  constructor(atlas) { this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; }
+  constructor(atlas) { this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; this.R = { d: 0, paved: 0 }; this.far = (x, z, h) => boxFar(x, z, h, atlas.info.houses); }
+  towns(x0, z0, pad) { return this.atlas.hamlets.filter((g) => { const r = pad + (g.kind ? g.r : 0); return g.x > x0 - r && g.x < x0 + TILE + r && g.z > z0 - r && g.z < z0 + TILE + r; }); }
   near(list, x0, z0, pad) { return list.filter((o) => o.x > x0 - pad && o.x < x0 + TILE + pad && o.z > z0 - pad && o.z < z0 + TILE + pad); }
   edge(x, z) { const W = this.atlas.water(x, z, this.W); return W.d > 900 ? 90 : W.d - W.half - 0.28 * this.atlas.noise(x, z, 2.2, 1) * clamp(W.half / 3, 0.4, 1); }
 
@@ -91,8 +99,8 @@ export class TileMaker {
   // on a tile needs its neighbours' trees too.
   trees(i, j) {
     const key = i * 4096 + j; let list = this.woods.get(key); if (list) return list;
-    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, C = 8, n = TILE / C, houses = this.near(A.houses, x0, z0, 16), cliffs = this.near(A.cliffs, x0, z0, 40), greens = this.near(A.hamlets, x0, z0, 20), Y = { d: 0, y: 0 }; list = [];
-    const clear = (x, z, room) => this.edge(x, z) > 1.0 + room && A.way(x, z, Y).d > 1.4 + room && greens.every((g) => g.home || Math.hypot(g.x - x, g.z - z) > 11 + room) && houses.every((h) => boxFar(x, z, h) > 2 + room) && cliffs.every((c) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, u = Math.abs(dx * cs - dz * sn), v = dx * sn + dz * cs; return u > (c.kind ? 4.6 : 10.5) * c.scale || v < -4.2 * c.scale || v > 7 + c.scale * 2; });
+    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, C = 8, n = TILE / C, houses = this.near(A.houses, x0, z0, 16), cliffs = this.near(A.cliffs, x0, z0, 40), greens = this.towns(x0, z0, 20), Y = { d: 0, y: 0 }; list = [];
+    const clear = (x, z, room) => this.edge(x, z) > 1.0 + room && A.way(x, z, Y).d > 1.4 + room && greens.every((g) => g.home || (g.kind ? A.street(g, x, z, this.R).d > 0.8 + room : Math.hypot(g.x - x, g.z - z) > 11 + room)) && houses.every((h) => this.far(x, z, h) > (h.plan > 5 ? 2.6 : 2) + room) && cliffs.every((c) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, u = Math.abs(dx * cs - dz * sn), v = dx * sn + dz * cs; return u > (c.kind ? 4.6 : 10.5) * c.scale || v < -4.2 * c.scale || v > 7 + c.scale * 2; });
     if (Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME) for (const t of [...A.home.trees, ...A.home.shrubs]) { if (t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE) list.push(t); }
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const t = A.tree(i * n + a, j * n + b, C); if (!t || (Math.abs(t.x) < 125 && Math.abs(t.z) < 125) || !clear(t.x, t.z, t.kind === 'spread' ? 2.4 : 1.2)) continue;
@@ -108,7 +116,7 @@ export class TileMaker {
 
   make(i, j) {
     const A = this.atlas, x0 = i * TILE, z0 = j * TILE, P = RES + 2, H = new Float32Array(P * P), E = new Float32Array(RES * RES), ground = new Uint8Array(RES * RES * 4), slope = new Uint8Array(RES * RES * 4), W = this.W, Y = this.Y;
-    const houses = this.near(A.houses, x0, z0, 6), greens = this.near(A.hamlets, x0, z0, 60).filter((g) => !g.home), home = Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, near9 = [];
+    const houses = this.near(A.houses, x0, z0, 6), greens = this.towns(x0, z0, 60).filter((g) => !g.home), home = Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, near9 = [];
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const t of this.trees(i + a, j + b)) if (t.x > x0 - 30 && t.x < x0 + TILE + 30 && t.z > z0 - 30 && t.z < z0 + TILE + 30) near9.push(t);
     const canopy = this.canopy(near9, x0, z0, RES, STEP, 0);
     for (let v = -1; v <= RES; v++) for (let u = -1; u <= RES; u++) {
@@ -118,21 +126,27 @@ export class TileMaker {
       const hu = clamp(Math.round((x + HOME) / STEP - 0.5), 0, 511), hv = clamp(Math.round((z + HOME) / STEP - 0.5), 0, 511), ho = hv * 512 + hu;
       let h = 0, e = 0, way = 1e3, village = 0;
       if (own < 1) {
-        e = this.edge(x, z); A.way(x, z, Y); way = Y.d; for (const g of greens) village = Math.max(village, smooth(46, 27, Math.hypot(g.x - x, g.z - z)));
+        e = this.edge(x, z); A.way(x, z, Y); way = Y.d; for (const g of greens) village = Math.max(village, g.kind ? smooth(g.r + 24, g.r - 4, Math.hypot(g.x - x, g.z - z)) : smooth(46, 27, Math.hypot(g.x - x, g.z - z)));
         h = this.ground(x, z, e, W, Y, village);
       }
       if (own > 0) h = mix(h, A.home.height[ho], own);
       H[o] = h; if (!inner) continue;
-      const k = v * RES + u, q = k * 4, shade = canopy[k]; let litter = 0, meadow = 0, worn = 0;
+      const k = v * RES + u, q = k * 4, shade = canopy[k]; let litter = 0, meadow = 0, worn = 0, laid = 0;
       if (own < 1) {
         const crag = A.cover(x, z, 3), n4 = A.noise(x, z, 5, 2);
         worn = smooth(1.35, 0.35, way + 0.30 * A.noise(x, z, 1.6, 4) + 0.25 * n4) * smooth(-0.4, 0.8, e);
-        if (village > 0) { for (const g of greens) worn = Math.max(worn, smooth(7, 3, Math.hypot(g.fire[0] - x, g.fire[1] - z) + 0.8 * A.noise(x, z, 3, 4)) * 0.8); for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, boxFar(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3))); }
-        litter = clamp(shade * 0.95 + 0.22 * A.noise(x, z, 4, 6) + 0.12 * A.noise(x, z, 1.5, 7) - 0.30) * smooth(0.3, 1.6, e) * (1 - crag * 0.6);
+        if (village > 0) {
+          for (const g of greens) {
+            if (g.fire) worn = Math.max(worn, smooth(7, 3, Math.hypot(g.fire[0] - x, g.fire[1] - z) + 0.8 * A.noise(x, z, 3, 4)) * 0.8);
+            if (g.streets) { const R = A.street(g, x, z, this.R), rag = R.d + 0.22 * A.noise(x, z, 1.4, 5) + 0.12 * n4; worn = Math.max(worn, smooth(1.0, -0.2, rag)); if (R.paved > 0) laid = Math.max(laid, smooth(0.3, -0.15, rag) * smooth(1.05, 1.3, R.paved + 0.3 + 0.20 * A.noise(x, z, 6, 8))); }
+          }
+          for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, this.far(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3)));
+        }
+        litter = clamp(shade * 0.95 + 0.22 * A.noise(x, z, 4, 6) + 0.12 * A.noise(x, z, 1.5, 7) - 0.30) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
         meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
       }
       if (own > 0) { const G = A.home.ground, p = ho * 4; e = mix(clamp(e, -4, 4), (G[p] / 255 - 0.5) * 8, own); litter = mix(litter, G[p + 1] / 255, own); meadow = mix(meadow, G[p + 2] / 255, own); worn = mix(worn, A.home.worn[ho] / 255, own); }
-      E[k] = e; ground[q] = clamp(e / 8 + 0.5) * 255 + 0.5; ground[q + 1] = litter * 255 + 0.5; ground[q + 2] = meadow * 255 + 0.5; ground[q + 3] = shade * 255 + 0.5; slope[q + 3] = worn * 255 + 0.5;
+      E[k] = e; ground[q] = clamp(e / 8 + 0.5) * 255 + 0.5; ground[q + 1] = litter * 255 + 0.5; ground[q + 2] = meadow * 255 + 0.5; ground[q + 3] = shade * 255 + 0.5; slope[q + 3] = (laid > 0 ? mix(worn * LAID, 1, laid) : worn * LAID) * 255 + 0.5;
     }
     for (let v = 0; v < RES; v++) for (let u = 0; u < RES; u++) { const o = (v + 1) * P + u + 1, dx = H[o + 1] - H[o - 1], dz = H[o + P] - H[o - P], l = 1 / Math.sqrt(dx * dx + 1 + dz * dz), q = (v * RES + u) * 4; slope[q] = (-dx * l * 0.5 + 0.5) * 255 + 0.5; slope[q + 1] = (-dz * l * 0.5 + 0.5) * 255 + 0.5; }
     const height = new Float32Array(RES * RES); for (let v = 0; v < RES; v++) height.set(H.subarray((v + 1) * P + 1, (v + 1) * P + 1 + RES), v * RES);
@@ -153,7 +167,7 @@ export class TileMaker {
   }
 
   stones(i, j, E, at, home) {
-    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, out = [], add = (r, x, z, m, sink) => out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
+    const A = this.atlas, inTown = (x, z) => A.hamlets.some((g) => g.kind && Math.hypot(g.x - x, g.z - z) < g.r + 4), x0 = i * TILE, z0 = j * TILE, out = [], add = (r, x, z, m, sink) => out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
     if (home) for (const s of A.home.rocks) if (s.x >= x0 && s.x < x0 + TILE && s.z >= z0 && s.z < z0 + TILE) out.push(s);
     const inHome = (x, z) => Math.abs(x) < 125 && Math.abs(z) < 125;
     const r = chance(i, j, 21);                         // one long draw for the tile
@@ -182,7 +196,7 @@ export class TileMaker {
     }
     // Big ones out in the woods, more on rocky slopes, and fallen blocks under the cliffs.
     for (let b = 0; b < 8; b++) for (let a = 0; a < 8; a++) {
-      const x = x0 + (a + r()) * 16, z = z0 + (b + r()) * 16, c = A.cover(x, z, 3), p = r(), m = 0.28 + r() ** 2 * (0.6 + c); if (p > 0.09 + c * 0.75 || inHome(x, z) || E[Math.floor((z - z0) / STEP) * RES + Math.floor((x - x0) / STEP)] < 2 || A.way(x, z, this.Y).d < 2.2) continue; add(r, x, z, m, 0.28);
+      const x = x0 + (a + r()) * 16, z = z0 + (b + r()) * 16, c = A.cover(x, z, 3), p = r(), m = 0.28 + r() ** 2 * (0.6 + c); if (p > 0.09 + c * 0.75 || inHome(x, z) || E[Math.floor((z - z0) / STEP) * RES + Math.floor((x - x0) / STEP)] < 2 || A.way(x, z, this.Y).d < 2.2 || inTown(x, z)) continue; add(r, x, z, m, 0.28);
     }
     for (const c of this.near(A.cliffs, x0, z0, 34)) { const q = chance(Math.round(c.x), Math.round(c.z), 5); for (let k = 0; k < 10; k++) { const u = (q() * 2 - 1) * 9 * c.scale, v = (2.4 + q() * 3.2) * c.scale, m = clamp(Math.exp(-0.9 + 0.55 * bell(q)), 0.15, 1.3), x = c.x + u * Math.cos(c.yaw) + v * Math.sin(c.yaw), z = c.z - u * Math.sin(c.yaw) + v * Math.cos(c.yaw), w = chance(k, Math.round(c.x), 6); if (x < x0 || x >= x0 + TILE || z < z0 || z >= z0 + TILE || inHome(x, z) || A.way(x, z, this.Y).d < 2) continue; add(w, x, z, m, 0.3); } }
     return out;
@@ -190,7 +204,10 @@ export class TileMaker {
 
   // What a point's light depends on: leaves right above, around, and farther off.
   features(trees, x0, z0) {
-    const pad = 28, n = LIGHT + pad * 2, c = this.canopy(trees, x0, z0, n, 1, pad), blur = (a, r) => { for (let k = 0; k < 2; k++) for (const along of [1, n]) { const across = along === 1 ? n : 1, out = new Float32Array(n * n); for (let q = 0; q < n; q++) { let s = 0; const at = (p) => a[q * across + clamp(p, 0, n - 1) * along]; for (let p = -r; p <= r; p++) s += at(p); for (let p = 0; p < n; p++) { out[q * across + p * along] = s / (2 * r + 1); s += at(p + r + 1) - at(p - r); } } a = out; } return a; };
+    const pad = 28, n = LIGHT + pad * 2, c = this.canopy(trees, x0, z0, n, 1, pad); for (const h of this.near(this.atlas.houses, x0, z0, pad + 6)) if (h.plan > BRIDGE && this.atlas.info.houses[h.plan].size[2] > 6) {      // tall walls keep the sky off too
+      const R = Math.hypot(...this.atlas.info.houses[h.plan].size.slice(0, 2)) / 2 + 1; for (let v = Math.max(0, Math.floor(h.z - R - z0 + pad)); v <= Math.min(n - 1, h.z + R - z0 + pad); v++) for (let u = Math.max(0, Math.floor(h.x - R - x0 + pad)); u <= Math.min(n - 1, h.x + R - x0 + pad); u++) if (this.far(x0 + u - pad + 0.5, z0 + v - pad + 0.5, h) < 0.6) c[v * n + u] = Math.max(c[v * n + u], 0.72);
+    }
+    const blur = (a, r) => { for (let k = 0; k < 2; k++) for (const along of [1, n]) { const across = along === 1 ? n : 1, out = new Float32Array(n * n); for (let q = 0; q < n; q++) { let s = 0; const at = (p) => a[q * across + clamp(p, 0, n - 1) * along]; for (let p = -r; p <= r; p++) s += at(p); for (let p = 0; p < n; p++) { out[q * across + p * along] = s / (2 * r + 1); s += at(p + r + 1) - at(p - r); } } a = out; } return a; };
     return { n, pad, c0: blur(c, 1), c1: blur(c, 4), c2: blur(c, 13) };
   }
   // The light of a tile once more, without the trees and houses that have gone.
@@ -229,7 +246,11 @@ export class TileMaker {
     };
     if (!trees) { trees = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) trees.push(...this.trees(i + a, j + b)); }
     for (const t of trees) { const I = size[t.kind], s = t.scale, shrub = t.kind.startsWith('shrub'); cast(t.x, t.z, I.height * s * (shrub ? 0.5 : 0.62), I.reach * s * 0.86, I.height * s * (shrub ? 0.42 : 0.36), shrub ? 0.6 : 0.74); }
-    for (const h of houses ?? this.near(A.houses, x0, z0, 30)) if (h.plan !== 5) cast(h.x, h.z, 1.9, 4.1, 2.6, 0.95);
+    for (const h of houses ?? this.near(A.houses, x0, z0, 46)) {
+      if (h.plan === BRIDGE) continue; if (h.plan < BRIDGE) { cast(h.x, h.z, 1.9, 4.1, 2.6, 0.95); continue; }
+      const { solid, size: [, , tall] } = A.info.houses[h.plan], c = Math.cos(h.yaw), s = Math.sin(h.yaw); if (tall < 3) continue;
+      for (const [mu, mv, hu, hv] of solid) { const n = Math.max(1, Math.round(hu / hv)), m = Math.max(1, Math.round(hv / hu)); for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) { const u = mu + ((a + 0.5) / n * 2 - 1) * hu, v = mv + ((b + 0.5) / m * 2 - 1) * hv, r = Math.max(hu / n, hv / m); cast(h.x + u * c + v * s, h.z - u * s + v * c, tall * 0.42, r * 1.15, tall * 0.44, 0.95); } }
+    }
     const b = new Uint8Array(RES * RES); for (let k = 0; k < b.length; k++) b[k] = out[k] * 255 + 0.5;
     return b;
   }
