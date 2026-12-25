@@ -3,7 +3,7 @@
 // smoke, sparks and snow. All of it lives on the graphics chip. The processor
 // only says where a new handful starts.
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, instancedArray, instanceIndex, uniform, uniformArray, texture, positionGeometry, vec2, vec3, vec4, float, int, sin, cos, cross, exp, max, min, mix, smoothstep, length, normalize, fract, floor, varying, select, step, hash, cameraPosition } from 'three/tsl';
+import { Fn, If, Loop, instancedArray, instanceIndex, uniform, uniformArray, texture, positionGeometry, vec2, vec3, vec4, float, int, sin, cos, cross, exp, max, min, mix, smoothstep, length, normalize, fract, floor, varying, select, step, hash, cameraPosition, clamp } from 'three/tsl';
 import { surface, placed, airLight, groundHeight, hazeNode, day, lens } from '../world/light.js';
 
 export const KIND = { leaf: 0, splinter: 1, straw: 2, chip: 3, dust: 0, spray: 1, mist: 2, smoke: 3, spark: 4, snow: 5, flame: 6, glint: 7 };
@@ -30,20 +30,20 @@ export class Bits {
         if (solid) {
           const leaf = kind.lessThan(0.5), straw = kind.equal(2), cling = select(leaf, 3.4, select(straw, 1.7, 0.22)), pull = select(leaf, 4.2, select(straw, 5.5, 9.8)), resting = over.lessThan(0.03).and(length(w.xyz).lessThan(0.05));
           If(resting, () => {
-            const gale = length(blow.xz).add(blow.y.abs().mul(0.6)), up = select(leaf, 3.2, 6.5).add(me.mul(4));
-            If(gale.greaterThan(up).and(water.not()).and(kind.notEqual(1)).and(kind.notEqual(3)), () => { w.xyz.assign(vec3(blow.x.mul(0.4), gale.mul(0.28).add(me.mul(1.6)), blow.z.mul(0.4))); p.y.addAssign(0.05); p.w.assign(max(p.w, 5)); }).Else(() => { p.w.subAssign(dt); });
+            const free = clamp(wind.heftAt(p.xz).oneMinus()), gale = length(blow.xz).add(blow.y.abs().mul(0.6)).add(free.mul(select(rnd(21).lessThan(dt.mul(0.9)), 9, 0))), up = select(leaf, 3.2, 6.5).add(me.mul(4));
+            If(gale.greaterThan(up).and(water.not()).and(kind.notEqual(1)).and(kind.notEqual(3)), () => { w.xyz.assign(vec3(blow.x.mul(0.4), gale.mul(mix(0.28, 0.12, free)).add(me.mul(1.6)), blow.z.mul(0.4))); p.y.addAssign(0.05); p.w.assign(max(p.w, 5)); }).Else(() => { p.w.subAssign(dt); });
             // Leaves on the stream ride it, and bob with it.
             If(water, () => { p.xz.addAssign(f.xy.mul(dt).mul(0.9)); p.y.assign(floor0.add(stream.waves.at(p.xz).x).add(0.012)); });
           }).Else(() => {
             const s = time.mul(me.mul(2).add(3.6)).add(me.mul(40)), flap = select(leaf, 2.6, select(straw, 1.0, 0)); w.xyz.addAssign(blow.sub(w.xyz).mul(cling).add(vec3(sin(s), cos(s.mul(1.7)).mul(0.5), cos(s.mul(0.87)))
-              .mul(flap)).sub(vec3(0, pull, 0)).mul(dt)); p.xyz.addAssign(w.xyz.mul(dt)); p.w.subAssign(dt.mul(0.25));
+              .mul(flap)).sub(vec3(0, pull.mul(wind.heftAt(p.xz)), 0)).mul(dt)); p.xyz.addAssign(w.xyz.mul(dt)); p.w.subAssign(dt.mul(0.25));
             If(p.y.lessThanEqual(floor0.add(0.015)), () => { p.y.assign(floor0.add(0.015)); If(w.y.lessThan(-2.2).and(leaf.not()).and(water.not()), () => { w.y.assign(w.y.mul(-0.32)); w.xz.mulAssign(0.55); }).Else(() => { w.xyz.assign(vec3(0)); }); });
           });
           If(length(p.xz.sub(lens.eye.xz)).greaterThan(58), () => { p.w.assign(0); });
         } else {
           const cling = select(kind.equal(1), 0.35, select(kind.equal(4), 1.2, 2.2)), pull = select(kind.equal(1), 9.8, select(kind.equal(0), 0.35, select(kind.equal(3), -1.1, select(kind.equal(4), 2.5, select(kind.equal(5), 1.1, select(kind.equal(6), -3.4, select(kind.equal(7), -0.25, 0.05)))))));
           const s = p.xyz.mul(0.9).add(vec3(0, time.mul(-0.5), me.mul(9))), curl = vec3(sin(s.y.mul(2.1).add(s.z)).add(sin(s.z.mul(1.3))), sin(s.x.mul(1.7).add(s.z.mul(1.1))), sin(s.x.mul(2.3).add(s.y))).mul(select(kind.equal(1), 0, 0.9));
-          w.xyz.addAssign(blow.add(curl).sub(w.xyz).mul(cling).sub(vec3(0, pull, 0)).mul(dt)); p.xyz.addAssign(w.xyz.mul(dt)); p.w.subAssign(dt); If(p.y.lessThan(floor0), () => { p.y.assign(floor0); w.xyz.mulAssign(vec3(0.5, -0.2, 0.5)); If(kind.equal(1), () => { p.w.assign(min(p.w, 0.08)); }); });
+          w.xyz.addAssign(blow.add(curl).sub(w.xyz).mul(cling).sub(vec3(0, pull.mul(wind.heftAt(p.xz)), 0)).mul(dt)); p.xyz.addAssign(w.xyz.mul(dt)); p.w.subAssign(dt); If(p.y.lessThan(floor0), () => { p.y.assign(floor0); w.xyz.mulAssign(vec3(0.5, -0.2, 0.5)); If(kind.equal(1), () => { p.w.assign(min(p.w, 0.08)); }); });
         }
       });
       if (solid) If(p.w.lessThanEqual(0).and(i.lessThan(FALLING)), () => {

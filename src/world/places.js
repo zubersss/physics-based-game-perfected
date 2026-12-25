@@ -8,6 +8,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
+import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
 
@@ -131,6 +132,8 @@ export function buildPlaces(stage, V, ground) {
   const cliffs = layout.cliffs.map((c) => { const s = show('cliff', stone), size = info.cliff[c.kind].size; s.eye.layers.enable(2); return { ...c, q: spin(c.yaw), size1: c.scale, ...s, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(size[0], size[2]) * c.scale / 2), lift: new THREE.Vector3(0, size[2] * c.scale / 2, 0), level: -1 }; });
 
   const all = [...homes, ...stands, ...cliffs]; for (const o of all) place(o);
+  // How far off a thing is, or will be once the land has been folded.
+  const away = (o, x, z) => { const m = bend.moved(o.lx, o.lz); return Math.hypot(o.lx - x - bend.fx * m, o.lz - z - bend.fz * m); };
   let live = [], whole = [];
   return {
     pieces, homes, stands, cliffs, plans, group, houseMat, propMat,
@@ -139,7 +142,7 @@ export function buildPlaces(stage, V, ground) {
     pick(x, z) {
       live = []; whole = []; const more = detail.now.reach;
       for (const h of homes) {
-        const d = Math.max(0, Math.hypot(h.lx - x, h.lz - z) - Math.min(h.reach, 6)), alone = h.broken || h.plan === BRIDGE; if (h.eye && !alone) h.eye.visible = h.shade.visible = false;
+        const d = Math.max(0, away(h, x, z) - Math.min(h.reach, 6)), alone = h.broken || h.plan === BRIDGE; if (h.eye && !alone) h.eye.visible = h.shade.visible = false;
         if (d > (h.plan === BRIDGE ? 520 : h.city ? 1700 : 900)) { if (h.eye) h.eye.visible = h.shade.visible = false; continue; } const step = steps(d, h.near);
         if (!alone) { h.level = step; h.cast = d < 62 * more ? (d < 26 * more ? 2 : 3) : 0; whole.push(h); continue; }
         const L = h.broken ? Math.min(1, step) : Math.min(3, step); single(h); live.push(h);
@@ -147,10 +150,10 @@ export function buildPlaces(stage, V, ground) {
         h.shade.visible = d < 62 * more; if (h.plan === BRIDGE) h.eye.layers.enable(2);
       }
       for (const s of stands) {                                     // an apple needs less detail than a barrel at the same distance
-        const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 * more && s.list.length > 0; if (d > 75 * more || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
+        const d = Math.max(0, away(s, x, z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 * more && s.list.length > 0; if (d > 75 * more || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
         if (L !== s.level) { s.level = L; const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
       }
-      for (const c of cliffs) { const d = Math.max(0, Math.hypot(c.lx - x, c.lz - z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60 * more; }
+      for (const c of cliffs) { const d = Math.max(0, away(c, x, z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60 * more; }
     },
     show(camera, frustum) {
       for (const o of live) o.eye.visible = o.broken || frustum.intersectsSphere(o.ball);

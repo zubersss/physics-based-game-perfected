@@ -1,7 +1,7 @@
 // The settings page: which map, what hour, how strong the buzz and the sound,
-// where on the map, what the strokes do, and the speed test. Reached from the powers' card.
+// where on the map, what each power can do, and the speed test. Reached from the powers' card.
 import { MAPS } from '../maps.js';
-import { MOVES } from '../powers/spells.js';
+import { DECK } from '../powers/cast.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const NAMES = [[5, 'Night'], [6.2, 'Dawn'], [9.5, 'Morning'], [11, 'Late morning'], [13.5, 'Noon'], [17, 'Afternoon'], [19.3, 'Sunset'], [20.5, 'Dusk'], [24, 'Night']];
@@ -21,8 +21,8 @@ const CREDITS = [
 ];
 const credits = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Credits' }), ...CREDITS.map(([a, b]) => el('p', {}, el('b', { textContent: a }), ` ${b}`)));
 
-// Every stroke a finger can draw on the world, power by power.
-const strokes = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Drawing on the world' }), el('p', { textContent: 'Tap a thing for a quick blow. Touch it and stay a moment, then slide, circle, wiggle or hold.' }), el('div', { className: 'strokes' }, ...Object.entries(MOVES).map(([id, m]) => el('p', {}, el('b', { textContent: id[0].toUpperCase() + id.slice(1) }), el('span', { textContent: `: ${[['up', m.up], ['down', m.down], ...(m.side ? [['aside', m.side]] : [['left', m.left], ['right', m.right]]), ['circle', m.circle], ['wiggle', m.wiggle], ['hold', m.hold]].map(([how, w]) => `${how} ${w.say.toLowerCase()}`).join(', ')}` })))));
+// What each button does, power by power.
+const powers = () => el('details', { className: 'credits' }, el('summary', { textContent: 'What the powers do' }), el('p', { textContent: 'Look at something and press a button. Hold for more, and drag the same thumb to look about meanwhile. A quick tap on the world itself is the simplest blow of each power.' }), ...Object.entries(DECK).map(([id, D]) => el('div', { className: 'strokes' }, el('h3', { textContent: id[0].toUpperCase() + id.slice(1) }), ...D.buttons.map((b) => el('p', {}, el('b', { textContent: b.say }), ` ${b.how}`)))));
 
 export class Settings {
   // game: { current(), change(id), hour(t), sound(v), test() }
@@ -45,6 +45,6 @@ export class Settings {
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
     const places = el('div', { className: 'maps' }); for (const q of [{ name: 'Your hamlet', note: 'Where you began' }, ...game.places()]) { const b = el('button', { className: 'map' }, el('b', { textContent: q.name }), el('span', { textContent: q.note ?? (q.kind === 'city' ? 'Walled city' : 'Town') })); b.onclick = async () => { this.close(); await game.travel(q); }; places.append(b); }
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
-    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), row('finer', 'Sharper surfaces', q, told), row('smooth', '60 pictures a second', f, el('output', { htmlFor: 'smooth', textContent: 'Smoother, but plainer' })), el('h2', { textContent: 'Go to' }), places, test, strokes(), credits());
+    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), row('finer', 'Sharper surfaces', q, told), row('smooth', '60 pictures a second', f, el('output', { htmlFor: 'smooth', textContent: 'Smoother, but plainer' })), el('h2', { textContent: 'Go to' }), places, test, powers(), credits());
   }
 }

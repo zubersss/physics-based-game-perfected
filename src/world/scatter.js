@@ -2,6 +2,7 @@
 // view are copied into one list, thinning with distance, so everything of one
 // kind on screen is a single draw call.
 import * as THREE from 'three/webgpu';
+import { bend } from './bend.js';
 
 export const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera();
@@ -35,24 +36,28 @@ export class Scatter {
   // Refill the list when the view has moved enough to matter.
   fill(camera, yaw, pitch) {
     const { x, z } = camera.position, L = this.last, { tile, stride, reach } = this;
-    if (Math.hypot(x - L[0], z - L[1]) < 0.8 && Math.abs(yaw - L[2]) < 0.06 && Math.abs(pitch - L[3]) < 0.08) return;
-    this.last = [x, z, yaw, pitch];
+    if (Math.hypot(x - L[0], z - L[1]) < 0.8 && Math.abs(yaw - L[2]) < 0.06 && Math.abs(pitch - L[3]) < 0.08 && this.stamp === bend.stamp) return;
+    this.last = [x, z, yaw, pitch]; this.stamp = bend.stamp;
     wide.copy(camera, false); wide.clearViewOffset(); wide.fov = camera.fov + 9; wide.updateProjectionMatrix(); wide.updateMatrixWorld();
     fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
-    const R = Math.ceil(reach / tile), ci = Math.floor(x / tile), cj = Math.floor(z / tile), seen = [];
-    for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
-      const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - x, cz - z); if (d > reach) continue;
-      ball.center.set(cx, this.height(cx, cz), cz); ball.radius = tile * 0.9;
-      if (d < tile * 1.3 || fr.intersectsSphere(ball)) seen.push([d, i, j]);
-    }
-    seen.sort((a, b) => a[0] - b[0]);
-    let n = 0;
+    // Round the eye, and with the land folded also round the place it draws near.
+    const R = Math.ceil(reach / tile), seen = [], round = (dx, dz) => {
+      const X = x + dx, Z = z + dz, ci = Math.floor(X / tile), cj = Math.floor(Z / tile), all = dx || dz ? bend.all : 0; for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
+        const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - X, cz - Z); if (d > reach || (bend.focus && bend.moved(cx, cz) !== all)) continue;
+        ball.center.set(cx - dx, this.height(cx, cz) - (all ? bend.fall : 0), cz - dz); ball.radius = tile * (all ? 2 : 0.9);
+        if (d < tile * 1.3 || fr.intersectsSphere(ball)) seen.push([d, i, j]);
+      }
+    };
+    round(0, 0); if (bend.focus) round(bend.fx * bend.all, bend.fz * bend.all); seen.sort((a, b) => a[0] - b[0]);
+    // New squares are sown a few milliseconds' worth at a time, the nearest first.
+    let n = 0; const until = performance.now() + 5; this.late = false;
     for (const [d, i, j] of seen) {
+      if (!this.tiles.has((i + this.ci) * 65536 + j + this.cj) && performance.now() > until) { this.late = true; continue; }
       const t = this.square(i, j), near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;
       this.data.set(t.subarray(0, m * stride), n * stride); const x0 = i * tile, z0 = j * tile, D = this.data; for (let k = n * stride, e = k + m * stride; k < e; k += stride) { D[k] += x0; D[k + 2] += z0; }
       const grow = share ** -this.swell; if (grow > 1.02) for (let k = 0; k < m; k++) this.data[(n + k) * stride + this.scaleAt] *= grow;
       n += m;
     }
-    this.geometry.instanceCount = n; this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, n * stride); this.buffer.needsUpdate = true;
+    this.geometry.instanceCount = n; this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, n * stride); this.buffer.needsUpdate = true; if (this.late) this.last[0] = 1e9;
   }
 }

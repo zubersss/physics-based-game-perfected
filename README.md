@@ -25,19 +25,19 @@ Deer live in herds that feed, drink, lie down and keep one head up. Stags spar a
 
 - **Left thumb** moves. Push further to run.
 - **Right thumb** looks: drag anywhere on the right.
-- **The corner controls** are the same for every power. The round pad calls the magic and steers it any way over the ground; a tap on it lets go. The slider lifts it. Four small buttons say what to do with it. The square button changes the power and opens Settings.
-- **On the world itself**: tap for a quick blow, or touch, stay a moment, then slide, circle, wiggle or hold. The list is in Settings.
+- **Four buttons** in the corner are what the chosen power can do. Look at something and press; hold for more, and drag the same thumb to look about meanwhile. The small dot in the view opens into brackets when it has hold of someone or something. The chip above the buttons changes the power and opens Settings.
+- **On the world itself**: a quick tap is the simplest blow of each power, at that very place. A finger that rests there does what the power does best and goes on pointing.
 
-| Power | What the pad steers | Slider | Buttons |
-|---|---|---|---|
-| Wind | a whirlwind | lifts it, or him when he flies | Push, Pull, Gale, Fly |
-| Storm | a ball of lightning that strikes what it passes | lifts it | Bolt, Many, Sky, Storm |
-| Time | a bubble where time is slow | its size | Stop, Back, Fast, Sun |
-| Space | a tear that swallows things and gives them back | lifts it | Step, Bring, Gates, Shatter |
-| Gravity | everything it picks up | lifts it | Slam, Throw, Spin, Quake |
-| Water | a floating body of water | lifts it | Throw, Pour, Freeze, Wave |
+| Power | Buttons | A tap |
+|---|---|---|
+| Wind | **Gust**: gather a gale, let it go. **River**: a road of air that carries leaves, barrels, people and you. **Twister**: goes where you look, then wanders. **Fly**: climb where you look | a gust |
+| Storm | **Lightning**: from the hands, held it burns on and leaps to whoever is near. **Strike**: out of the sky, walks where you look. **Storm**: the weather. **Ball**: roll it up, steer it, throw it | a bolt |
+| Time | **Stop**: everything but you. **Back**: people walk back the way they came, what is broken mends, the sun returns. **Fast**: the hours race. **Age**: a tree withers, a house falls to ruin, the living grow young | a slow place |
+| Space | **Bend**: the land folds and what you look at comes to you; let go and you are there, or the person or animal is beside you. **Jump**: at once wherever you look, however far. **Endless**: a few steps of ground that never end, for whoever is shut in | a jump |
+| Gravity | **Lighter** and **Heavier**: a place whose weight is yours, from everything loose floating to bare trees, kneeling people and cracked ground. **Throw**: lift something, throw it. **Release**: as it was | a crushing blow |
+| Water | **Serpent**: a living stream that winds round what you look at. **Wave**: hold it back to make it higher. **Bubble**: lifts someone and floats where you look. **Freeze**: ice grows where you look | a ball of water |
 
-On a computer: W A S D, mouse, keys 1 to 6 for the powers, Z X C V for the buttons, right mouse button to draw on the world.
+On a computer: W A S D, mouse, keys 1 to 6 for the powers, Z X C V for the buttons, right mouse button for the resting finger.
 
 ## Run it
 
@@ -56,13 +56,13 @@ After `npm run build`:
 | `node tools/check.mjs scene` | the page starts, both thumbs work, pictures in `.cache/` |
 | `node tools/check.mjs quick`, `heat`, `room`, `webgl` | the three tests run to the end, and the WebGL2 fallback works |
 | `node tools/checks/touch.mjs` | real fingers on every control, alone and together |
-| `node tools/check.mjs eval .cache/check tools/checks/lead.js` | each power can be steered every way, lifted, used and let go |
-| `node tools/check.mjs eval .cache/check tools/checks/powers.js` | what each power promises: things fall, break, freeze, return |
+| `node tools/check.mjs eval .cache/check tools/checks/moves.js` | every button has a movement of its own, shows within a tenth of a second and leaves nothing running |
+| `node tools/check.mjs eval .cache/check tools/checks/powers.js` | what each power promises: the land folds and brings you there, weight comes and goes, time stops and runs back, things fall, break, freeze, return |
 | `node tools/check.mjs eval .cache/check tools/checks/towns.js` | every kind of town building breaks when struck and comes back whole |
 | `node tools/check.mjs eval .cache/check tools/checks/people.js` | people take up every trade, court, talk, flee and sleep; herds and hens live their day |
 | `node tools/check.mjs eval .cache/check tools/checks/counts.js` | draw calls and triangles all over the map, on each step |
 
-`SHARE=0/3` in front runs a third of `quick`, `powers.js`, `lead.js`, `people.js`, `towns.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
+`SHARE=0/3` in front runs a third of `quick`, `powers.js`, `moves.js`, `people.js`, `towns.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
 
 ## Where things are
 
@@ -79,8 +79,9 @@ After `npm run build`:
 | `src/people/magus.js`, `people.js`, `pose.js` | The magus, and how bodies move and are drawn |
 | `src/people/town.js`, `person.js`, `paths.js`, `folk.js`, `words.js` | Where there is work and company, what a person does with a day, how they find the way, what they say |
 | `src/people/wild.js`, `animals.js` | What animals do with theirs |
-| `src/powers/` | The six powers: `lead.js` what the pad steers, `spells.js` the strokes, `powers.js` how the world answers; how houses and trees break, rigid bodies |
-| `src/input/thumbs.js`, `src/ui/` | Thumbs, the corner controls, Settings |
+| `src/powers/` | One file for each of the six powers, `cast.js` how a press becomes a cast and what he looks at, `show.js` what magic looks like, `plates.js` cracked and endless ground, `powers.js` how the world answers; how houses and trees break, rigid bodies |
+| `src/world/bend.js` | The fold in the land: every surface goes through it on its way to the glass |
+| `src/input/thumbs.js`, `src/ui/` | Thumbs, the buttons, Settings |
 | `src/speedtest/` | Timing on the real map, results panel |
 | `tools/assets/` | Blender and KTX2 tools: cut, build, place, bake, pack |
 | `docs/ASSETS.md` | Scans, bodies, movement and sounds used, and their licences |

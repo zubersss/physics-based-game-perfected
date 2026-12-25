@@ -5,6 +5,7 @@ import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
 import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
+import { bend, closed } from './bend.js';
 import { detail } from '../engine/detail.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
 
@@ -131,7 +132,7 @@ export function buildTrees(stage, V, ground, wind) {
   };
   const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), eye = lens.eye;               // the real eye, also while the reflection is drawn
   const code = K.x, band = floor(code.div(8)), kindOf = floor(code.mod(8).div(4)), leaf4 = code.mod(4), bands = uniformArray([new THREE.Vector2(NEARBY, 196), ...WOODS.map((w) => new THREE.Vector2(w.from, w.to))], 'vec2'), tones = uniformArray(TINT.map((c) => new THREE.Vector3(...c)), 'vec3');
-  const to = eye.sub(A.xyz), away0 = length(to.xz), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.y), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
+  const to = eye.sub(A.xyz), away0 = length(eye.xz.sub(closed(A.xz))), dir = normalize(vec2(to.x, to.z)), turn = atan(dir.x, dir.y).sub(K.y), view = floor(turn.div(Math.PI / 2).add(4.5)).mod(4);
   // Each band of woods grows out of the ground as the one before it ends.
   const span = bands.element(int(band)), wake = smoothstep(span.x, span.x.mul(1.05), away0).mul(smoothstep(span.y, span.y.mul(0.955), away0)), mirrored = step(0.05, length(cameraPosition.sub(eye)));
   const own = mix(step(far, away0), step(13, away0), mirrored).mul(smoothstep(span.y, span.y.mul(0.955), away0)), Aw = A.w.mul(select(band.lessThan(0.5), own, wake));
@@ -157,7 +158,7 @@ export function buildTrees(stage, V, ground, wind) {
     pick(x, z) {
       close = []; const more = detail.now.reach, FAR = NEARBY * more;
       for (const p of this.all()) {
-        const dx = p.x - x, dz = p.z - z, reach = p.picture ? FAR : 40 * more; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
+        const m = bend.moved(p.x, p.z), dx = p.x - x - bend.fx * m, dz = p.z - z - bend.fz * m, reach = p.picture ? FAR : 40 * more; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
         const d = Math.sqrt(dx * dx + dz * dz); p.near = d < reach; p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
         const L = STEPS[p.t.kind].findIndex((s) => d < s * more); p.level = L < 0 ? 3 : L; close.push(p);
       }

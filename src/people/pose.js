@@ -168,5 +168,7 @@ export class Pose {
     const { B, g, p, mat } = this; Q.mul(tmp, 0, g, i * 4, A, i * 4); const x = tmp[0], y = tmp[1], z = tmp[2], w = tmp[3], o = i * 12, J = B.joint[i], a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - z * w), c = 2 * (x * z + y * w), d = 2 * (x * y + z * w), e = 1 - 2 * (x * x + z * z), f = 2 * (y * z - x * w), h = 2 * (x * z - y * w), k = 2 * (y * z + x * w), l = 1 - 2 * (x * x + y * y);
     mat[o] = a; mat[o + 1] = b; mat[o + 2] = c; mat[o + 3] = p[i * 3] - this.x - (a * J[0] + b * J[1] + c * J[2]); mat[o + 4] = d; mat[o + 5] = e; mat[o + 6] = f; mat[o + 7] = p[i * 3 + 1] - this.y - (d * J[0] + e * J[1] + f * J[2]); mat[o + 8] = h; mat[o + 9] = k; mat[o + 10] = l; mat[o + 11] = p[i * 3 + 2] - this.z - (h * J[0] + k * J[1] + l * J[2]);
   }
+  // All of him somewhere else, just as he stands.
+  carryTo(dx, dy, dz) { this.shift(-dx, -dz); this.y += dy; for (let i = 0; i < this.B.n; i++) this.p[i * 3 + 1] += dy; for (const f of this.feet) f.y += dy; this.cloth?.raise(dy); }
   shift(dx, dz) { this.x -= dx; this.z -= dz; for (let i = 0; i < this.B.n; i++) { this.p[i * 3] -= dx; this.p[i * 3 + 2] -= dz; } for (const f of this.feet) { f.x -= dx; f.z -= dz; f.ax -= dx; f.az -= dz; } this.cloth?.shift(dx, dz); }
 }

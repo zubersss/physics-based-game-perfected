@@ -2,10 +2,11 @@
 // texture has a row for each of them and for each thing they hold: where the
 // bones are now and were a frame ago, and the dyes they wear.
 import * as THREE from 'three/webgpu';
-import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, faceDirection, select } from 'three/tsl';
+import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, select } from 'three/tsl';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
+import { bend, atHim } from '../world/bend.js';
 import { detail } from '../engine/detail.js';
 
 const TURNS = 192, WIDE = 196, ROOM = 220, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
@@ -33,13 +34,16 @@ export class People {
   paint() {
     const n4 = attribute('norm', 'vec4'), uv = varying(attribute('uv', 'vec2')), kind = attribute('kind', 'vec4').mul(255).add(0.5), sheet = varying(kind.x.floor()), s = int(sheet.add(0.5)), row = int(attribute('row', 'float').add(0.5)), J = attribute('bone', 'vec4').mul(255).add(0.5), W = attribute('tie', 'vec4');
     const lines = (t) => { const j = [J.x, J.y, J.z, J.w].map((v) => int(v).mul(3)), w = [W.x, W.y, W.z, W.w]; return [0, 1, 2].map((r) => j.reduce((a, b, i) => { const v = textureLoad(t, ivec2(b.add(r).mod(TURNS), row.add(b.add(r).div(TURNS)))).mul(w[i]); return a ? a.add(v) : v; }, null).toVar()); };
-    const at = (m) => vec3(...m.map((r) => dot(r, vec4(positionGeometry, 1)))), now = lines(this.now), N = normalize(varying(vec3(...now.map((r) => dot(r.xyz, n4.xyz))))).mul(faceDirection), dye = varying(textureLoad(this.dyes, ivec2(int(kind.y), row)).rgb), open = varying(n4.w);
+    // Which side of the cloth is seen is told by its smooth shape, not by each
+    // triangle, or the edge of a fold shows every one of them.
+    const at = (m) => vec3(...m.map((r) => dot(r, vec4(positionGeometry, 1)))), now = lines(this.now), n0 = normalize(varying(vec3(...now.map((r) => dot(r.xyz, n4.xyz))))), N = n0.mul(select(dot(n0, cameraPosition.sub(positionWorld)).lessThan(0), -1, 1)), dye = varying(textureLoad(this.dyes, ivec2(int(kind.y), row)).rgb), open = varying(n4.w);
     const c = texture(this.c, uv).depth(s).bias(-0.4), d = texture(this.n, uv).depth(s), is = (a, b = a) => select(sheet.greaterThan(a - 0.5).and(sheet.lessThan(b + 0.5)), 1, 0), skin = is(0, 3), hair = is(4), eye = is(5).mul(select(uv.y.lessThan(0.5), 1, 0)), velvet = is(6), silk = is(7).add(is(11, 12));
     const n = bump(N, uv, d.xy, skin.mul(0.55).add(hair.mul(0.6)).add(is(5, 13).mul(0.9)).sub(eye.mul(0.9))), V = normalize(cameraPosition.sub(positionWorld)), rim = clamp(dot(n, V)).oneMinus(), ao = open.mul(0.85).add(0.15);
     // Velvet is dark face on and glows at its edges, where the pile stands up; silk shines; skin lets a little red light through.
     const colour = c.rgb.mul(dye).mul(mix(1, rim.mul(rim).mul(1.25).add(0.74), velvet)), fuzz = c.rgb.mul(dye).add(0.012).mul(pow(rim, 3)).mul(velvet.mul(2.6).add(is(9).mul(0.9)).add(is(13).mul(0.6)));
     const m = surface({ colour: vec4(colour, c.a), normal: n, smooth: N, ao, open: ao, wrap: 0.18, through: mix(fuzz, c.rgb.mul(dye).mul(vec3(0.36, 0.12, 0.065)), skin).add(c.rgb.mul(dye).mul(hair).mul(0.5)), gloss: skin.mul(0.45).add(hair.mul(0.35)).add(silk.mul(1.0)).add(eye.mul(1.6)).add(is(10).mul(0.6)).add(0.05), rough: mix(d.z, 0.30, silk), sky: this.sky ?? null, air: airLight(positionWorld), farShade: true, glow: fuzz.mul(day.skyLight).mul(0.35).mul(ao) }, { side: THREE.DoubleSide, shadowSide: THREE.BackSide, alphaTest: 0.42 });
-    const spot = (t) => textureLoad(t, ivec2(TURNS, row)).xyz; m.positionNode = shaped(at(now).add(spot(this.now)), at(lines(this.before)).add(spot(this.before))); return m;
+    // Where each stands, and how much smaller or larger than life.
+    const stand = (m, t) => { const s = textureLoad(t, ivec2(TURNS, row)).toVar(); return at(m).mul(s.w.add(1)).add(s.xyz); }; m.positionNode = shaped(stand(now, this.now), stand(lines(this.before), this.before)); m.stays = () => atHim(textureLoad(this.now, ivec2(TURNS, row))); return m;
   }
   // All of one shape that are to be drawn, for the eye or for the shadows.
   batch(name, L, casts) {
@@ -87,10 +91,10 @@ export class People {
   send(camera, frustum) {
     const d4 = this.now.image.data, was = this.before.image.data, L4 = TURNS * 4, S = WIDE * 4; was.set(d4); for (const b of this.batches.values()) b.n = 0; const C = camera.position;
     for (const it of this.all) {
-      const { pose, row } = it, o = row * S, m = pose.mat, x = pose.x, y = pose.y, z = pose.z; if (it.hidden) { it.first = true; continue; }
-      if (m.length <= L4) d4.set(m, o); else { d4.set(m.subarray(0, L4), o); d4.set(m.subarray(L4), o + S); } if (it.tilt) this.tip(row, it.tilt); d4[o + L4] = x; d4[o + L4 + 1] = y; d4[o + L4 + 2] = z; if (it.first) was.set(d4.subarray(o, o + (m.length <= L4 ? S : 2 * S)), o);
-      const d = Math.hypot(x - C.x, z - C.z, y + 1 - C.y), more = detail.now.reach, lv = it.level = d < NEAR[0] * more ? 0 : d < NEAR[1] * more ? 1 : d < NEAR[2] * more ? 2 : 3; it.ball.center.set(x, y + 0.95, z); const seen = !frustum || frustum.intersectsSphere(it.ball); if (seen) this.draw(it.who, lv, row); if (d < 26) this.draw(it.who, 2, row, true);
-      for (const t of it.tools) { if (d > 60) continue; this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
+      const { pose, row } = it, o = row * S, m = pose.mat, { x, y, z } = it.at ?? pose, small = (it.at?.k ?? it.small ?? 1) - 1; if (it.hidden) { it.first = true; continue; }
+      if (m.length <= L4) d4.set(m, o); else { d4.set(m.subarray(0, L4), o); d4.set(m.subarray(L4), o + S); } if (it.tilt) this.tip(row, it.tilt); d4[o + L4] = x; d4[o + L4 + 1] = y; d4[o + L4 + 2] = z; d4[o + L4 + 3] = small; if (it.first) was.set(d4.subarray(o, o + (m.length <= L4 ? S : 2 * S)), o);
+      const him = it.who === 'magus', d = him ? Math.hypot(x - C.x, y + 1 - C.y, z - C.z) : bend.away(C, x, y + 1, z), more = detail.now.reach, lv = it.level = d < NEAR[0] * more ? 0 : d < NEAR[1] * more ? 1 : d < NEAR[2] * more ? 2 : 3; it.ball.center.set(x, y + 0.95, z); const seen = him || !frustum || frustum.intersectsSphere(it.ball); if (seen) this.draw(it.who, lv, row); if (d < 26) this.draw(it.who, 2, row, true);
+      for (const t of it.tools) { if (d > 60) continue; this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; d4[q + L4 + 3] = small; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
       it.first = false;
     }
     for (const b of this.batches.values()) { b.mesh.visible = b.n > 0; b.g.instanceCount = b.n; if (b.new) { b.rows.needsUpdate = true; b.new = false; } } this.now.needsUpdate = this.before.needsUpdate = true;

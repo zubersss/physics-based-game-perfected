@@ -13,7 +13,7 @@ const WALK = 1.6, RUN = 4.5, REAR = 2.4, GO = 9, STOP = 12, TURN = 8.5, BACK = 5
 export class Magus {
   constructor(stage, map, people) {
     this.stage = stage; this.camera = stage.camera; this.map = map; this.people = people; this.me = people.add('magus', { seed: 0 }); this.camera.rotation.order = 'YXZ';
-    this.pos = Object.assign(new THREE.Vector3(), { yV: 0 }); this.vel = new THREE.Vector3(); this.wind = [0, 0, 0]; this.focus = new THREE.Vector3(); this.led = new THREE.Vector3(); this.kick = new THREE.Vector3(); this.kickV = new THREE.Vector3(); this.roll = 0; this.aloft = this.lift = this.liftV = 0; this.home();
+    this.pos = Object.assign(new THREE.Vector3(), { yV: 0 }); this.vel = new THREE.Vector3(); this.wind = [0, 0, 0]; this.focus = new THREE.Vector3(); this.led = new THREE.Vector3(); this.kick = new THREE.Vector3(); this.kickV = new THREE.Vector3(); this.drift = { x: 0, z: 0 }; this.fov = stage.camera.fov; this.wide = this.wideV = this.wideTo = 0; this.roll = 0; this.aloft = this.lift = this.liftV = 0; this.home();
   }
   async travel(wx, wz, yaw = 0, pitch = -0.05) { await this.map.travel(wx, wz, yaw); this.home({ x: wx, z: wz, yaw, pitch }); this.map.update(0, true); this.send(); }
   // Which way he looks, as the camera sees it.
@@ -28,6 +28,13 @@ export class Magus {
   // Somewhere else, at once.
   leap(x, z) { const { pose } = this.me; this.pos.set(x, this.ground(x, z), z); this.vel.set(0, 0, 0); pose.x = x; pose.y = this.pos.y; pose.z = z; pose.speed = 0; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; this.me.first = true; }
 
+  // Somewhere far off on the map, between two pictures. `whole`: he and the
+  // view arrive exactly as they left, so that nothing is seen to change.
+  hop(wx, wz, whole = false) {
+    const { map, pos, me: { pose } } = this, from = map.where(pos), high = pos.y; map.hop(wx, wz); const p = map.here(wx, wz), y = this.ground(p.x, p.z) + this.lift, back = map.here(from.x, from.z), dx = p.x - back.x, dz = p.z - back.z, dy = y - high; pos.set(p.x, y, p.z); for (const v of [this.focus, this.led]) { v.x += dx; v.y += dy; v.z += dz; }
+    if (whole) pose.carryTo(dx, dy, dz); else { pose.x = p.x; pose.y = y; pose.z = p.z; pose.speed = 0; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; this.me.first = true; this.vel.set(0, 0, 0); } this.place(1 / 30);
+  }
+
   update(dt, input) {
     const { pos, vel, map } = this, { pose } = this.me; this.tYaw -= input.look.x * 0.0042; this.tPitch = clamp(this.tPitch - input.look.y * 0.0034, -1.15, 0.95); const k = ease(dt, 20); this.yaw += (this.tYaw - this.yaw) * k; this.pitch += (this.tPitch - this.pitch) * k;
     // --- walking -----------------------------------------------------------
@@ -39,7 +46,7 @@ export class Magus {
     const aim = casting ? (push ? spell + (this.rear ? turn(aside + Math.PI) : aside) : spell) : push ? course : this.face, fast = this.rear ? Math.min(top, REAR) : top;
     // --- speed: gathered and lost at a rate legs can manage ---------------------
     const wx = Math.sin(course) * fast, wz = Math.cos(course) * fast, ex = wx * !!push - vel.x, ez = wz * !!push - vel.z, el = Math.hypot(ex, ez), most = (push && vel.x * wx + vel.z * wz > -0.1 ? GO : STOP) * dt, take = el > 1e-5 ? Math.min(1, Math.max(0, most / el), ease(dt, 14)) : 0, ax = ex * take, az = ez * take; vel.x += ax; vel.z += az; const going = Math.hypot(vel.x, vel.z);
-    const m = map.V.layout.size / 2 - 40, w = map.where(pos), was = [pos.x, pos.z]; pos.x += clamp(w.x + vel.x * dt, -m, m) - w.x; pos.z += clamp(w.z + vel.z * dt, -m, m) - w.z; map.solids?.push(pos, 0.32);
+    const m = map.V.layout.size / 2 - 40, w = map.where(pos), was = [pos.x, pos.z]; const { drift } = this; pos.x += clamp(w.x + (vel.x + drift.x) * dt, -m, m) - w.x; pos.z += clamp(w.z + (vel.z + drift.z) * dt, -m, m) - w.z; map.solids?.push(pos, 0.32);
     // Turning gathers and dies away too. Anything he runs into takes his speed.
     const by = turn(aim - this.face), body = { a: 0, v: this.spin ?? 0 }; spring(body, 'a', 'v', by, 0.075, dt); body.v = clamp(body.v, -TURN, TURN); this.spin = body.v; this.face = turn(this.face + clamp(body.a, -TURN * dt, TURN * dt));
     const real = Math.hypot(pos.x - was[0], pos.z - was[1]) / Math.max(dt, 1e-3); if (real < going * 0.8) { const f = clamp(real / Math.max(going, 1e-3) + 0.1, 0, 1); vel.x *= 1 - (1 - f) * ease(dt, 12); vel.z *= 1 - (1 - f) * ease(dt, 12); }
@@ -65,6 +72,8 @@ export class Magus {
     const soon = room(0.15); if (first) { this.back = soon; this.backV = this.aside = this.asideV = 0; } spring(this, 'back', 'backV', soon, soon < this.back ? (shut(this.back, 0) ? 0.09 : 0.14) : 0.3, dt); if (this.back < 1) { this.back = 1; this.backV = Math.max(0, this.backV); }
     let slip = 0; const d = this.back; eye(d); for (const o of solids?.posts ?? []) { if (o.r >= SLIM || at.y > o.y1 || at.y < o.y0) continue; const x = at.x - o.x, z = at.z - o.z, near = 1 - Math.abs(x * dx + z * dz) / 1.7; if (near <= 0) continue; const across = x * rx + z * rz, need = (o.r + 0.34) * near * near * (3 - 2 * near) - Math.abs(across); if (need > Math.abs(slip)) slip = across < 0 ? -need : need; }
     spring(this, 'aside', 'asideV', slip, 0.06, dt); at.x += rx * this.aside; at.z += rz * this.aside; at.y = Math.max(at.y, this.ground(at.x, at.z) + 0.26);
+    // The view opens out or draws in as he is flung through space.
+    if (this.wideTo || this.wide || this.wideV) { spring(this, 'wide', 'wideV', this.wideTo, 0.055, dt); if (!this.wideTo && Math.abs(this.wide) < 0.05) this.wide = this.wideV = 0; camera.fov = this.fov + this.wide; camera.updateProjectionMatrix(); }
     camera.position.copy(at).add(kick); camera.rotation.set(this.pitch, this.yaw, this.roll); camera.updateMatrixWorld(); this.me.hidden = d < 0.9;
   }
   send() { this.map.light.track(this.pos.x, this.pos.y, this.pos.z); this.people.send(this.camera, this.map.frustum); }

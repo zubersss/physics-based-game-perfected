@@ -1,9 +1,10 @@
-// The controls, all in one corner under the right thumb. A pad that steers the
-// magic, a slider that lifts it, four small buttons for what to do with it, and
-// one that changes the power. They are the same for every power and stay where
-// they are. Touching the world itself still works too: see thumbs.js.
+// The controls: one large button for what the power does best, three small ones
+// round it, and one that changes the power. He casts at whatever is in the
+// middle of the view, so there is nothing to aim but the eyes: press, hold for
+// more, and drag the same thumb to look about meanwhile. Touching the world
+// itself works too, see thumbs.js.
 import { POWERS } from '../powers/powers.js';
-import { DECK } from '../powers/lead.js';
+import { DECK } from '../powers/cast.js';
 import { prefs, savePrefs } from './settings.js';
 
 const SIGN = {
@@ -17,43 +18,37 @@ const SIGN = {
 };
 const cloud = 'M7 12.500a4 4 0 0 1 0-8 5 5 0 0 1 9.500 1 3.500 3.500 0 0 1 .5 7';
 const DEED = {
-  push: 'M12 17V4M6 10l6-6 6 6M5 21h14', pull: 'M12 3v13M6 10l6 6 6-6M5 21h14', gale: 'M3 9h11a3 3 0 1 0-3-3M3 13h16a3 3 0 1 1-3 3M3 17h7a2.300 2.300 0 1 1-2.300 2.300', fly: 'M12 13V3M8 7l4-4 4 4M4 16c3-2 5 2 8 0s5 2 8 0M7 21c2-1.500 3 1.500 5 0s3 1.500 5 0',
-  bolt: 'M13 2 6 13h5l-2 9 9-12h-6z', many: 'M8 2 4 9h3l-1 6 5-8H8zM18 7l-5 8h3l-1 7 6-10h-4z', sky: `${cloud}M12.500 10l-3 5.500h4L11 22`, storm: `${cloud}M8 16l-1.500 5M12.500 16 11 21M17 16l-1.500 5`,
-  stop: 'M9 5v14M15 5v14', back: 'M11 6l-6 6 6 6M19 6l-6 6 6 6', fast: 'M5 6l6 6-6 6M13 6l6 6-6 6', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M5 19l1.700-1.700M17.300 6.700 19 5',
-  step: 'M3 12h11M10 7l5 5-5 5M20 4v16', bring: 'M21 12H10M14 7l-5 5 5 5M4 4v16', gates: 'M7 4c2 0 3.500 3.600 3.500 8S9 20 7 20s-3.500-3.600-3.500-8S5 4 7 4zM17 4c2 0 3.500 3.600 3.500 8S19 20 17 20s-3.500-3.600-3.500-8S15 4 17 4z', shatter: 'M12 2l2 7 7-3-5 6 5 5-7-1-2 6-2-6-7 2 4-6-4-5 7 2z',
-  slam: 'M12 2v12M7 9l5 5 5-5M4 19h16M8 22h8', throw: 'M4 20C5 11 10 7 18 7M14 2.500 18.500 7 14 11.500', spin: 'M19 8a8 8 0 1 0 1 6M20 3v6h-6', quake: 'M2 13h4l2.500-7 4 13 3-9 2 3H22',
-  pour: 'M5 3h14l-2 7H7zM9 14v3M12 14v7M15 14v3', freeze: 'M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9.500 3.500 12 6l2.500-2.500M9.500 20.500 12 18l2.500 2.500', wave: 'M2 18C8 18 7 7 13 7c4 0 5.500 4 3.500 5.700-1.500 1.200-3.300 0-2.500-1.700M2 21.500h20',
+  gust: 'M3 9h11a3 3 0 1 0-3-3M3 13h16a3 3 0 1 1-3 3M3 17h7a2.300 2.300 0 1 1-2.300 2.300', river: 'M2 8c4-4 7 3 11 0s6-2 9 0M2 14c4-4 7 3 11 0s6-2 9 0M15 17l4 3-4 3', twister: 'M4 4h16M6 8h13M8 12h9M10 16h6M11 20h3', fly: 'M12 13V3M8 7l4-4 4 4M4 16c3-2 5 2 8 0s5 2 8 0M7 21c2-1.500 3 1.500 5 0s3 1.500 5 0',
+  lightning: 'M3 6l6 3-2 3 7 1-2 3 9 4M9 9l5-4M14 13l5-3', strike: `${cloud}M12.500 10l-3 5.500h4L11 22`, storm: `${cloud}M8 16l-1.500 5M12.500 16 11 21M17 16l-1.500 5`, ball: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M13 9l-3 3.500h4L11 15.500M12 1v2M12 21v2M1 12h2M21 12h2M4.500 4.500 6 6M18 18l1.500 1.500M4.500 19.500 6 18M18 6l1.500-1.500',
+  stop: 'M9 5v14M15 5v14', back: 'M11 6l-6 6 6 6M19 6l-6 6 6 6', fast: 'M5 6l6 6-6 6M13 6l6 6-6 6', age: 'M12 21v-9M12 14c-5 0-7-3-7-8 5 0 7 3 7 8M12 11c0-4 2-7 7-7 0 5-2 8-7 8M8 21h8',
+  bend: 'M2 18C7 18 6 6 12 6s5 12 10 12M12 13v8M9 18l3 3 3-3', jump: 'M3 12h11M10 7l5 5-5 5M20 4v16', endless: 'M12 12c-2-3-4-4.500-6-4.500a4.500 4.500 0 0 0 0 9c2 0 4-1.500 6-4.500s4-4.500 6-4.500a4.500 4.500 0 0 1 0 9c-2 0-4-1.500-6-4.500z',
+  lighter: 'M12 14V3M7 8l5-5 5 5M5 18h.01M10 20h.01M15 18h.01M19 21h.01', heavier: 'M12 2v11M7 8l5 5 5-5M3 17h6l2 3 3-3h7', throw: 'M4 20C5 11 10 7 18 7M14 2.500 18.500 7 14 11.500', normal: 'M4 12h16M12 7v10M12 3v.01M12 21v.01',
+  serpent: 'M3 19c4 2 7 0 6-4s-3-7 1-9 6 2 4 5 1 6 4 4 2-7 2-10M18 6l2-2 2 2', wave: 'M2 18C8 18 7 7 13 7c4 0 5.500 4 3.500 5.700-1.500 1.200-3.300 0-2.500-1.700M2 21.500h20', bubble: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M8 11a4.500 4.500 0 0 1 3-3.500', freeze: 'M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9.500 3.500 12 6l2.500-2.500M9.500 20.500 12 18l2.500 2.500',
 };
 const svg = (box, body, w) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const draw = (id) => svg(48, SIGN[id], 2.6), deed = (id) => svg(24, `<path d="${DEED[id]}"/>`, 1.9);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const REACH = 42, DEAD = 7, KEYS = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'];
+const KEYS = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'];
 
 export class Controls {
-  // game: { powers(), settings(), buzz(ms) }
+  // game: { powers(), settings(), buzz(ms), turn(dx, dy) }
   constructor(root, card, mark, game) {
-    this.root = root; this.card = card; this.mark = mark; this.game = game; this.was = {}; this.quiet = 0;
-    this.pad = el('div', { id: 'pad', innerHTML: `${svg(100, '<path d="M43 13l7-6 7 6M43 87l7 6 7-6M13 43l-6 7 6 7M87 43l6 7-6 7"/>', 3.2)}<i></i>` }); this.pad.setAttribute('role', 'application'); this.knob = this.pad.lastElementChild;
-    this.rail = el('div', { id: 'rail', innerHTML: '<b></b><i></i>' }); [this.word, this.peg] = this.rail.children; this.rail.setAttribute('role', 'slider'); this.rail.setAttribute('aria-valuemin', 0); this.rail.setAttribute('aria-valuemax', 100); this.rail.tabIndex = 0;
-    this.deeds = [0, 1, 2, 3].map((i) => { const b = el('button', { className: 'deed' }); b.dataset.i = i; return b; }); this.power = el('button', { id: 'power' }); this.power.setAttribute('aria-expanded', 'false'); root.append(this.pad, this.rail, ...this.deeds, this.power);
+    this.root = root; this.card = card; this.mark = mark; this.game = game; this.was = {}; this.quiet = 0; this.held = -1;
+    this.deeds = [0, 1, 2, 3].map((i) => { const b = el('button', { className: 'deed' }); b.dataset.i = i; return b; }); this.power = el('button', { id: 'power' }); this.power.setAttribute('aria-expanded', 'false'); root.append(...this.deeds, this.power);
     this.items = [...POWERS.map((p) => this.item(p.id, p.name)), this.item('settings', 'Settings')]; card.append(...this.items); this.show(prefs.power);
-    const P = () => game.powers();
-    this.touch(this.pad, { down: (e, t) => { const r = this.pad.getBoundingClientRect(); t.cx = r.x + r.width / 2; t.cy = r.y + r.height / 2; t.was = !!P().charge; t.at = performance.now(); t.far = 0; P().hold(true); this.lean(t, e); }, move: (e, t) => this.lean(t, e), up: (e, t) => { this.knob.style.transform = ''; P().hold(false); if (t.far < 16 && performance.now() - t.at < 260) P().tapped(t.was); } });
-    const set = (e) => { const r = this.rail.getBoundingClientRect(); P().raise(1 - (e.clientY - r.y - 15) / (r.height - 30)); }; this.touch(this.rail, { down: set, move: set }); this.rail.addEventListener('keydown', (e) => { const d = { ArrowUp: 0.05, ArrowDown: -0.05 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); P().raise(P().level + d); } });
-    this.deeds.forEach((b, i) => { this.touch(b, { down: (e, t) => { t.x = e.clientX; t.y = e.clientY; this.press(i); }, move: (e, t) => P().bend(e.clientX - t.x, e.clientY - t.y), up: () => this.lift(i) }); b.onclick = (e) => { if (e.detail === 0) { this.press(i); this.lift(i); } }; });
+    this.deeds.forEach((b, i) => { this.touch(b, { down: (e, t) => { t.x = e.clientX; t.y = e.clientY; this.press(i); }, move: (e, t) => { game.turn(e.clientX - t.x, e.clientY - t.y); t.x = e.clientX; t.y = e.clientY; }, up: () => this.lift(i) }); b.onclick = (e) => { if (e.detail === 0) { this.press(i); this.lift(i); } }; });
     this.power.addEventListener('pointerdown', (e) => { e.preventDefault(); this.wake(); this.toggle(); }); this.power.onclick = (e) => { if (e.detail === 0) this.toggle(); };
     addEventListener('keydown', (e) => { if (e.repeat || root.hidden) return; if (e.key === 'Escape') this.close(); const n = /^Digit([1-6])$/.exec(e.code)?.[1], k = KEYS.indexOf(e.code); if (n) this.pick(POWERS[n - 1].id); if (k >= 0) this.press(k); }); addEventListener('keyup', (e) => { const k = KEYS.indexOf(e.code); if (k >= 0) this.lift(k); });
-    addEventListener('blur', () => { P()?.hold(false); P()?.unpress(); this.knob.style.transform = ''; for (const b of this.deeds) b.classList.remove('on'); });
+    addEventListener('blur', () => { game.powers()?.unpress(); this.held = -1; for (const b of this.deeds) b.classList.remove('on'); });
   }
   // One finger on one control, for as long as it stays down.
   touch(node, { down, move, up }) {
-    let t = null; const end = (e) => { if (t?.id !== e.pointerId) return; const was = t; t = null; node.classList.remove('on'); up?.(e, was); };
-    node.addEventListener('pointerdown', (e) => { e.preventDefault(); if (t || !this.game.powers()) return; t = { id: e.pointerId }; try { node.setPointerCapture(e.pointerId); } catch { /* the finger is gone already */ } if (node !== this.power) this.close(); node.classList.add('on'); this.wake(); down(e, t); });
+    let t = null; const end = (e) => { if (t?.id !== e.pointerId) return; const was = t; t = null; up?.(e, was); };
+    node.addEventListener('pointerdown', (e) => { e.preventDefault(); if (t || !this.game.powers()) return; t = { id: e.pointerId }; try { node.setPointerCapture(e.pointerId); } catch { /* the finger is gone already */ } this.close(); this.wake(); down(e, t); });
     node.addEventListener('pointermove', (e) => { if (t?.id === e.pointerId) { this.wake(); move?.(e, t); } }); node.addEventListener('pointerup', end); node.addEventListener('pointercancel', end); node.addEventListener('lostpointercapture', end); node.addEventListener('contextmenu', (e) => e.preventDefault());
   }
-  lean(t, e) { const dx = e.clientX - t.cx, dy = e.clientY - t.cy, l = Math.hypot(dx, dy); t.far = Math.max(t.far, l); const k = l < DEAD ? 0 : Math.min(1, (l - DEAD) / (REACH - DEAD)) / l; this.game.powers().lean(dx * k, dy * k); const m = l > REACH ? REACH / l : 1; this.knob.style.transform = `translate(${dx * m}px, ${dy * m}px)`; }
-  press(i) { this.deeds[i].classList.add('on'); this.game.buzz(8); this.game.powers().press(DECK[prefs.power].buttons[i].id); }
-  lift(i) { this.deeds[i].classList.remove('on'); this.game.powers().unpress(); }
+  press(i) { const q = DECK[prefs.power].buttons[i], P = this.game.powers(); if (!q || !P) return; if (this.held >= 0) this.deeds[this.held].classList.remove('on'); this.held = i; this.deeds[i].classList.add('on'); this.game.buzz(8); P.press(q.id); }
+  lift(i) { if (this.held !== i) return; this.held = -1; this.deeds[i].classList.remove('on'); this.game.powers()?.unpress(); }
   wake() { this.quiet = 0; if (this.was.calm) { this.was.calm = false; this.root.classList.remove('calm'); } }
 
   // A power is taken as the finger lands; the settings open when it lifts, or that would press what is on their page.
@@ -62,13 +57,16 @@ export class Controls {
   close() { if (!this.open) return; this.open = false; this.power.setAttribute('aria-expanded', 'false'); this.card.hidden = true; }
   pick(id) { this.close(); this.wake(); if (id === 'settings') return this.game.settings(); prefs.power = id; savePrefs(); this.show(id); this.game.powers().choose(id); }
   // The same places for every power; only what is written on them changes.
-  show(id) { const D = DECK[id], { name } = POWERS.find((p) => p.id === id); this.power.innerHTML = `${draw(id)}<span>${name}</span>`; this.power.setAttribute('aria-label', `${name}. Change the power`); this.word.textContent = D.rail.say; this.rail.setAttribute('aria-label', D.rail.say); this.pad.setAttribute('aria-label', `Steer the ${name.toLowerCase()}`); this.deeds.forEach((b, i) => { const q = D.buttons[i]; b.innerHTML = `${deed(q.id)}<span>${q.say}</span>`; b.classList.remove('lit'); }); this.was = {}; }
-  // Every frame: the slider stands where the magic is, and what is switched on is lit.
-  sync(dt) {
-    const P = this.game.powers(); if (!P || this.root.hidden) return; const { was } = this, level = Math.round(P.level * 100), led = !!P.charge; if (was.level !== level) { was.level = level; this.peg.style.bottom = `${3 + level * 0.01 * (this.rail.clientHeight - 30)}px`; this.rail.setAttribute('aria-valuenow', level); } if (was.led !== led) { was.led = led; this.root.classList.toggle('led', led); }
-    DECK[prefs.power].buttons.forEach((q, i) => { const lit = !!q.lit?.(P); if (was[i] !== lit) { was[i] = lit; this.deeds[i].classList.toggle('lit', lit); if (q.lit) this.deeds[i].setAttribute('aria-pressed', lit); else this.deeds[i].removeAttribute('aria-pressed'); } });
-    this.quiet += dt; const calm = this.quiet > 5 && !led && !this.open; if (was.calm !== calm) { was.calm = calm; this.root.classList.toggle('calm', calm); }
+  show(id) {
+    const D = DECK[id], { name } = POWERS.find((p) => p.id === id); this.root.dataset.power = id; this.power.innerHTML = draw(id); this.power.setAttribute('aria-label', `${name}. Change the power`);
+    this.deeds.forEach((b, i) => { const q = D.buttons[i]; b.hidden = !q; b.classList.remove('lit', 'on'); if (!q) return; b.innerHTML = `${deed(q.id)}<span>${q.say}</span>`; b.style.setProperty('--grow', `${q.grow ?? 0}s`); b.classList.toggle('grows', !!q.grow); }); this.was = {}; this.held = -1;
   }
-  // The ring stands at `at`, a place on the glass, or nowhere.
-  point(at, sure = false) { this.mark.hidden = !at; if (at) { this.mark.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`; this.mark.classList.toggle('on', sure); } }
+  // Every frame: what is switched on is lit, and all of it steps back when it is not wanted.
+  sync(dt) {
+    const P = this.game.powers(); if (!P || this.root.hidden) return; const { was } = this;
+    DECK[prefs.power].buttons.forEach((q, i) => { const lit = !!q.lit?.(P); if (was[i] !== lit) { was[i] = lit; this.deeds[i].classList.toggle('lit', lit); if (q.lit) this.deeds[i].setAttribute('aria-pressed', lit); else this.deeds[i].removeAttribute('aria-pressed'); } });
+    this.quiet = P.on ? 0 : this.quiet + dt; const calm = this.quiet > 5 && !this.open; if (was.calm !== calm) { was.calm = calm; this.root.classList.toggle('calm', calm); }
+  }
+  // The mark stands at `at`, a place on the glass, or nowhere; `sure` when it has hold of someone or something.
+  point(at, sure = false) { const { mark } = this; mark.hidden = !at; if (at) { mark.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`; mark.classList.toggle('on', sure); } }
 }

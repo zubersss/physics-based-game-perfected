@@ -1,7 +1,8 @@
 // The ground you see, from your feet to the far ridges, and the stones on it.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, fract, modelWorldMatrix } from 'three/tsl';
+import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach } from './light.js';
+import { bend, lies } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
 
@@ -22,8 +23,10 @@ function rings() {
   const p = new THREE.Float32BufferAttribute(pos, 3); return slices.map((s) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', p); g.setIndex(s); return g; });
 }
 
-export function buildLand(stage, V, ground) {
-  const { ground_c, ground_n } = V.tex, m = ground.maps, P = positionWorld, here = onWindow(P), near = inReach(P).toVar('landNear');
+// What the ground looks like at a place. The powers use it as well, for ground
+// they have broken or folded up.
+export function groundSkin(V, ground, P) {
+  const { ground_c, ground_n } = V.tex, m = ground.maps, here = onWindow(P), near = inReach(P).toVar('landNear');
 
   // Fine slopes close by, the coarse map's farther off.
   const s = texture(m.slope, here), wide = texture(m.lie, onMap(P)), flat = mix(vec2(wide.r, wide.g), vec2(s.r, s.g), near).mul(2).sub(1), base = vec3(flat.x, float(1).sub(flat.dot(flat)).max(0.05).sqrt(), flat.y);
@@ -60,14 +63,18 @@ export function buildLand(stage, V, ground) {
     pick.n.assign(mix(vec4(0.5, 0.5, 0.8, 1), n, near)); pick.wet.assign(wet.mul(near));
     return vec4(mix(afar, c, near), 1);
   });
-  const nn = pick.n.xy.mul(2).sub(1).mul(0.9), normal = normalize(base.add(vec3(nn.x, 0, nn.y.negate()))), { wet } = pick;
-  const mat = surface({ colour: colour(), normal, smooth: base, light: groundLight(P), farShade: true, gloss: wet.mul(0.9), rough: pick.n.z.mul(0.55).add(0.1), sky: V.tex.sky });
+  const c = colour(), nn = pick.n.xy.mul(2).sub(1).mul(0.9); return { colour: c, normal: normalize(base.add(vec3(nn.x, 0, nn.y.negate()))), base, wet: pick.wet, rough: pick.n.z.mul(0.55).add(0.1) };
+}
+
+export function buildLand(stage, V, ground) {
+  const P = positionWorld, { colour, normal, base, wet, rough } = groundSkin(V, ground, P);
+  const mat = surface({ colour, normal, smooth: base, light: groundLight(P), farShade: true, gloss: wet.mul(0.9), rough, sky: V.tex.sky });
   // Rings step from one size to the next without a crack: toward a ring's rim
   // every other corner slides onto its neighbour.
   mat.positionNode = placed(Fn(() => {
     const g = positionGeometry.xz, cell = exp2(positionGeometry.y).mul(0.5), middle = floor(lens.eye.xz.div(cell.mul(2))).mul(cell).mul(2), p = middle.add(g.mul(cell)).toVar(), d = abs(p.sub(lens.eye.xz));
     p.subAssign(g.mod(2).mul(cell).mul(smoothstep(0.80, 0.93, max(d.x, d.y).div(cell.mul(HALF)))));
-    return vec3(p.x, groundHeight(vec3(p.x, 0, p.y)), p.y);
+    p.assign(lies(p)); return vec3(p.x, groundHeight(vec3(p.x, 0, p.y)), p.y);
   })());
 
   const plots = rings().map((g) => { const o = new THREE.Mesh(g, mat); o.receiveShadow = true; o.castShadow = false; o.frustumCulled = false; o.matrixAutoUpdate = false; o.layers.enable(2); o.name = 'ground'; stage.scene.add(o); return o; });
@@ -126,7 +133,7 @@ export function buildStones(stage, V, ground) {
     pick(x, z) {
       this.stale = false; const more = detail.now.reach;
       for (const c of cells.values()) {
-        const d = Math.max(0, Math.hypot(c.cx - ground.ox - x, c.cz - ground.oz - z) - CELL * 0.45), L = NEAR.findIndex((n) => d < n * more), lv = L < 0 ? 3 : L;
+        const m = bend.moved(c.cx - ground.ox, c.cz - ground.oz), d = Math.max(0, Math.hypot(c.cx - ground.ox - x - bend.fx * m, c.cz - ground.oz - z - bend.fz * m) - CELL * 0.45), L = NEAR.findIndex((n) => d < n * more), lv = L < 0 ? 3 : L;
         if (d > 95 * more) { c.mesh.visible = c.plain.visible = false; continue; }
         const g = fetch(c, lv, d), rough = Math.max(2, lv), h = d < 32 * more ? fetch(c, rough, d + 5) : null; if (g) { c.mesh.geometry = g; c.shown = true; } if (h) { c.plain.geometry = h; c.shaded = true; }
         c.mesh.visible = !!c.shown; c.plain.visible = !!c.shaded && d < 30 * more; if (d < 26) c.plain.layers.enable(2); else c.plain.layers.disable(2);

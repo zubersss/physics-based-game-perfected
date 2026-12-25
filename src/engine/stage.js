@@ -84,6 +84,7 @@ export class Stage {
     this.pipelines = new Map();
     this.grain = uniform(0);
     this.exposure = uniform(0.55);
+    this.tone = uniform(1); this.wash = uniform(new THREE.Vector3(1, 1, 1));
   }
 
   async init({ forceWebGL = false } = {}) {
@@ -203,7 +204,7 @@ export class Stage {
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb).toVar();
     rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86));
-    rgb = mix(vec3(l), rgb, 1.0).max(0);
+    rgb = mix(vec3(l).mul(this.wash), rgb, this.tone).max(0);           // the colour drains when time stands still
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();

@@ -4,6 +4,7 @@ import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
   diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin, fract, shadow as shadowOf,
 } from 'three/tsl';
+import { bent } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 
 // Things that move have a small shadow picture of their own, redrawn every
@@ -36,6 +37,7 @@ const PEAK = 6, DEPTH = 85;                       // the haze is a third as thic
 export const lens = {
   eye: uniform(new THREE.Vector3()), reach: uniform(1), origin: uniform(new THREE.Vector2()), size: uniform(10240),
   jump: uniform(new THREE.Vector3()),            // how far everything was moved back this frame, see window.js
+  loops: [0, 1].map(() => uniform(new THREE.Vector4(0, 0, 0, 0))),     // where a small circle holds endless land: x, z, how wide
 };
 // Light the powers throw: a bolt, a fire, a rift. Two at a time, each with a
 // place, a reach in metres and a colour.
@@ -101,9 +103,9 @@ export const hazeColour = (dir) => {
   return day.hazeNear.mul(mix(vec3(1), vec3(1.5, 1.3, 1.0), toward.mul(toward)));
 };
 export const hazeNode = Fn(() => {
-  const ray = positionWorld.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
+  const spot = bent(positionWorld).toVar(), ray = spot.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
   // The haze pools in the valleys and thins with height, so ridges stand clear.
-  const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = positionWorld.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
+  const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = spot.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
   const thick = float(1).sub(exp(max(far.sub(20), 0).mul(day.haze).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
   return vec4(hazeColour(dir), thick.mul(0.93));
 });

@@ -3,6 +3,7 @@ import { Stage, Pacer } from './engine/stage.js';
 import { detail, RUNGS } from './engine/detail.js';
 import { MAPS, START } from './maps.js';
 import { buildValley } from './world/valley.js';
+import { bend } from './world/bend.js';
 import { Thumbs } from './input/thumbs.js';
 import { loadPeople } from './people/people.js';
 import { Magus } from './people/magus.js';
@@ -48,20 +49,19 @@ class Game {
   live(dt) { const { pos, vel } = this.walker, me = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vz: vel.z }; this.folk.update(dt, me); this.animals.update(dt, me); }
   send() { this.walker.send(); this.animals.send(this.stage.camera, this.valley.frustum); }
   leave() { this.powers.close(); this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = this.powers = null; }
-  step(dt, input) { const { pieces } = this.valley.places; pieces.keep(); this.walker.update(dt, input); this.powers.update(dt); this.valley.update(dt); this.live(dt); pieces.flush(); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
+  step(dt, input) { const { pieces } = this.valley.places; pieces.keep(); this.walker.update(dt, input); this.powers.update(dt); this.valley.update(dt); const { flow } = this.valley, n = Math.max(1, Math.ceil(flow - 0.01)); for (let i = 0; i < n; i++) this.live(dt * flow / n); pieces.flush(); bend.frame(); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
 }
 
 async function boot() {
   let controls = null; const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
   await game.enter(prefs.map);
-  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read(dt)); point(); controls?.sync(dt); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game, pacer), { governor } = pacer;
+  const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read()); point(); controls?.sync(dt); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game, pacer), { governor } = pacer;
   // The rung this phone held last time, and the sharper surfaces it could hold.
   if (prefs.rung !== null) governor.rung = prefs.rung; governor.kept = (r) => { prefs.rung = r; savePrefs(); }; pacer.fps = prefs.fps;
   const finer = new Finer(stage, () => pacer.running && !document.hidden), refine = () => { const { V } = game.valley, p = game.people; finer.begin({ ...V.tex, people_c: p.c, people_n: p.n }, [game.map.dir, 'people/']); };
-  // The ring: on the ground beneath what he leads, or where a finger on the world points.
+  // The mark: on whoever or whatever he would take hold of, or in the middle of the view.
   const spot = new Vector3(), glass = (x, y, z) => { spot.set(x, y, z).project(stage.camera); return [(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight]; }, point = () => {
-    const p = game.powers, f = p?.finger, c = p?.charge; if (c && p.gripped && c.power !== 'time' && c.h > 1.2) { controls?.point(glass(c.x, c.g + 0.05, c.z)); return; }
-    if (!f || f.led || p.on?.button || (p.on && !p.on.M.steer)) { controls?.point(null); return; } const a = p.on ? null : p.target, live = a?.what && !['house', 'tree'].includes(a.what.kind); if (live) controls.point(glass(a.what.of?.x ?? a.x, a.y, a.what.of?.z ?? a.z), true); else controls?.point(p.spot, !!a?.what);
+    const p = game.powers; if (!p || !controls || panel.busy || (controls.was.calm && !p.on && !p.target?.what) || p.fold || p.leap) { controls?.point(null); return; } const a = p.look(), live = a.what && ['person', 'animal', 'body'].includes(a.what.kind); controls.point(live && !p.on ? glass(a.what.of.x, a.y, a.what.of.z) : p.spot, live);
   };
   const go = () => { pacer.governor.reset();  game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
@@ -76,8 +76,8 @@ async function boot() {
     places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('hands').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms) });
-  thumbs.cast = Object.fromEntries(Object.entries({ tap: 'cast', touch: 'touch', sign: 'sign', steer: 'steer', leave: 'leave', also: 'also' }).map(([k, f]) => [k, (...a) => { if (!panel.busy) game.powers?.[f](...a); }]));
+  controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms), turn: (dx, dy) => thumbs.turn(dx, dy) });
+  thumbs.cast = Object.fromEntries(['tap', 'touch', 'steer', 'unpress'].map((k) => [k, (...a) => { if (!panel.busy) game.powers?.[k](...a); }]));
 
   // Out of picture memory, or the chip was taken away: start over with less.
   stage.device?.lost.then(({ reason }) => {
@@ -92,7 +92,7 @@ async function boot() {
   $('start-note').remove();
   $('gate').hidden = false; $('bars').hidden = !barred();
   $('enter').onclick = async () => { game.sound.start(); await goFullScreen(); entered = true; document.body.classList.add('entered'); $('start').remove(); $('hands').hidden = false; };
-  globalThis.__magus = { game, point, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, finer, refine, detail, RUNGS, settings, change, thumbs, controls, get powers() { return game.powers; } };
+  globalThis.__magus = { game, point, get valley() { return game.valley; }, get walker() { return game.walker; }, stage, test, panel, pacer, finer, refine, detail, RUNGS, settings, change, thumbs, controls, bend, get powers() { return game.powers; } };
   globalThis.__magusReady?.();
 }
 

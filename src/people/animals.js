@@ -5,6 +5,7 @@ import { attribute, texture, textureLoad, ivec2, int, float, vec3, vec4, normali
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { KIND } from '../sim/bits.js';
 import { think, herd, idle, deer, low } from './wild.js';
+import { bend } from '../world/bend.js';
 import { detail } from '../engine/detail.js';
 import { surface, shaped, airLight, MOVING_LAYER } from '../world/light.js';
 
@@ -69,9 +70,9 @@ export class Animals {
 
   update(dt, me) {
     const { map, stage } = this, { land } = map, going = Math.hypot(me.vx ?? 0, me.vz ?? 0); this.me = me; if (this.tick++ % 30 === 0) this.settle(me); if (this.tick % 15 === 0) for (const h of new Set(this.all.map((a) => a.herd).filter(Boolean))) if ((h.left -= dt * 15) < 0) think(this, h, this.hour, this.good);
-    for (const a of this.all) { if (a.limbo) continue;
-      const { ways } = a, d = Math.hypot(me.x - a.x, me.z - a.z), pace = this.pace(a.x, a.z), t = dt * pace; let h = land.height(a.x, a.z), pitch = 0; a.d = d; const wary = ways.shy * (going > 3 ? 1.45 : going > 0.3 ? 1 : 0.55);
-      if (a.mode === 'fall') { this.fall(a, t, h); this.write(a, t); continue; } if (d < (a.perch ? wary * 0.35 : wary) && a.mode !== 'run' && a.mode !== 'fly') this.bolt(a, me.x, me.z, 0.7); else if (deer(a) && a.mode === 'calm' && d < wary * 1.6 && d > wary && a.clip !== 'kneel' && a.clip !== 'rise' && a.clip !== 'lie' && a.clip !== 'sleep' && !a.wary) { a.wary = 1; a.plan = []; this.set(a, 'look'); a.left = 3 + Math.random() * 3; a.face = Math.atan2(me.x - a.x, me.z - a.z); } else if (d > wary * 1.8) a.wary = 0;
+    for (const a of this.all) { if (a.limbo) continue; if (a.loop) { const t = dt * this.pace(a.x, a.z); a.loop(t); this.write(a, t); continue; } if (a.tame > 0) a.tame -= dt;
+      const { ways } = a, d = Math.hypot(me.x - a.x, me.z - a.z), pace = this.pace(a.x, a.z), t = dt * pace; let h = land.height(a.x, a.z), pitch = 0; a.d = d; const wary = a.tame > 0 ? 0 : ways.shy * (going > 3 ? 1.45 : going > 0.3 ? 1 : 0.55);
+      if (a.mode === 'fall') { this.fall(a, t, h); this.write(a, t); continue; } if (a.tame > 0) a.face = Math.atan2(me.x - a.x, me.z - a.z); else if (d < (a.perch ? wary * 0.35 : wary) && a.mode !== 'run' && a.mode !== 'fly') this.bolt(a, me.x, me.z, 0.7); else if (deer(a) && a.mode === 'calm' && d < wary * 1.6 && d > wary && a.clip !== 'kneel' && a.clip !== 'rise' && a.clip !== 'lie' && a.clip !== 'sleep' && !a.wary) { a.wary = 1; a.plan = []; this.set(a, 'look'); a.left = 3 + Math.random() * 3; a.face = Math.atan2(me.x - a.x, me.z - a.z); } else if (d > wary * 1.8) a.wary = 0;
       map.wind.at(a.x, a.z, wind, 0.6); const blow = Math.hypot(wind[0], wind[2]); if (blow > 15 && a.mode !== 'fly') this.shove(a, wind[0] * 0.05 * (1 + (a.kind === 'hen') * 2), 1.4, wind[2] * 0.05 * (1 + (a.kind === 'hen') * 2));
       a.left -= t; let want = 0; if (a.wait > 0) { a.wait -= t; } else if (a.mode === 'run') {
         // Bolt, bending round trunks and away from water and steep ground.
@@ -99,13 +100,13 @@ export class Animals {
   }
   write(a, dt) {
     const D = this.D, o = a.row * COLS * 4, [s0, n0, f0] = a.clips[a.clip]; a.t += dt * a.rate; const loop = !ONCE.has(a.clip), f = loop ? (a.t * f0) % n0 : Math.min(n0 - 1, a.t * f0), i = Math.floor(f), j = loop ? (i + 1) % n0 : Math.min(n0 - 1, i + 1); D.copyWithin(o + 4, o, o + 4); D.copyWithin(o + 12, o + 8, o + 12); D.copyWithin(o + 20, o + 16, o + 20); a.fade = Math.min(1, a.fade + dt * (a.mode === 'run' ? 7 : 3.2));
-    D[o] = a.x; D[o + 1] = a.y; D[o + 2] = a.z; D[o + 3] = a.size; if (a.fade < 1) { const [s1, n1, f1] = a.clips[a.old]; D[o + 8] = s1 + Math.floor(a.oldT * f1) % n1; D[o + 9] = s0 + i; D[o + 10] = a.fade; } else { D[o + 8] = s0 + i; D[o + 9] = s0 + j; D[o + 10] = f - i; } D[o + 11] = 0; D[o + 16] = a.q.x; D[o + 17] = a.q.y; D[o + 18] = a.q.z; D[o + 19] = a.q.w; if (a.first) { D.copyWithin(o + 4, o, o + 4); D.copyWithin(o + 20, o + 16, o + 20); D[o + 15] = 1; a.first = false; } else D[o + 15] = 0;
+    D[o] = a.x; D[o + 1] = a.y; D[o + 2] = a.z; D[o + 3] = a.size * (a.small ?? 1); if (a.fade < 1) { const [s1, n1, f1] = a.clips[a.old]; D[o + 8] = s1 + Math.floor(a.oldT * f1) % n1; D[o + 9] = s0 + i; D[o + 10] = a.fade; } else { D[o + 8] = s0 + i; D[o + 9] = s0 + j; D[o + 10] = f - i; } D[o + 11] = 0; D[o + 16] = a.q.x; D[o + 17] = a.q.y; D[o + 18] = a.q.z; D[o + 19] = a.q.w; if (a.first) { D.copyWithin(o + 4, o, o + 4); D.copyWithin(o + 20, o + 16, o + 20); D[o + 15] = 1; a.first = false; } else D[o + 15] = 0;
   }
   // After the camera has moved: who is seen, and how finely.
   send(camera, frustum) {
     this.sheet.needsUpdate = true; const { x, y, z } = camera.position;
     for (const h of this.herds) {
-      const n = [0, 0, 0]; let ns = 0; for (const a of this.all) { if (a.kind !== h.k) continue; const d = Math.hypot(a.x - x, a.y - y, a.z - z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, off = d / k / detail.now.reach, L = off < NEAR[0] ? 0 : off < NEAR[1] ? 1 : 2; if (off > 170) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k; if (d < 24 && ns < MANY) h.shade.geometry.attributes.who.array[ns++] = a.row; if (frustum.intersectsSphere(ball) && n[L] < MANY) h.levels[L].geometry.attributes.who.array[n[L]++] = a.row; }
+      const n = [0, 0, 0]; let ns = 0; for (const a of this.all) { if (a.kind !== h.k) continue; const d = bend.away(camera.position, a.x, a.y, a.z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, off = d / k / detail.now.reach, L = off < NEAR[0] ? 0 : off < NEAR[1] ? 1 : 2; if (off > 170) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k; if (d < 24 && ns < MANY) h.shade.geometry.attributes.who.array[ns++] = a.row; if (frustum.intersectsSphere(ball) && n[L] < MANY) h.levels[L].geometry.attributes.who.array[n[L]++] = a.row; }
       h.levels.forEach((m, L) => { m.visible = n[L] > 0; m.geometry.instanceCount = n[L]; if (n[L]) m.geometry.attributes.who.needsUpdate = true; }); h.shade.visible = ns > 0; h.shade.geometry.instanceCount = ns; if (ns) h.shade.geometry.attributes.who.needsUpdate = true;
     }
   }

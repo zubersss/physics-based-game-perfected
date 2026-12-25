@@ -27,6 +27,7 @@ export class Loose {
   link(a, b, min, max) { const p = this.nodes[a].r, q = this.nodes[b].r, l = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); this.links.push({ a: this.nodes[a], b: this.nodes[b], min: l * min, max: l * max }); }
   // A cloak lies on the shoulders, so its top goes with them and with the arms.
   rides(n, r) { const { B, pose: { g, p } } = this; let x = 0, y = 0, z = 0; for (const [b, w] of n.tie) { const J = B.joint[b], o = b * 3; Q.mul(tmp, 0, g, b * 4, B.align, b * 4); r[0] = p[o]; r[1] = p[o + 1]; r[2] = p[o + 2]; Q.add(r, 0, tmp, 0, n.r[0] - J[0], n.r[1] - J[1], n.r[2] - J[2]); x += r[0] * w; y += r[1] * w; z += r[2] * w; } r[0] = x; r[1] = y; r[2] = z; }
+  raise(dy) { for (const n of [...this.nodes, ...this.legs]) { n.y += dy; n.oy += dy; if (n.ty !== undefined) { n.ty += dy; n.sy += dy; } } this.was[1] += dy; }
   shift(dx, dz) { for (const n of [...this.nodes, ...this.legs]) { n.x -= dx; n.ox -= dx; n.z -= dz; n.oz -= dz; if (n.tx !== undefined) { n.tx -= dx; n.tz -= dz; n.sx -= dx; n.sz -= dz; } } this.was[0] -= dx; this.was[2] -= dz; }
 
   update(dt, ground, wind) {

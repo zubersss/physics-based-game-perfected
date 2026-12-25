@@ -42,7 +42,7 @@ class Crew {
 export class Ground {
   constructor(stage, V) {
     this.stage = stage; this.V = V; this.size = V.layout.size; this.ox = 0; this.oz = 0;       // map place of the scene's zero point
-    this.tiles = new Map(); this.asked = new Set(); this.arrived = []; this.listeners = { tile: [], drop: [], shift: [] };
+    this.tiles = new Map(); this.spare = new Map(); this.asked = new Set(); this.arrived = []; this.listeners = { tile: [], drop: [], shift: [] };
     this.H = new Float32Array(W * W); this.G = new Uint8Array(W * W * 4); this.S = new Uint8Array(W * W * 4); this.reach = 0; this.seen = 0; this.atlas = new Atlas(V.atlas);
     const flat = (data, n, format, type = THREE.UnsignedByteType, wrap = THREE.RepeatWrapping) => { const t = new THREE.DataTexture(data, n, n, format, type); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = wrap; t.needsUpdate = true; return t; };
     const box = () => { const t = new THREE.Data3DTexture(new Uint8Array((SIDE * AIR) ** 2 * 5 * 4), SIDE * AIR, SIDE * AIR, 5); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
@@ -70,12 +70,21 @@ export class Ground {
   want(x, z) {
     const a = Math.round((x + this.ox) / TILE) - SIDE / 2, b = Math.round((z + this.oz) / TILE) - SIDE / 2; this.a = a; this.b = b;
     for (const [key, t] of this.tiles) if (t.i < a || t.i >= a + SIDE || t.j < b || t.j >= b + SIDE) { this.tiles.delete(key); this.tell('drop', t); }
-    this.crew.queue = this.crew.queue.filter((q) => { const t = q.ask.tile; if (t && (t[0] < a || t[0] >= a + SIDE || t[1] < b || t[1] >= b + SIDE)) { this.asked.delete(t[0] * 4096 + t[1]); return false; } return true; });
+    this.crew.queue = this.crew.queue.filter((q) => { const t = q.ask.tile; if (t && !q.ask.ahead && (t[0] < a || t[0] >= a + SIDE || t[1] < b || t[1] >= b + SIDE)) { this.asked.delete(t[0] * 4096 + t[1]); return false; } return true; });
     for (let j = b; j < b + SIDE; j++) for (let i = a; i < a + SIDE; i++) {
-      const key = i * 4096 + j; if (this.tiles.has(key) || this.asked.has(key)) continue; this.asked.add(key);
+      const key = i * 4096 + j; if (this.tiles.has(key) || this.asked.has(key)) continue; this.asked.add(key); const made = this.spare.get(key); if (made) { if (made !== true) { this.spare.delete(key); this.arrived.push(made); } continue; }
       this.crew.ask({ tile: [i, j], sun: this.sun }, Math.hypot((i + 0.5) * TILE - this.ox - x, (j + 0.5) * TILE - this.oz - z)).then(({ tile }) => this.arrived.push(tile));
     }
   }
+  // Makes the ground round a far place ready before anyone goes there.
+  ahead(wx, wz) {
+    const a = Math.round(wx / TILE) - SIDE / 2, b = Math.round(wz / TILE) - SIDE / 2, keep = new Set(), last = this.size / 2 / TILE; for (let j = b; j < b + SIDE; j++) for (let i = a; i < a + SIDE; i++) {
+      const key = i * 4096 + j; keep.add(key); if (this.tiles.has(key) || this.asked.has(key) || this.spare.has(key) || Math.abs(i + 0.5) > last || Math.abs(j + 0.5) > last) continue; this.spare.set(key, true); this.crew.ask({ tile: [i, j], sun: this.sun, ahead: true }, Math.hypot((i + 0.5) * TILE - wx, (j + 0.5) * TILE - wz) - 1e4).then(({ tile }) => { if (this.asked.has(key)) { this.spare.delete(key); this.arrived.push(tile); } else if (this.spare.get(key) === true) this.spare.set(key, tile); });
+    }
+    for (const key of [...this.spare.keys()]) if (!keep.has(key)) this.spare.delete(key); this.crew.queue = this.crew.queue.filter((q) => !q.ask.ahead || keep.has(q.ask.tile[0] * 4096 + q.ask.tile[1]));
+  }
+  // Whether the ground at a place on the map could be stood on at once.
+  made(wx, wz, r = 24) { for (const u of [-r, r]) for (const v of [-r, r]) { const key = Math.floor((wx + u) / TILE) * 4096 + Math.floor((wz + v) / TILE), t = this.spare.get(key); if (!this.tiles.has(key) && (!t || t === true)) return false; } return true; }
   patch(map, data, x, y, n) {
     let s = this.staging.get(map); if (!s) { s = new THREE.DataTexture(data, n, n, map.format, map.type); s.minFilter = s.magFilter = THREE.LinearFilter; this.staging.set(map, s); }
     s.image.data = data; s.needsUpdate = true; this.stage.renderer.copyTextureToTexture(s, map, null, new THREE.Vector2(x, y));
@@ -107,7 +116,7 @@ export class Ground {
   }
   update(camera, dt) {
     let { x, z } = camera.position;
-    lens.jump.value.set(0, 0, 0);
+    if (this.hopped) this.hopped = false; else lens.jump.value.set(0, 0, 0);
     if (Math.abs(x) > SPAN * 0.7 || Math.abs(z) > SPAN * 0.7) {
       const dx = Math.round(x / SPAN) * SPAN, dz = Math.round(z / SPAN) * SPAN; this.ox += dx; this.oz += dz; x -= dx; z -= dz; camera.position.x = x; camera.position.z = z; lens.jump.value.set(dx, 0, dz); lens.origin.value.set(this.ox, this.oz);
       for (const t of this.tiles.values()) { t.x -= dx; t.z -= dz; } this.tell('shift', dx, dz);

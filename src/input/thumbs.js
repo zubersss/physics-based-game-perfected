@@ -1,33 +1,27 @@
-// Left thumb moves, right thumb looks. Magic can also be drawn straight on the
-// world: touch a thing, stay a moment, and slide, circle, wiggle or hold; the
-// strokes are read by `Signs`. A quick tap is the power's simplest blow. The
-// pad, the slider and the buttons are in ui/controls.js. Mouse and WASD work on
-// a desk, with the right mouse button for drawing.
-import { Signs } from './signs.js';
-
-const REST = 0.17, SLIP = 13, ROOM = 95, now = () => performance.now() / 1000;
+// Left thumb moves, right thumb looks. A quick tap on the world is the power's
+// simplest blow, at that very place; a finger that rests there does what the
+// power does best, and goes on pointing. The buttons are in ui/controls.js.
+// Mouse and WASD work on a desk, with the right mouse button for the resting
+// finger.
+const REST = 0.24, SLIP = 13, now = () => performance.now() / 1000;
 
 export class Thumbs {
-  // cast: { tap(x, y), touch(x, y, aided), sign(kind, data), steer(x, y), leave(vx, vy), also(x, y) }
+  // cast: { tap(x, y), touch(x, y), steer(x, y), unpress() }
   constructor(surface, stickEl) {
     this.move = { x: 0, y: 0 }; this.look = { x: 0, y: 0 }; this.enabled = true; this.stick = stickEl; this.knob = stickEl.firstElementChild; this.left = this.right = this.hand = null; this.keys = new Set(); this.cast = null; this.controls = null;
-    const say = (kind, data) => this.cast?.sign(kind, data);
-    this.signs = new Signs({ tap: () => { const h = this.hand; if (h) { this.cast?.leave(); this.cast?.tap(h.x, h.y); } }, hold: () => say('hold'), slide: (way, x, y) => say('slide', { way, x, y }), wiggle: (n) => say('wiggle', { n }), circle: (turn) => say('circle', { turn }), lift: (vx, vy) => this.cast?.leave(vx, vy) });
-    surface.addEventListener('pointerdown', (e) => this.down(e));
-    addEventListener('pointermove', (e) => { for (const q of e.getCoalescedEvents?.() ?? []) if (this.hand?.id === e.pointerId) this.trail(q); this.drag(e); }); addEventListener('pointerup', (e) => this.up(e)); addEventListener('pointercancel', (e) => this.up(e, true));
+    surface.addEventListener('pointerdown', (e) => this.down(e)); addEventListener('pointermove', (e) => this.drag(e)); addEventListener('pointerup', (e) => this.up(e)); addEventListener('pointercancel', (e) => this.up(e, true));
     addEventListener('keydown', (e) => this.keys.add(e.code)); addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.release(); this.drop(); this.right = null; }); surface.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   down(e) {
-    if (!this.enabled) return; const mouse = e.pointerType === 'mouse', isLeft = !mouse && e.clientX < innerWidth * 0.45, t = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: now(), far: 0 }; this.controls?.close(); this.controls?.wake(); if (mouse && e.button === 2) { this.take(t, true); return; }
+    if (!this.enabled) return; const mouse = e.pointerType === 'mouse', isLeft = !mouse && e.clientX < innerWidth * 0.45, t = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: now(), far: 0 }; this.controls?.close(); this.controls?.wake(); if (mouse && e.button === 2) { this.take(t); return; }
     if (isLeft && !this.left) { this.left = t; this.stick.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`; this.stick.classList.add('on'); }
-    else if (this.hand) this.cast?.also(e.clientX, e.clientY); else if (!isLeft && !this.right) this.right = t; else if (this.right) this.cast?.tap(e.clientX, e.clientY);
+    else if (!isLeft && !this.right && !this.hand) this.right = t; else if (!this.hand) this.cast?.tap(e.clientX, e.clientY);
   }
-  // The finger that rested on the world now draws there.
-  take(t) { this.hand = { id: t.id, x0: t.x, y0: t.y, x: t.x, y: t.y }; if (this.right?.id === t.id) this.right = null; this.signs.down(t.x, t.y, now()); this.cast?.touch(t.x, t.y, false); }
-  trail(e) { this.signs.move(e.clientX, e.clientY, now()); }
+  // The finger that rested on the world now casts there.
+  take(t) { this.hand = { id: t.id, x: t.x, y: t.y }; if (this.right?.id === t.id) this.right = null; this.cast?.touch(t.x, t.y); }
   drag(e) {
-    if (this.hand?.id === e.pointerId) { const h = this.hand; h.x = e.clientX; h.y = e.clientY; this.cast?.steer(h.x, h.y); this.signs.move(h.x, h.y, now()); }
+    if (this.hand?.id === e.pointerId) { const h = this.hand; h.x = e.clientX; h.y = e.clientY; this.cast?.steer(h.x, h.y); }
     else if (this.left?.id === e.pointerId) {
       const R = 56, t = this.left; let dx = e.clientX - t.x, dy = e.clientY - t.y; t.far = Math.max(t.far, Math.hypot(e.clientX - t.x0, e.clientY - t.y0)); const len = Math.hypot(dx, dy);
       // The ring trails a thumb that slides past its edge.
@@ -38,19 +32,18 @@ export class Thumbs {
     }
   }
   up(e, lost = false) {
-    if (this.hand?.id === e.pointerId) this.drop(e, lost);
+    if (this.hand?.id === e.pointerId) this.drop();
     else if (this.left?.id === e.pointerId) { const t = this.left; this.release(); if (!lost && t.far < 9 && now() - t.at < 0.21) this.cast?.tap(e.clientX, e.clientY); }
     else if (this.right?.id === e.pointerId) { const t = this.right; this.right = null; if (!lost && t.far <= SLIP) this.cast?.tap(t.x, t.y); }
   }
-  // The drawing finger is lifted.
-  drop(e = null, lost = true) { const h = this.hand; if (!h) return; this.signs.up(e?.clientX ?? h.x, e?.clientY ?? h.y, now(), lost); this.hand = null; this.cast?.leave(); }
+  // The casting finger is lifted.
+  drop() { if (!this.hand) return; this.hand = null; this.cast?.unpress(); }
   release() { this.left = null; this.move.x = this.move.y = 0; this.stick.classList.remove('on'); this.knob.style.transform = ''; }
+  // A thumb that holds a button turns the view with it.
+  turn(dx, dy) { this.look.x += dx; this.look.y += dy; }
   // Movement with a small dead zone; look is returned once, then cleared.
-  read(dt = 1 / 30) {
-    const t = now(), r = this.right; if (r && r.far <= SLIP && t - r.at > REST) this.take(r); this.signs.tick(t);
-    // While a power is being led, a thumb pushed well away from where it landed turns the view.
-    const h = this.hand; if (h && this.signs.said === 'hold') { const dx = h.x - h.x0, dy = h.y - h.y0, l = Math.hypot(dx, dy); if (l > ROOM) { const k = (l - ROOM) / l * dt * 5; this.look.x += dx * k; this.look.y += dy * k * 0.6; } }
-    let { x, y } = this.move; const k = this.keys;
+  read() {
+    const r = this.right; if (r && r.far <= SLIP && now() - r.at > REST) this.take(r); let { x, y } = this.move; const k = this.keys;
     if (k.size) { x += (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0); y += (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0); }
     const len = Math.hypot(x, y); if (len < 0.12) x = y = 0; else if (len > 1) { x /= len; y /= len; } const look = { x: this.look.x, y: this.look.y }; this.look.x = this.look.y = 0; return { x, y, look };
   }

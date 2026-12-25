@@ -2,8 +2,8 @@
 // so that only the blades stand clear, and the leaves that have come down.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, positionGeometry, vec2, vec3, vec4, float, normalize, mix, clamp, varying, sin, cos, cross, smoothstep, fract, floor, step } from 'three/tsl';
-import { uniformArray, int, select } from 'three/tsl';
-import { surface, flip, placed, airLight } from './light.js';
+import { uniformArray, int, select, length } from 'three/tsl';
+import { surface, flip, placed, airLight, lens } from './light.js';
 import { stem } from '../sim/wind.js';
 import { Scatter } from './scatter.js';
 import { RICHEST } from '../engine/detail.js';
@@ -35,7 +35,7 @@ export function buildGrass(stage, V, land, wind) {
   // Each card is cut close around its plant (measured from the pictures), so
   // little time goes on drawing empty air.
   const cut = uniformArray(TRIM.flatMap(([top, ...rows]) => rows.map(([l, r], i) => new THREE.Vector4(l, r, 0.12 + (top - 0.12) * i / 3, 0))), 'vec4');
-  const A = attribute('at', 'vec4'), K = attribute('kind', 'vec4'), c = cos(A.w), s = sin(A.w), size = K.x, cell = K.y;
+  const A = attribute('at', 'vec4'), K = attribute('kind', 'vec4'), c = cos(A.w), s = sin(A.w), cell = K.y, shrunk = lens.loops.reduce((k, l) => { const d = length(A.xz.sub(l.xy)).div(l.z.max(0.01)); return k.mul(select(d.lessThan(1), d.mul(d).oneMinus().mul(0.55), 1)); }, float(1)), size = K.x.mul(shrunk);
   const edge = cut.element(int(cell).mul(4).add(int(positionGeometry.z))), q = vec2(select(positionGeometry.x.lessThan(0), edge.x, edge.y), edge.z);
   const uv = varying(vec2(cell.mod(2).add(0.5).add(q.x.mul(0.99)).div(2), floor(cell.div(2)).add(1).sub(q.y.mul(0.985).add(0.008)).div(4))), high = varying(q.y);
   const pic = texture(V.tex.plants_c, uv).bias(-0.7);
@@ -53,7 +53,7 @@ export function buildGrass(stage, V, land, wind) {
     colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35)))), wrap: 0.35,
     through: colour.mul(vec3(1.1, 1.2, 0.6)), open: varying(mix(0.62, 1.05, q.y)), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true, small: true, foot: A.xyz,
   }, { side: THREE.DoubleSide, alphaTest: 0.5 });
-  const tall = select(cell.lessThan(4), K.z.mul(0.28).add(0.56), float(0.5));       // grass stands a little taller than the scans, as the paintings have it
+  const load = wind.heftAt(A.xz), bowed = select(load.greaterThan(1), float(1).div(load.sub(1).mul(0.42).add(1)), load.oneMinus().mul(0.16).add(1)), tall = select(cell.lessThan(4), K.z.mul(0.28).add(0.56), float(0.5)).mul(bowed);       // grass stands a little taller than the scans, as the paintings have it
 const stand = (b, t) => A.xyz.add(across.mul(q.x.mul(size))).add(stem(vec3(0, 1, 0).add(out.mul(lean)), shiver(b, t), q.y).mul(q.y.mul(size).mul(tall)));
   mat.positionNode = placed(stand(leanNow, wind.time), stand(leanWas, wind.was));
   const mesh = new THREE.Mesh(field.geometry, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.name = 'grass';

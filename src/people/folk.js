@@ -1,5 +1,6 @@
 // Everybody who lives on the map. Only those near you are awake: a hamlet, or
 // the quarters of a town about you, come to life as you come near.
+import { bend } from '../world/bend.js';
 import { HALF } from './paths.js';
 import { Quarter } from './town.js';
 import { Words } from './words.js';
@@ -19,7 +20,7 @@ export class Folk {
     this.tick++; this.me = me; const { ground } = this.map, first = this.tick === 1; if (this.tick % 20 === 1) for (const h of this.plans) { const x = h.x - ground.ox, z = h.z - ground.oz, d = Math.hypot(x - me.x, z - me.z), t = this.towns.get(h.n), big = !!h.home.kind; if (!t && d < (big ? 120 : 190) && ground.has(x - HALF, z - HALF) && ground.has(x + HALF, z + HALF)) this.towns.set(h.n, new Quarter(this, h)); else if (t && d > (big ? 160 : 230)) { t.close(); this.towns.delete(h.n); } }
     let next = null, near = 1e9; for (const t of this.towns.values()) if (t.stage < 3) { if (first) while (!t.step(99)); else { const d = Math.hypot(t.lx - me.x, t.lz - me.z); if (d < near) { near = d; next = t; } } } if (next) next.step(14);
     const { camera } = this.stage, C = camera.position; for (const t of this.towns.values()) {
-      if (t.stage < 3) continue; t.update(dt); for (const p of t.folk) { if (p.limbo) continue; const d = Math.hypot(p.x - C.x, p.z - C.z), seen = this.map.frustum.intersectsSphere(p.it.ball), idle = !seen && d > 26 && !p.off && !p.duet; p.pose.light = d > 20 || !seen; if (idle) { p.nap = (p.nap ?? 0) + dt; if ((this.tick + Math.floor(p.seed)) % 3) continue; const n = p.nap; p.nap = 0; p.update(n, me, 2); } else { const n = dt + (p.nap ?? 0); p.nap = 0; p.update(n, me, d > 90 ? 4 : d > 55 ? 3 : d > 32 ? 2 : 0); } }
+      if (t.stage < 3) continue; t.update(dt); for (const p of t.folk) { if (p.limbo) continue; const d = bend.away(C, p.x, p.y + 1, p.z), seen = this.map.frustum.intersectsSphere(p.it.ball), idle = !seen && d > 26 && !p.off && !p.duet; p.pose.light = d > 20 || !seen; if (idle) { p.nap = (p.nap ?? 0) + dt; if ((this.tick + Math.floor(p.seed)) % 3) continue; const n = p.nap; p.nap = 0; p.update(n, me, 2); } else { const n = dt + (p.nap ?? 0); p.nap = 0; p.update(n, me, d > 90 ? 4 : d > 55 ? 3 : d > 32 ? 2 : 0); } }
     }
     this.words.update(dt, this.map.frustum);
   }

@@ -13,13 +13,15 @@ const four = (n) => { const a = Array.from({ length: n }, () => new THREE.Vector
 
 export class Wind {
   constructor(stage, ground) {
-    this.stage = stage; this.ground = ground; this.time = uniform(0); this.was = uniform(0); this.dt = uniform(1 / 30); this.dir = uniform(new THREE.Vector2(0.86, 0.51)); this.speed = uniform(1.7); this.rain = uniform(0); this.slow = uniform(new THREE.Vector4(0, 0, 0, 1)); this.gusts = []; this.queue = []; this.bodies = [];
+    this.stage = stage; this.ground = ground; this.time = uniform(0); this.was = uniform(0); this.dt = uniform(1 / 30); this.dir = uniform(new THREE.Vector2(0.86, 0.51)); this.speed = uniform(1.7); this.rain = uniform(0); this.slow = uniform(new THREE.Vector4(0, 0, 0, 1)); this.heft = uniform(new THREE.Vector4(0, 0, 0, 1)); this.gusts = []; this.queue = []; this.bodies = [];
     this.g0 = four(GUSTS); this.g1 = four(GUSTS); this.g2 = four(GUSTS); this.b0 = four(BODIES); this.b1 = four(BODIES); this.p0 = four(PAINTS); this.p1 = four(PAINTS); this.nGust = uniform(0, 'int'); this.nBody = uniform(0, 'int'); this.nPaint = uniform(0, 'int');
     this.air = new Field(stage, { name: 'air', size: 128, n: 256 }); this.bend = new Field(stage, { name: 'bend', size: 128, n: 256 }); this.marks = new Field(stage, { name: 'marks', size: 128, n: 256 }); useMarks(this.marks);
     this.rules();
   }
   // Inside a bubble of slowed time everything here takes longer: x, z, how wide, and the pace.
   slowAt(xz) { return mix(this.slow.w, 1, smoothstep(this.slow.z.mul(0.9), this.slow.z, length(xz.sub(this.slow.xy)))); }
+  // And how much things weigh where gravity has been changed.
+  heftAt(xz) { return mix(this.heft.w, 1, smoothstep(this.heft.z.mul(0.9), this.heft.z, length(xz.sub(this.heft.xy)))); }
   // The gusts that roam the valley, as the graphics chip sees them ...
   roam(xz, t = this.time) {
     const q = xz.add(lens.origin).sub(this.dir.mul(t.mul(5.2))), a = sin(q.x.mul(0.071).add(sin(q.y.mul(0.053).add(0.6)).mul(1.7))).mul(sin(q.y.mul(0.083).add(sin(q.x.mul(0.047)).mul(1.3)))), b = sin(q.x.mul(0.23).add(sin(q.y.mul(0.19)).mul(2))).mul(sin(q.y.mul(0.27).add(sin(q.x.mul(0.21)).mul(1.5))));
