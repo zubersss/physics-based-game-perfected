@@ -40,8 +40,8 @@ export const lens = {
   loops: [0, 1].map(() => uniform(new THREE.Vector4(0, 0, 0, 0))),     // where a small circle holds endless land: x, z, how wide
 };
 // Light the powers throw: a bolt, a fire, a rift. Two at a time, each with a
-// place, a reach in metres and a colour.
-export const lamps = [0, 1].map(() => ({ at: uniform(new THREE.Vector4(0, -1e4, 0, 1)), colour: rgb(0, 0, 0) }));
+// place, a reach in metres and a colour. The other two belong to the houses at night, see hearths.js.
+export const lamps = [0, 1, 2, 3].map(() => ({ at: uniform(new THREE.Vector4(0, -1e4, 0, 1)), colour: rgb(0, 0, 0) }));
 const lampLight = (P, N) => lamps.reduce((sum, { at, colour }) => { const d = at.xyz.sub(P), q = dot(d, d), near = q.div(at.w.mul(at.w)); return sum.add(colour.mul(clamp(dot(N, d).mul(q.add(0.01).inverseSqrt()).mul(0.65).add(0.35))).div(near.mul(6).add(1).mul(near.add(1)))); }, vec3(0));
 export const lightCentre = uniform(new THREE.Vector3());
 

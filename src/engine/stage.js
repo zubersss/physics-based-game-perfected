@@ -1,11 +1,12 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, If, min, max, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, If, min, max, exp, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { detail, Governor, RUNGS, FIRST } from './detail.js';
+import { Eye } from './eye.js';
 
 // The packed colour buffer has no alpha channel, so three.js would leave alpha
 // out of every shader, and see-through surfaces need it to blend.
@@ -107,6 +108,7 @@ export class Stage {
     this.device = this.webgpu ? r.backend.device : null;
     this.gl = this.webgpu ? null : r.backend.gl;
     this.packed = this.webgpu && this.device.features.has('rg11b10ufloat-renderable');
+    this.eye = this.webgpu ? new Eye() : null;
     this.timer = new THREE.GPUTimer(r);
     this.resize();
     addEventListener('resize', () => this.resize()); detail.on(() => this.resize());
@@ -200,12 +202,16 @@ export class Stage {
 
     // Film finish: cool shadows, warm lights, a curve that keeps strong autumn
     // colour strong (the stock ones bleach it), soft corner falloff.
-    rgb = rgb.mul(this.exposure);
+    rgb = rgb.mul(this.exposure); if (this.eye) rgb = rgb.mul(this.eye.at(uv(), this.exposure));
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb).toVar();
     rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86));
     rgb = mix(vec3(l).mul(this.wash), rgb, this.tone).max(0);           // the colour drains when time stands still
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
+    // Painters never use black. The deepest shade is lifted and turns a little
+    // to grey-brown, by as much as measured in the reference paintings.
+    rgb = rgb.mul(exp(l.div(-0.022)).mul(1.6).mul(this.moonlit.mul(0.6).oneMinus()).add(1));
+    const s = luminance(rgb).toVar(); rgb = mix(rgb, s.mul(vec3(1.0, 0.97, 0.90)), exp(s.div(-0.12)).mul(0.22).mul(this.moonlit.oneMinus()));
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();
     rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.2).oneMinus());
@@ -213,13 +219,13 @@ export class Stage {
     rgb = rgb.mul(float(1).add(n.mul(0.03)));
 
     p = new THREE.RenderPipeline(this.renderer, vec4(rgb, 1));
-    p.nodesToDispose = [scenePass, upscaled, glow]; p.scenePass = scenePass; p.scale = this.renderScale;
+    p.nodesToDispose = [scenePass, upscaled, glow]; p.scenePass = scenePass; p.scale = this.renderScale; p.look = this.eye?.look(scenePass.getTexture('output'));
     this.pipelines.set(key, p);
     return p;
   }
 
   // The next frame owes nothing to the last: after a leap, no ghosts of the old view.
-  cut() { this.upscaler?._historyRenderTarget.setSize(8, 8); }
+  cut() { this.upscaler?._historyRenderTarget.setSize(8, 8); if (this.eye) this.eye.fresh = 2; }
   dropPipelines() {
     for (const p of this.pipelines.values()) {
       p.dispose();
@@ -235,7 +241,8 @@ export class Stage {
     this.grain.value = (this.grain.value + 17.3) % 4096;
     if (computes?.length) r.compute(computes);
     r.setRenderTarget(toScreen ? null : this.getOffscreen());
-    this.pipeline().render();
+    const p = this.pipeline(); if (p.drawn && p.look) { this.eye.pass(dt); r.compute(p.look); }      // from the picture before
+    p.render(); p.drawn = true;
     r.setRenderTarget(null);
     return r.info.render;
   }

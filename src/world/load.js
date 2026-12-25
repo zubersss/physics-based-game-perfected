@@ -1,6 +1,6 @@
 // Brings in everything the asset tools packed: shapes, maps, layout, textures.
 import * as THREE from 'three/webgpu';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { KTX2Loader } from '../engine/ktx2.js';
 
 const SHEETS = {
   leaves_c: 'colour', leaves_n: 'data', plants_c: 'colour', plants_n: 'data', fallen_c: 'colour', far_c: 'colour', far_n: 'data', wood_c: 'colour', wood_n: 'data',

@@ -6,7 +6,7 @@
 // limit it simply closes the page. So before each sheet its name is written
 // down, and crossed out once the game has run on for a while. A name found
 // there at the next start says where the limit is, and the game stays below it.
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { KTX2Loader } from '../engine/ktx2.js';
 import { skyStep } from './light.js';
 
 const KEEP = 'magus-finer', SETTLE = 12_000, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,6 +50,7 @@ export class Finer {
         const again = this.done.has(sheets[name]); if (again) { this.laid.push(name); this.bytes += size(name); continue; } if (name === this.state.stop) break; const { levels, parts, from } = list[name], got = [];
         for (let i = 0; i < parts.length; i++) { while (!this.calm()) await wait(500); got.push(await loader.loadAsync(`${from}${name}_${i}.ktx2`)); if (run !== this.run || !this.on) { got.forEach((g) => g.dispose()); return; } }
         while (!this.calm()) await wait(500); if (run !== this.run) return;
+        if (got.some((g) => g.format !== sheets[name].format)) { console.warn(`${name} came in another format`); got.forEach((g) => g.dispose()); continue; }
         this.state.trying = name; write(this.state); lay(sheets[name], got, levels); this.done.add(sheets[name]); if (name === 'sky') skyStep.value = levels; got.length = 0; this.laid.push(name); this.bytes += size(name);
         await wait(globalThis.__testTimes?.settle ?? SETTLE); if (run !== this.run) return; if (this.state.trying === name) { this.state.trying = null; write(this.state); }
       }

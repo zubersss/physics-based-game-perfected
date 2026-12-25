@@ -2,7 +2,7 @@
 // the turn of every bone in every frame, so one draw call moves a whole herd.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, float, vec3, vec4, normalize, varying, mix, positionGeometry, positionWorld, faceDirection, dot } from 'three/tsl';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { KTX2Loader } from '../engine/ktx2.js';
 import { KIND } from '../sim/bits.js';
 import { think, herd, idle, deer, low } from './wild.js';
 import { bend } from '../world/bend.js';

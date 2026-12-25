@@ -3,7 +3,7 @@
 // bones are now and were a frame ago, and the dyes they wear.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, select } from 'three/tsl';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { KTX2Loader } from '../engine/ktx2.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
 import { bend, atHim } from '../world/bend.js';

@@ -68,8 +68,16 @@ def mips(c, a=None, colour=True, cells=None, cut=.5):
         else: c = half(c)
 
 
+# Colour comes in a format a quarter the size (ETC1S), which nobody can tell from the other by eye. What
+# bends the light, has holes or runs smoothly over the whole sky loses too much in it and stays in UASTC.
+SMALL = {"build_c", "people_c", "props_c", "cliff_c"}                                  # the sheets the game starts with
+SMALL_FINE = SMALL | {"ground_c", "rock_c", "wood_c"}
+ETC = ["--encode", "basis-lz", "--clevel", "2", "--qlevel", "255"]
+
+
 def write(name, layers, colour, lam=1.0):
     """layers: a list with the mip chain of each layer."""
+    if ("n" if colour else "c") in sys.argv[3:]: return                                 # `c` or `n` on the command line: only that half
     ch = layers[0][0].shape[2]; n = len(layers[0]); fmt = ("R8G8B8" + ("A8" if ch == 4 else "")) + ("_SRGB" if colour else "_UNORM")
     dst = f"{OUT}/{name}.ktx2"
     if FINE: return write_fine(name, layers, fmt, colour, lam)
@@ -78,7 +86,7 @@ def write(name, layers, colour, lam=1.0):
         for l in range(n):
             for k, L in enumerate(layers): p = f"{t}/{l}_{k}.png"; Image.fromarray(L[l]).save(p); fs.append(p)
         subprocess.run([KTX, "create", "--format", fmt, "--assign-tf", "srgb" if colour else "linear", "--levels", str(n), *(["--layers", str(len(layers))] if len(layers) > 1 else []),
-                        "--encode", "uastc", "--uastc-quality", "1", "--uastc-rdo", "--uastc-rdo-l", str(lam), "--zstd", "19", *fs, dst], check=True)
+                        *(ETC if name in SMALL else ["--encode", "uastc", "--uastc-quality", "1", "--uastc-rdo", "--uastc-rdo-l", str(lam), "--zstd", "19"]), *fs, dst], check=True)
     print(name, layers[0][0].shape, "x", len(layers), f"{os.path.getsize(dst) / 1e6:.2f} MB")
 
 
@@ -93,7 +101,7 @@ def write_fine(name, layers, fmt, colour, lam):
             for l in range(lv):
                 for k, m in enumerate(L): p = f"{t}/{l}_{k}.png"; Image.fromarray(m[l]).save(p, compress_level=1); fs.append(p)
             subprocess.run([KTX, "create", "--format", fmt, "--assign-tf", "srgb" if colour else "linear", "--levels", str(lv), *(["--layers", str(len(L))] if len(L) > 1 else []),
-                            "--encode", "uastc", "--uastc-quality", "1", "--uastc-rdo", "--uastc-rdo-l", str(max(lam, 1.5) + .5), "--zstd", "19", *fs, dst], check=True)
+                            *(ETC if name in SMALL_FINE else ["--encode", "uastc", "--uastc-quality", "1", "--uastc-rdo", "--uastc-rdo-l", str(max(lam, 1.5) + .5), "--zstd", "19"]), *fs, dst], check=True)
         parts.append([len(L), os.path.getsize(dst)])
     f = f"{OUT}/fine/list.json"; J = json.load(open(f)) if os.path.exists(f) else {}; J[name] = dict(size=[w, h], levels=lv, parts=parts); json.dump(J, open(f, "w"), separators=(",", ":"))
     print(name, "fine", (h, w), "x", len(layers), "+", lv, "levels", f"{sum(b for _, b in parts) / 1e6:.1f} MB in {len(parts)}")

@@ -1,10 +1,11 @@
 // One quarter of a town, or a whole hamlet, while it is lived in: who lives
 // there, where things can be done, and what people do together.
+import { DWELLING } from '../world/hearths.js';
 import { Paths, HALF } from './paths.js';
 import { Person, part, any, hash, within, clamp, turn } from './person.js';
 import { detail } from '../engine/detail.js';
 
-const DWELLING = new Set([0, 1, 2, 3, 4, 6, 7, 8, 9]), STALL = 12, WELL = 13, WORKS = new Set(['sweep', 'rake', 'weed', 'scrub', 'sit', 'sew', 'strew', 'hammer', 'dig']);
+const STALL = 12, WELL = 13, WORKS = new Set(['sweep', 'rake', 'weed', 'scrub', 'sit', 'sew', 'strew', 'hammer', 'dig']);
 
 export class Quarter {
   constructor(folk, plan) {

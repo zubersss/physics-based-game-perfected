@@ -12,6 +12,7 @@ import { sowing } from './scatter.js';
 import { buildWater } from './water.js';
 import { buildPlaces } from './places.js';
 import { Hours } from './hours.js';
+import { Hearths } from './hearths.js';
 import { Solids } from './solids.js';
 import { Wind } from '../sim/wind.js';
 import { Stream } from '../sim/stream.js';
@@ -28,7 +29,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
-  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind), fallen = buildFallen(stage, V, land, wind), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream);
+  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind), fallen = buildFallen(stage, V, land, wind), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
   light.casts(buildTreeShadows(stage, V, trees));
   const [ex, ez, ey] = V.layout.eye, home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
   ground.on('shift', (dx, dz) => { bend.move(dx, dz); grass.field.shift(dx, dz); fallen.field.shift(dx, dz); water.shift(dx, dz); light.shift(dx, dz); places.shift(); it.solids.shift(dx, dz); wind.shift(dx, dz); stream.shift(dx, dz); bits.shift(dx, dz); for (const f of it.onShift) f(dx, dz); });
@@ -46,7 +47,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
       it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
       sowing.until = performance.now() + 5; grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
-      hours.update(dt); light.follow(camera, force || fresh || hours.moved); hours.moved = false;
+      hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved); hours.moved = false;
     },
     // Runs the live air, grass, water and flying bits on the graphics chip.
     simulate(dt) {

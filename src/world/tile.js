@@ -142,7 +142,7 @@ export class TileMaker {
           }
           for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, this.far(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3)));
         }
-        litter = clamp(shade * 0.95 + 0.22 * A.noise(x, z, 4, 6) + 0.12 * A.noise(x, z, 1.5, 7) - 0.30) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
+        litter = clamp(shade * 1.12 + 0.30 * A.noise(x, z, 5, 6) + 0.14 * A.noise(x, z, 1.5, 7) - 0.24) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
         meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
       }
       if (own > 0) { const G = A.home.ground, p = ho * 4; e = mix(clamp(e, -4, 4), (G[p] / 255 - 0.5) * 8, own); litter = mix(litter, G[p + 1] / 255, own); meadow = mix(meadow, G[p + 2] / 255, own); worn = mix(worn, A.home.worn[ho] / 255, own); }

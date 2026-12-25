@@ -1,14 +1,15 @@
 // The hours of the day. Each hour has a sun, a sky and Blender's table of
-// baked light; in between, everything is blended.
+// baked light; in between, everything is blended. `key` is how bright the
+// painter's eye would have a part of the picture, see engine/eye.js.
 import * as THREE from 'three/webgpu';
 import { day, tables } from './light.js';
 
 const HOURS = {
-  morning: { at: 7, to: [0.80, 0.34, -0.50], sun: [7.4, 5.0, 3.0], sky: [0.84, 0.94, 1.32], bounce: [0.70, 0.56, 0.42], haze: [0.46, 0.40, 0.46], low: [0.98, 0.86, 0.80], fill: 1.5, thick: 0.0076, gain: 0.86, tint: [1.06, 0.98, 0.94], lamp: 0.5, expose: 0.58 },
-  noon: { at: 12, to: [-0.18, 0.86, -0.48], sun: [9.4, 8.3, 6.6], sky: [1.14, 1.28, 1.62], bounce: [1.05, 0.88, 0.58], haze: [0.40, 0.42, 0.52], low: [0.86, 0.95, 1.05], fill: 1.5, thick: 0.0048, gain: 1.0, tint: [0.96, 1.0, 1.06], lamp: 0.12, expose: 0.50 },
-  day: { at: 15.5, to: [-0.80, 0.585, -0.13], sun: [8.2, 6.6, 4.4], sky: [1.10, 1.16, 1.42], bounce: [0.95, 0.74, 0.46], haze: [0.37, 0.35, 0.45], low: [0.86, 0.92, 0.98], fill: 1.55, thick: 0.0056, gain: 0.92, tint: [1, 1, 1], lamp: 0.35, expose: 0.55 },
-  sunset: { at: 18.5, to: [-0.93, 0.17, -0.33], sun: [7.6, 3.2, 1.05], sky: [0.76, 0.64, 0.94], bounce: [0.62, 0.36, 0.26], haze: [0.50, 0.29, 0.34], low: [1.25, 0.62, 0.36], fill: 1.6, thick: 0.0066, gain: 0.62, tint: [1.30, 0.78, 0.72], lamp: 1.1, expose: 0.66 },
-  night: { at: 23, to: [-0.42, 0.62, -0.66], sun: [0.42, 0.58, 0.95], sky: [0.085, 0.125, 0.25], bounce: [0.045, 0.055, 0.085], haze: [0.030, 0.045, 0.095], low: [0.055, 0.085, 0.17], fill: 1.7, thick: 0.0063, gain: 0.085, tint: [0.62, 0.86, 1.5], lamp: 1.0, expose: 1.35 },
+  morning: { at: 7, to: [0.80, 0.34, -0.50], sun: [7.4, 5.0, 3.0], sky: [0.84, 0.94, 1.32], bounce: [0.70, 0.56, 0.42], haze: [0.46, 0.40, 0.46], low: [0.98, 0.86, 0.80], fill: 1.5, thick: 0.0076, gain: 0.86, tint: [1.06, 0.98, 0.94], lamp: 0.5, expose: 0.58, key: 0.125 },
+  noon: { at: 12, to: [-0.18, 0.86, -0.48], sun: [9.4, 8.3, 6.6], sky: [1.14, 1.28, 1.62], bounce: [1.05, 0.88, 0.58], haze: [0.40, 0.42, 0.52], low: [0.86, 0.95, 1.05], fill: 1.5, thick: 0.0048, gain: 1.0, tint: [0.96, 1.0, 1.06], lamp: 0.12, expose: 0.50, key: 0.14 },
+  day: { at: 15.5, to: [-0.80, 0.585, -0.13], sun: [8.2, 6.6, 4.4], sky: [1.10, 1.16, 1.42], bounce: [0.95, 0.74, 0.46], haze: [0.37, 0.35, 0.45], low: [0.86, 0.92, 0.98], fill: 1.55, thick: 0.0056, gain: 0.92, tint: [1, 1, 1], lamp: 0.35, expose: 0.55, key: 0.125 },
+  sunset: { at: 18.5, to: [-0.93, 0.17, -0.33], sun: [7.6, 3.2, 1.05], sky: [0.76, 0.64, 0.94], bounce: [0.62, 0.36, 0.26], haze: [0.50, 0.29, 0.34], low: [1.25, 0.62, 0.36], fill: 1.6, thick: 0.0066, gain: 0.62, tint: [1.30, 0.78, 0.72], lamp: 1.1, expose: 0.66, key: 0.115 },
+  night: { at: 23, to: [-0.42, 0.62, -0.66], sun: [0.42, 0.58, 0.95], sky: [0.085, 0.125, 0.25], bounce: [0.045, 0.055, 0.085], haze: [0.030, 0.045, 0.095], low: [0.055, 0.085, 0.17], fill: 1.7, thick: 0.0063, gain: 0.085, tint: [0.62, 0.86, 1.5], lamp: 1.0, expose: 1.35, key: 0.026 },
 };
 const ORDER = ['morning', 'noon', 'day', 'sunset', 'night'];
 const mix = (a, b, t) => a + (b - a) * t, lerp = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
@@ -24,7 +25,7 @@ export class Hours {
     // Between sun and moon the light fades out low, turns, and fades in again.
     let to, dim = 1; if (night) { const half = k < 0.5 ? (b === 'night' ? A : HOURS.night) : b === 'night' ? HOURS.night : B; to = [...half.to]; dim = Math.abs(k - 0.5) * 2; } else to = lerp(A.to, B.to, k);
     const l = Math.hypot(...to); to = to.map((v) => v / l); const sun = night ? (k < 0.5 ? A.sun : B.sun).map((v) => v * dim) : c('sun');
-    day.toSun.value.set(...to); day.sun.value.setRGB(...sun); day.skyLight.value.setRGB(...c('sky')); day.bounce.value.setRGB(...c('bounce')); day.hazeNear.value.setRGB(...c('haze')); day.skyLow.value.setRGB(...c('low')); day.fill.value = n('fill'); day.haze.value = n('thick'); this.stage.moonlit.value = b === 'night' ? k : a === 'night' ? 1 - k : 0; day.skyGain.value = n('gain'); day.skyTint.value.setRGB(...c('tint')); this.stage.exposure.value = n('expose'); day.lamp.value = Math.max(n('lamp'), this.storm * 0.9);
+    day.toSun.value.set(...to); day.sun.value.setRGB(...sun); day.skyLight.value.setRGB(...c('sky')); day.bounce.value.setRGB(...c('bounce')); day.hazeNear.value.setRGB(...c('haze')); day.skyLow.value.setRGB(...c('low')); day.fill.value = n('fill'); day.haze.value = n('thick'); this.stage.moonlit.value = b === 'night' ? k : a === 'night' ? 1 - k : 0; day.skyGain.value = n('gain'); day.skyTint.value.setRGB(...c('tint')); this.stage.exposure.value = n('expose'); if (this.stage.eye) this.stage.eye.key.value = n('key') * (1 - 0.45 * this.storm); day.lamp.value = Math.max(n('lamp'), this.storm * 0.9);
     // A storm overhead: the sun goes, the sky sinks to slate. A flash lights it all for a moment.
     const g = this.storm, w = this.flash; if (g > 0 || w > 0) {
       const dull = (u, r, gg, b, f) => { u.value.r = mix(u.value.r, r, f); u.value.g = mix(u.value.g, gg, f); u.value.b = mix(u.value.b, b, f); }, day0 = Math.min(1, (sun[0] + sun[1]) / 9), s = 0.35 + 0.65 * day0;

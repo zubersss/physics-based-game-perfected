@@ -299,7 +299,7 @@ def cape(P, rco, rfaces, rW, bare, cols=9, rows=6):
     q = P.add("cloak", co, F, [[uvs[i] for i in f] for f in F], Wt, "wool", 3); pin = np.repeat(np.clip((.25 - np.arange(nr + 1) / nr * LONG) / .09, 0, 1) ** 1.5, n1); drape(q, pin, int(os.environ.get("FRAMES", 45)), 0, 18, BEND, .45, cut=0, quality=9, damp=1.5); bpy.data.objects.remove(body)
     co = q["co"]; at = np.zeros((len(co), 2))
     for f, k in zip(q["faces"], q["uv"]): at[f] = k
-    u, s = at.T; q["at"] = at; q["uv"] = [[(k[0] * 2.0, -k[1] * 2.6) for k in f] for f in q["uv"]]
+    u, s = at.T; q["at"] = at; q["uv"] = [[(k[0] * 5.0, -k[1] * 6.5) for k in f] for f in q["uv"]]
     # the net
     top = .15; ids = []; near = lambda x, y: np.exp(-((u - x) / .11) ** 2 - ((s - y) / .05) ** 2); body_w = q["W"]
     for k in range(cols):
