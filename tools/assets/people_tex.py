@@ -37,8 +37,8 @@ a = np.full((N, N, 3), .5, np.float32); h = N // 2; a[:h, :h] = arr(im(T + "eyes
 for name, f, spread in (("velvet", "velour_velvet", 1.), ("jacquard", "quatrefoil_jacquard_fabric", 3.2), ("linen", "rough_linen", 1.), ("wool", "poly_wool_herringbone", 1.), ("leather", "brown_leather", 1.), ("floral", "floral_jacquard", 2.6), ("satin", "crepe_satin", 1.), ("hessian", "hessian_230", 1.)):
     d = P + f + "/"; c = arr(im(d + "col.jpg").resize((N, N), Image.LANCZOS)); g = c.mean(-1, keepdims=True); g = np.clip((g - g.mean()) * spread / max(g.mean(), .12) * .55 + .72, .05, 1); r = arr(im(d + "rough.jpg", "L").resize((N, N), Image.LANCZOS)) if os.path.exists(d + "rough.jpg") else .8; save(name, np.repeat(g, 3, 2), arr(im(d + "nor.jpg").resize((N, N), Image.LANCZOS)), r)
 
-# things people carry, four to a sheet: axe, broom, bucket, basket
+# things people carry, nine to a sheet
 import json
-I = {i["name"]: i for i in json.load(open("assets/raw/work/props.json"))}; c, n, r = np.zeros((N, N, 3), np.float32), np.full((N, N, 3), .5, np.float32), np.full((N, N), .8, np.float32); h = N // 2
-for k, name in enumerate(("wooden_axe", "wooden_broom", "wooden_bucket_01", "wicker_basket_02")): y, x = k // 2 * h, k % 2 * h; a = arr(im(I[name]["diff"]).resize((h, h), Image.LANCZOS)); c[y:y + h, x:x + h] = a; n[y:y + h, x:x + h] = relief(np.pad(a, ((0, 0), (0, 0), (0, 0))), 1.6)
+I = {i["name"]: i for f in ("props", "hands") for i in json.load(open(f"assets/raw/work/{f}.json"))}; c, n, r = np.zeros((N, N, 3), np.float32), np.full((N, N, 3), .5, np.float32), np.full((N, N), .8, np.float32); h = N // 3
+for k, name in enumerate(("wooden_axe", "wooden_broom", "wooden_bucket_01", "wicker_basket_02", "wooden_hammer_01", "handsaw_wood", "rusted_spade_01", "Ukulele_01", "wooden_bowl_02")): y, x = k // 3 * h, k % 3 * h; a = arr(im(I[name]["diff"]).resize((h, h), Image.LANCZOS)); c[y:y + h, x:x + h] = a; n[y:y + h, x:x + h] = relief(a, 1.6)
 save("tools", c, n, r)

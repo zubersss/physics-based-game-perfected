@@ -21,8 +21,20 @@ CLIPS = {
     "idle": ("77_02", .6, 7.6, "loop"), "stroll": ("12_02", 0, 0, "stride"), "walk": ("08_02", 0, 0, "stride"), "jog": ("16_36", 0, 0, "stride"), "run": ("16_46", 0, 0, "stride"),
     "throw": ("13_28", 18.5, 21.7, "once"), "raise": ("14_26", 9.7, 13.0, "once"), "circle": ("13_26", 9.35, 11.9, "once"), "call": ("14_26", 7.6, 10.0, "once"),
     # what villagers do all day
-    "sweep": ("13_23", 4.5, 10.5, "loop"), "chop": ("79_01", .45, 2.95, "loop"), "rake": ("79_04", 1.0, 5.1, "loop"), "sit": ("13_04", 23.2, 27.6, "loop"), "rest": ("82_05", 1.2, 7.0, "loop"), "talk": ("19_08", 1.2, 10.4, "loop"), "listen": ("18_08", 1.2, 9.3, "loop"),
+    "sweep": ("13_23", 4.5, 10.5, "loop"), "chop": ("79_01", .45, 2.95, "loop"), "rake": ("80_34", 7.5, 12.4, "loop"), "sit": ("13_04", 23.2, 27.6, "loop"), "rest": ("82_05", 1.2, 7.0, "loop"), "talk": ("19_08", 1.2, 10.4, "loop"), "listen": ("18_08", 1.2, 9.3, "loop"),
     "cower": ("79_73", 2.9, 5.9, "loop"), "pick": ("80_08", 1.0, 6.3, "once"), "hammer": ("62_07", 2.6, 6.7, "loop"), "reach": ("13_20", 22.0, 31.0, "loop"), "hop": ("118_01", .8, 4.6, "once"),
+    # their trades
+    "dig": ("79_04", 1.0, 5.1, "loop"), "saw": ("62_03", 4.6, 8.9, "loop"), "knead": ("79_14", .8, 4.9, "loop"), "stir": ("79_13", 1.2, 4.5, "loop"), "slice": ("79_10", 1.0, 5.0, "loop"), "sew": ("79_05", 1.4, 7.1, "loop"), "scrub": ("79_44", 2.4, 6.0, "loop"), "weed": ("80_09", 6.8, 11.2, "loop"), "strew": ("80_20", 5.9, 13.0, "loop"), "fiddle": ("80_36", 3.0, 11.4, "loop"), "drum": ("79_18", 1.1, 5.4, "loop"), "hawk": ("80_14", 1.6, 12.6, "loop"), "deal": ("79_16", 1.4, 5.0, "loop"), "pay": ("80_06", 1.2, 6.9, "once"),
+    # meals, moods and manners
+    "eat": ("79_42", .5, 5.7, "loop"), "drink": ("79_33", 1.5, 4.5, "once"), "yawn": ("113_23", .6, 6.7, "once"), "laugh": ("79_70", .8, 6.0, "once"), "cheer": ("79_69", .9, 6.4, "once"), "weep": ("79_72", .9, 7.3, "loop"), "bow_": ("113_02", .3, 2.9, "once"), "curtsey": ("113_03", .3, 2.6, "once"), "wave": ("143_25", .4, 3.1, "once"),
+    # children's games
+    "wings": ("143_36", 1.5, 5.4, "loop"), "peep": ("143_33", .5, 2.5, "once"), "caper": ("113_04", .5, 6.7, "loop"), "ape": ("28_15", 8.4, 18.0, "loop"),
+}
+
+# Two people moving together. Both halves keep the same floor, so hands that
+# met in the studio meet in the game.
+DUETS = {
+    "dance": ("60_12", "61_12", 1.9, 8.9), "jig": ("93_04", "93_05", .6, 4.2), "hold": ("22_05", "23_05", 1.2, 3.4), "kiss": ("22_04", "23_04", 2.6, 3.7), "ring": ("20_09", "21_09", .9, 5.0), "bench": ("18_12", "19_12", 4.2, 9.3), "quarrel": ("18_10", "19_10", 1.0, 13.0),
 }
 
 # What the magus does with his hands: a move of its own for every spell. The
@@ -92,13 +104,18 @@ def stride(clip):
     return Q, H / leg, v / leg, hold, dict(beat=n / R, duty=round(float(duty), 3), sides=[round(dl, 2), round(dr, 2), round(float(skew), 3)], fit=float(best[0]))
 
 
-def cut(name, clip, a, b, kind):
+def together(a, b, t0, t1):
+    """The floor two people share: turned so the second stands to the +x of the first."""
+    P = [straight(c)[2][round(t0 * 30):round(t1 * 30) + 1, 0] for c in (a, b)]; n = min(map(len, P)); p, q = (x[:n].mean(0) for x in P); d = q - p; return float(np.arctan2(d[2], d[0])), (p + q) / 2
+
+
+def cut(name, clip, a, b, kind, floor_=None):
     if kind == "stride": return stride(clip)
     at, g, p, leg, ground, stand = straight(clip); f0, f1 = round(a * 30), min(round(b * 30), len(g) - 1); G = np.stack([g[:, at[k]] for k in BONES], 1)[f0:f1 + 1]; hip = p[f0:f1 + 1, 0].copy(); foot = p[f0:f1 + 1][:, [at["toeL"], at["toeR"]]]
-    d = M.qrot(G[:, 0], np.array([0, 0, 1.])).mean(0); turn = M.qaxis([0, 1, 0], np.array(-np.arctan2(d[0], d[2]))); G = M.qmul(turn[None, None], G); hip = M.qrot(turn[None], hip); foot = M.qrot(turn[None, None], foot)
+    d = M.qrot(G[:, 0], np.array([0, 0, 1.])).mean(0); turn = M.qaxis([0, 1, 0], np.array(-np.arctan2(d[0], d[2]) if floor_ is None else floor_[0])); G = M.qmul(turn[None, None], G); hip = M.qrot(turn[None], hip); foot = M.qrot(turn[None, None], foot)
     i, j = 0, len(G) - 1; L = M.smooth(local(G), 3); n = j - i; Q, H = L[i:j].copy(), hip[i:j].copy(); H[:, 1] -= stand
     if kind == "loop":
-        H[:, [0, 2]] -= H[:, [0, 2]].mean(0); m = min(20, n // 4); Q, H = Q[:n - m].copy(), H[:n - m].copy(); T, U = L[i + n - m:i + n], hip[i + n - m:i + n].copy(); U[:, 1] -= stand; U[:, [0, 2]] -= hip[i:j][:, [0, 2]].mean(0)
+        mid = H[:, [0, 2]].mean(0) if floor_ is None else M.qrot(turn, floor_[1])[[0, 2]]; H[:, [0, 2]] -= mid; m = min(20, n // 4); Q, H = Q[:n - m].copy(), H[:n - m].copy(); T, U = L[i + n - m:i + n], hip[i + n - m:i + n].copy(); U[:, 1] -= stand; U[:, [0, 2]] -= mid
         for k in range(m): w = (k + 1) / (m + 1); w = w * w * (3 - 2 * w); Q[k] = M.nlerp(T[k], Q[k], w); H[k] = U[k] * (1 - w) + H[k] * w
     else: H[:, [0, 2]] -= H[0, [0, 2]]
     if name == "idle":                                                     # he was reading the floor; lift his eyes
@@ -108,9 +125,10 @@ def cut(name, clip, a, b, kind):
 
 
 if __name__ == "__main__":
-    out, info = {}, {}
-    for name, (clip, a, b, kind, *cue) in {**CLIPS, **SPELLS}.items():
-        Q, H, v, hold, more = cut(name, clip, a, b, kind); info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip, beat=round(more["beat"], 4), **({"duty": more["duty"]} if kind == "stride" else {}), **({"cue": cue[0]} if cue else {})); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
+    out, info = {}, {}; every = {k: (*v[:4], None, *v[4:]) for k, v in {**CLIPS, **SPELLS}.items()}
+    for k, (a, b, t0, t1) in DUETS.items(): f = together(a, b, t0, t1); every |= {f"{k}A": (a, t0, t1, "loop", f), f"{k}B": (b, t0, t1, "loop", f)}
+    for name, (clip, a, b, kind, floor_, *cue) in every.items():
+        Q, H, v, hold, more = cut(name, clip, a, b, kind, floor_); face = M.qrot(Q[:, 0], np.array([0, 0, 1.])); start = [round(float(H[0, 0]), 3), round(float(H[0, 2]), 3), round(float(np.arctan2(face[0, 0], face[0, 2])), 3)]; info[name] = dict(n=len(Q), speed=round(float(v), 3), loop=kind != "once", from_=clip, beat=round(more["beat"], 4), **({"duty": more["duty"]} if kind == "stride" else {}), **({"cue": cue[0]} if cue else {}), **({"start": start, "face": round(float(np.arctan2(*face.mean(0)[[0, 2]])), 3)} if floor_ else {})); out[name + ".q"] = np.round(Q * 32767).astype("<i2"); out[name + ".h"] = np.concatenate([np.round(H * 16000), hold], 1).astype("<i2")
         jump = 1 - np.abs((Q[0] * Q[-1]).sum(-1)).mean() if kind != "once" else 0; print(f"{name:8s} {clip} {len(Q):4d} frames  {v:5.2f} legs/s  hips {H[:, 1].mean():.2f}  held L {hold[:, 0].mean():.2f} R {hold[:, 1].mean():.2f}  seam {jump:.4f}", more if kind == "stride" else "")
     np.savez("assets/raw/work/moves.npz", **out); json.dump(dict(bones=BONES, parent=PARENT, clips=info), open("assets/raw/work/moves.json", "w"))
     print(sum(v.nbytes for v in out.values()) // 1024, "KB")

@@ -64,7 +64,8 @@ export class Bodies {
     this.awake = 0;
     for (const t of things) {
       t.age += dt; if (t.body.isSleeping()) { t.still += dt; t.moved = false; continue; } this.awake++; t.moved = true; const p = t.body.translation(), r = t.body.rotation(), l = t.body.linvel(), k = 1 / t.pace, dv = Math.hypot(l.x * k - t.vx, l.y * k - t.vy + 9.81 * t.heavy * k * k * dt, l.z * k - t.vz); t.x = p.x; t.y = p.y; t.z = p.z; t.q.set(r.x, r.y, r.z, r.w); if (dv > 1.3 && t.age > 0.07) t.hit?.(dv, l); t.vx = l.x * k; t.vy = l.y * k; t.vz = l.z * k; const fast = Math.hypot(l.x, l.y, l.z); t.still = fast < 0.08 ? t.still + dt : 0;
-      if (p.y < this.map.ground.height(p.x, p.z) - 3) { this.move(t, p.x, this.map.ground.height(p.x, p.z) + t.size, p.z); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+      // Past the edge of the ground the engine knows, or once pressed through it, it comes to rest on the real ground.
+      const g = this.map.ground.height(p.x, p.z), off = Math.max(Math.abs(p.x - this.x), Math.abs(p.z - this.z)) > SPAN / 2 - 1; if (p.y < (off ? g + t.size * 0.6 : g - 1)) { this.move(t, p.x, g + t.size * (off ? 0.6 : 1), p.z); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); if (off) { t.body.setAngvel({ x: 0, y: 0, z: 0 }, true); t.body.sleep(); } }
     }
     for (const t of [...things]) if (t.gone || Math.hypot(t.x - me.x, t.z - me.z) > 85) { this.remove(t); t.rest?.(); }
   }

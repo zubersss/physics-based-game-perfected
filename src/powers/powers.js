@@ -28,16 +28,26 @@ export class Powers {
 
   // --- where the thumb points ---------------------------------------------------
   ray(sx, sy) { const { camera, canvas } = this.stage, w = canvas.clientWidth || 1, h = canvas.clientHeight || 1; dir.set(sx / w * 2 - 1, 1 - sy / h * 2, 0.5).unproject(camera).sub(camera.position).normalize(); return dir; }
+  // The first house a line runs into, no nearer than `past` and no farther than `near`.
+  wall(o, d, far, past = 0, near = 1e9, whole = false) {
+    let what = null; for (const h of this.map.places.homes) {
+      if (h.plan === 5 || h.down || (whole && h.broken) || Math.hypot(h.lx - o.x, h.lz - o.z) > far + 8) continue; const C = h.cos, N = h.sin, px = o.x - h.lx, pz = o.z - h.lz, O = [px * C - pz * N, o.y - h.y, px * N + pz * C], D = [d.x * C - d.z * N, d.y, d.x * N + d.z * C];
+      for (const [mu, mv, hu, hv] of h.I.solid) { const B = [[mu - hu, mu + hu], [-0.5, h.tall], [mv - hv, mv + hv]]; let a = 0, b = far; for (let k = 0; k < 3; k++) { const i = 1 / (Math.abs(D[k]) < 1e-6 ? 1e-6 : D[k]), u = (B[k][0] - O[k]) * i, w = (B[k][1] - O[k]) * i; a = Math.max(a, Math.min(u, w)); b = Math.min(b, Math.max(u, w)); } if (a < b && a > past && a < near) { near = a; what = { of: h, kind: 'house', x: o.x + d.x * a, y: o.y + d.y * a, z: o.z + d.z * a }; } }
+    }
+    return what && { near, what };
+  }
+  // Whether a point can be seen: no whole house and no rise of the ground before it.
+  seen(x, y, z) {
+    const o = this.stage.camera.position, l = Math.hypot(x - o.x, y - o.y, z - o.z) || 1, d = { x: (x - o.x) / l, y: (y - o.y) / l, z: (z - o.z) / l }; if (this.wall(o, d, l - 0.3, 0, 1e9, true)) return false;
+    for (let i = 1; i < 10; i++) { const t = l * i / 10; if (this.map.land.height(o.x + d.x * t, o.z + d.z * t) > o.y + d.y * t + 0.15) return false; } return true;
+  }
   aim(sx, sy, far = 95) {
     const { camera } = this.stage, d = this.ray(sx, sy).clone(), o = camera.position, { land, solids, folk, animals, trees } = this.map; let hit = null, t = 0.6; const past = this.me.pos.distanceTo(o) * 0.8;
     // Whoever and whatever is on the line, before the ground is.
     let near = 1e9, what = null; const ball = (x, y, z, r, of, kind) => { const u = (x - o.x) * d.x + (y - o.y) * d.y + (z - o.z) * d.z; if (u < 1 || u > far || u > near) return; if (Math.hypot(o.x + d.x * u - x, o.y + d.y * u - y, o.z + d.z * u - z) < r) { near = u; what = { of, kind, x, y, z }; } };
     for (const p of folk?.all ?? []) if (!p.limbo) ball(p.x, p.y + 0.95, p.z, 0.75, p, 'person'); for (const a of animals?.all ?? []) if (!a.limbo) ball(a.x, a.y + 0.45, a.z, a.kind === 'stag' || a.kind === 'doe' ? 0.9 : 0.4, a, 'animal'); for (const b of this.bodies.things) if (b !== this.held?.t) ball(b.x, b.y, b.z, Math.max(0.35, b.size * 1.15), b, 'body');
     for (const p of trees.close) if (!p.gone && p.picture) { const s = p.t.scale; ball(p.x, p.y + 0.9 * s, p.z, p.t.kind === 'spread' ? 1.4 * s : 0.34 * s, p, 'tree'); ball(p.ball.center.x, p.y + (p.t.kind === 'spread' ? 9 : 2.9) * s, p.ball.center.z, (p.t.kind === 'spread' ? 6 : 1.1) * s, p, 'tree'); }
-    for (const h of this.map.places.homes) {
-      if (h.plan === 5 || h.down || Math.hypot(h.lx - o.x, h.lz - o.z) > far + 8) continue; const C = h.cos, N = h.sin, px = o.x - h.lx, pz = o.z - h.lz, O = [px * C - pz * N, o.y - h.y, px * N + pz * C], D = [d.x * C - d.z * N, d.y, d.x * N + d.z * C];
-      for (const [mu, mv, hu, hv] of h.I.solid) { const B = [[mu - hu, mu + hu], [-0.5, h.tall], [mv - hv, mv + hv]]; let a = 0, b = far; for (let k = 0; k < 3; k++) { const i = 1 / (Math.abs(D[k]) < 1e-6 ? 1e-6 : D[k]), u = (B[k][0] - O[k]) * i, w = (B[k][1] - O[k]) * i; a = Math.max(a, Math.min(u, w)); b = Math.min(b, Math.max(u, w)); } if (a < b && a > past && a < near) { near = a; what = { of: h, kind: 'house', x: o.x + d.x * a, y: o.y + d.y * a, z: o.z + d.z * a }; } }
-    }
+    const wall = this.wall(o, d, far, past, near); if (wall) { near = wall.near; what = wall.what; }
     while (t < far) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, g = Math.max(land.height(x, z), this.wet(x, z) ?? -1e9); if (y < g) { let a = t - 0.6 - t * 0.02, b = t; for (let i = 0; i < 8; i++) { const m = (a + b) / 2; if (o.y + d.y * m < Math.max(land.height(o.x + d.x * m, o.z + d.z * m), this.wet(o.x + d.x * m, o.z + d.z * m) ?? -1e9)) b = m; else a = m; } hit = b; break; } const w = t > past && t < 60 ? solids.hit(x, y, z, 0.05) : null; if (w && !(w.of?.t && !w.of.gone) && w.of?.plan === undefined) { if (t < near) { near = t; what = { of: w.of, kind: 'solid', x, y, z }; } break; } t += 0.22 + t * 0.018; }
     const ground = hit !== null && hit < near, u = ground ? hit : what ? near : far, out = { d: { x: d.x, y: d.y, z: d.z }, far: u, x: o.x + d.x * u, y: o.y + d.y * u, z: o.z + d.z * u, what: ground ? null : what, sky: !ground && !what }; if (out.what && (what.kind === 'tree' || what.kind === 'person' || what.kind === 'animal' || what.kind === 'body')) { out.x = what.x; out.y = what.kind === 'tree' ? Math.min(out.y, what.of.p ?? out.y) : what.y; out.z = what.z; } out.ground = land.height(out.x, out.z); return out;
   }

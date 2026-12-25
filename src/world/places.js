@@ -145,9 +145,9 @@ export function buildPlaces(stage, V, ground) {
         if (L !== h.level || h.changed) { h.changed = false; h.level = L; h.eye.geometry = planShape(h.plan, L); h.shade.geometry = planShape(h.plan, h.broken ? 1 : Math.max(2, L)); }
         h.shade.visible = d < 62; if (h.plan === BRIDGE) h.eye.layers.enable(2);
       }
-      for (const s of stands) {
+      for (const s of stands) {                                     // an apple needs less detail than a barrel at the same distance
         const d = Math.max(0, Math.hypot(s.lx - x, s.lz - z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 && s.list.length > 0; if (d > 75 || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
-        if (L !== s.level) { s.level = L; const make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${l}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
+        if (L !== s.level) { s.level = L; const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
       }
       for (const c of cliffs) { const d = Math.max(0, Math.hypot(c.lx - x, c.lz - z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60; }
     },

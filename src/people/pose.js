@@ -32,7 +32,7 @@ const flipped = (c, other) => { const q = new Float32Array(c.q.length), h = Floa
 export class Pose {
   constructor(build, moves, seed = 0) {
     this.B = build; this.M = moves; const n = build.n; this.local = new Float64Array(22 * 4); this.hip = new Float64Array(3); this.g = new Float64Array(n * 4); this.p = new Float64Array(n * 3); this.mat = new Float32Array(n * 12);
-    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.back = false; this.twist = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.sink = this.sinkV = 0; this.go = this.goV = this.gait = this.gaitV = 0; this.held = [1, 1]; this.stand = this.stood = this.stands = 'idle'; this.settle = 1; this.carry = null; this.load = 0; this.fell = 0;
+    this.phase = seed; this.time = seed * 7; this.x = this.y = this.z = 0; this.yaw = 0; this.speed = 0; this.back = false; this.twist = 0; this.lean = 0; this.pitch = 0; this.act = null; this.fingers = { L: [...HANDS.rest], R: [...HANDS.rest] }; this.grip = { L: 'rest', R: 'rest' }; this.look = [0, 0]; this.sink = this.sinkV = 0; this.go = this.goV = this.gait = this.gaitV = 0; this.held = [1, 1]; this.stand = this.stood = this.stands = 'idle'; this.settle = 1; this.since = this.since0 = 0; this.from = null; this.carry = null; this.load = 0; this.fell = 0;
     // For each foot: whether it is planted and where, and how far it is from
     // where the clip has it (across, along, round), easing back to nothing.
     this.feet = [0, 1].map(() => ({ on: true, x: 0, z: 0, a: 0, y: 0, yV: 0, ox: 0, oxV: 0, oz: 0, ozV: 0, oa: 0, oaV: 0, step: 0, bear: 1, ax: 0, ay: 0, az: 0, aa: 0, q: new Float64Array(4) }));
@@ -67,9 +67,9 @@ export class Pose {
   update(dt, ground, wind) {
     const { B, M, local: L, g, p } = this, { leg, at, pace } = B, { gaits } = M; this.time += dt; this.sum = 0; if (this.fresh) { this.go = this.speed > 0.15 ? 1 : 0; this.goV = 0; this.swap = 0; this.err.fill(0); this.errV.fill(0); }
     // --- standing and walking, one melting into the other ------------------
-    if (this.stand !== this.stands) { this.stood = this.stands; this.stands = this.stand; this.settle = 0; } this.settle = Math.min(1, this.settle + dt * 1.7); const off = this.speed > 0.1; if (off && !this.off && this.go < 0.3) { this.next = !this.next; this.phase = this.next ? 0.08 : 0.58; } this.off = off;                       // he sets off on one foot, then the next time on the other
-    spring(this, 'go', 'goV', off ? 1 : 0, off ? 0.07 : 0.10, dt); const go = clamp(this.go), beat = (n) => wrap(this.time / (M.clips[n].n / 30)); let scale = 1, duty = 0.55; if (go < 0.02) { this.gait = this.speed; this.gaitV = 0; } else spring(this, 'gait', 'gaitV', this.speed, this.speed > this.gait ? 0.075 : 0.13, dt);          // his manner changes a little after his speed does
-    if (go < 0.999) { const k = this.settle * this.settle * (3 - 2 * this.settle); if (k < 1) this.sample(this.stood, beat(this.stood), (1 - go) * (1 - k) + 1e-6); if (k > 0) this.sample(this.stand, beat(this.stand), (1 - go) * k); }
+    if (this.stand !== this.stands) { this.stood = this.stands; this.since0 = this.since; this.since = this.from ?? 0; this.from = null; this.stands = this.stand; this.settle = 0; } this.settle = Math.min(1, this.settle + dt * 1.7); const off = this.speed > 0.1; if (off && !this.off && this.go < 0.3) { this.next = !this.next; this.phase = this.next ? 0.08 : 0.58; } this.off = off;                       // he sets off on one foot, then the next time on the other
+    spring(this, 'go', 'goV', off ? 1 : 0, off ? 0.07 : 0.10, dt); const go = clamp(this.go), beat = (n, t0 = this.since) => wrap((this.time - t0) / (M.clips[n].n / 30)); let scale = 1, duty = 0.55; if (go < 0.02) { this.gait = this.speed; this.gaitV = 0; } else spring(this, 'gait', 'gaitV', this.speed, this.speed > this.gait ? 0.075 : 0.13, dt);          // his manner changes a little after his speed does
+    if (go < 0.999) { const k = this.settle * this.settle * (3 - 2 * this.settle); if (k < 1) this.sample(this.stood, beat(this.stood, this.since0), (1 - go) * (1 - k) + 1e-6); if (k > 0) this.sample(this.stand, beat(this.stand), (1 - go) * k); }
     if (go > 0.001) {
       // The two gaits on either side of the present speed, in step. Slower than
       // the slowest he takes shorter steps; faster than the fastest, quicker ones.
@@ -82,10 +82,10 @@ export class Pose {
       if ((act.t >= end && !c.loop) || (left < act.out && act.w <= 0)) this.act = null; else this.over(act.name, clamp(act.t / end), act.w * act.w * (3 - 2 * act.w), act.leg);
     }
     this.mend(dt);
-    // --- something carried: an arm hangs with a bucket, or both hold a basket --
-    this.load += ((this.carry ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 6)); if (this.carry) this.carried = this.carry; if (this.load > 0.02) for (const S of this.carried === 'basket' ? ['L', 'R'] : ['R']) {
-      const x = S === 'L' ? 1 : -1, both = this.carried === 'basket', k = this.load * (both ? 0.94 : 0.75); Q.axis(tmp, 0, 1, 0, 0, both ? -0.25 : 0.05); Q.axis(tmp, 4, 0, 0, 1, -x * (both ? 1.32 : 1.36)); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mix(L, at[`arm${S}`] * 4, tmp, 8, k); Q.axis(tmp, 0, 0, 1, 0, -x * (both ? 1.28 : 0.12)); Q.mix(L, at[`fore${S}`] * 4, tmp, 0, k); if (both) { Q.axis(tmp, 0, 1, 0, 0, x * 1.2); Q.mix(L, at[`hand${S}`] * 4, tmp, 0, k); }
-    }
+    // --- something carried: an arm hangs with a bucket, both hold a basket, or one is given to somebody at their side --
+    this.load += ((this.carry ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 6)); if (this.carry) this.carried = this.carry; if (this.load > 0.02) { const both = this.carried === 'basket', hand = this.carried === 'linkL' || this.carried === 'linkR'; for (const S of both ? ['L', 'R'] : [this.carried === 'linkL' ? 'L' : 'R']) {
+      const x = S === 'L' ? 1 : -1, k = this.load * (both ? 0.94 : hand ? 0.85 : 0.75); Q.axis(tmp, 0, 1, 0, 0, both ? -0.25 : hand ? -0.05 : 0.05); Q.axis(tmp, 4, 0, 0, 1, -x * (both ? 1.32 : hand ? 1.12 : 1.36)); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mix(L, at[`arm${S}`] * 4, tmp, 8, k); Q.axis(tmp, 0, 0, 1, 0, -x * (both ? 1.28 : hand ? 0.2 : 0.12)); Q.mix(L, at[`fore${S}`] * 4, tmp, 0, k); if (both) { Q.axis(tmp, 0, 1, 0, 0, x * 1.2); Q.mix(L, at[`hand${S}`] * 4, tmp, 0, k); }
+    } }
     // --- the back turns toward what his hands are doing, the head toward what he looks at --
     const turn = (j, x, y, z = 0) => { Q.axis(tmp, 0, 0, 1, 0, x); Q.axis(tmp, 4, 1, 0, 0, y); Q.mul(tmp, 8, tmp, 0, tmp, 4); if (z) { Q.axis(tmp, 0, 0, 0, 1, z); Q.mul(tmp, 4, tmp, 0, tmp, 8); for (let i = 8; i < 12; i++) tmp[i] = tmp[i - 4]; } Q.mul(tmp, 12, tmp, 8, L, j * 4); for (let i = 0; i < 4; i++) L[j * 4 + i] = tmp[12 + i]; };
     const [lx, ly] = this.look, w = this.twist; if (lx || ly || w) { turn(at.spine, w * 0.3, 0); turn(at.mid, w * 0.34 + lx * 0.12, ly * 0.12); turn(at.chest, w * 0.36 + lx * 0.2, ly * 0.2); turn(at.neck, lx * 0.3, ly * 0.28); turn(at.head, lx * 0.38, ly * 0.4); }
@@ -99,8 +99,10 @@ export class Pose {
     this.plant(dt, ground, go, duty);
     // --- he leans into his turns and his starts --------------------------------
     if (this.lean || this.pitch) { Q.axis(tmp, 0, 1, 0, 0, this.pitch); Q.axis(tmp, 4, 0, 0, 1, this.lean); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mul(tmp, 0, tmp, 8, L, 0); Q.axis(tmp, 4, 0, 1, 0, this.yaw); Q.mul(g, 0, tmp, 4, tmp, 0); const out = -this.lean * 0.45, on = this.pitch * 0.35; p[0] += c * out + s * on; p[2] += c * on - s * out; }
-    p[1] -= this.sink; this.chain(1); for (const S of ['L', 'R']) this.hand(S, dt); this.legs(ground); this.cloth?.update(dt, ground, wind); this.fresh = false; this.write();
+    p[1] -= this.sink; this.chain(1); for (const S of ['L', 'R']) this.hand(S, dt); this.legs(ground); if (this.light) this.still(); else { if (this.stiff && this.cloth) { this.cloth.fresh = true; this.stiff = false; } this.cloth?.update(dt, ground, wind); } this.fresh = false; this.write();
   }
+  // Far off nobody sees a hem swing: loose cloth goes with the bone it hangs from.
+  still() { if (!this.cloth) return; this.stiff = true; const { B, g } = this; for (let i = 22; i < B.n; i++) if (B.loose.has(i)) { const u = B.parent[i] * 4; for (let k = 0; k < 4; k++) g[i * 4 + k] = g[u + k]; this.hang(i); } }
   // One gesture taking over from another: the arms go on from where they were
   // and the difference melts away.
   mend(dt) {

@@ -5,7 +5,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
 
-const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 4.2], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, AT_ONCE = 26;
+const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, AT_ONCE = 26;
 const a = new Vector3(), b = new Vector3(), q = new Quaternion(), qi = new Quaternion(), rnd = (n = 1) => (Math.random() - 0.5) * 2 * n, clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // The main directions of a cloud of points: a box that lies along the piece.
@@ -61,13 +61,14 @@ export class Ruin {
 
   // --- blows ------------------------------------------------------------------
   // A blow at a place: `r` metres wide, thrown outward and along (vx, vy, vz).
+  // A blow on everything within r. Big stones are struck on their face, the rest at their middle; the heavier, the less they fly.
   strike(x, y, z, r, power, { vx = 0, vy = 0, vz = 0, out = 1, straw = 1, most = 260 } = {}) {
     let did = 0; const { places } = this.map;
     for (const h of [...places.homes, ...places.stands]) {
       const R = h.list ? h.r + 4 : h.reach + 2; if (Math.hypot(h.lx - x, h.lz - z) > R + r) continue; const list = h.list, n = list ? list.length : places.plans[h.plan].stuff.length; if (!n) continue; let live = this.live.get(h); if (h.plan === 5 && power < 2) continue; const hits = [], turn = qi.copy(h.q).invert().clone(), p0 = new Vector3(x - h.lx, y - h.y, z - h.lz).applyQuaternion(turn);
-      const I = list ? null : places.plans[h.plan]; for (let p = 0; p < n; p++) { let mx, my, mz, stuff; if (list) { ({ x: mx, y: my, z: mz } = list[p].mid); stuff = WOOD; const t = live?.things[p]; if (t) { mx = t.x - h.lx; my = t.y - h.y; mz = t.z - h.lz; } } else { if (live?.gone[p]) { const t = live.things[p]; if (!t) continue; a.set(t.x - h.lx, t.y - h.y, t.z - h.lz).applyQuaternion(turn); mx = a.x; my = a.y; mz = a.z; } else { mx = I.mid[p * 3]; my = I.mid[p * 3 + 1]; mz = I.mid[p * 3 + 2]; } stuff = I.stuff[p]; } const d = Math.hypot(mx - p0.x, my - p0.y, mz - p0.z); if (d > r) continue; const f = power * (1 - (d / r) ** 2 * 0.8) * (stuff === STRAW ? straw : 1), hard = list ? 0.35 + list[p].half.reduce((m, v) => m * v, 8) * (list[p].stuff === ROCK ? 9 : 1) : live?.gone[p] ? 0.3 : HARD[stuff] * (0.8 + ((p * 7919) % 97) / 240); if (f > hard) hits.push([p, d, f / hard, mx, my, mz]); }
+      const I = list ? null : places.plans[h.plan]; for (let p = 0; p < n; p++) { let mx, my, mz, stuff; if (list) { ({ x: mx, y: my, z: mz } = list[p].mid); stuff = WOOD; const t = live?.things[p]; if (t) { mx = t.x - h.lx; my = t.y - h.y; mz = t.z - h.lz; } } else { if (live?.gone[p]) { const t = live.things[p]; if (!t) continue; a.set(t.x - h.lx, t.y - h.y, t.z - h.lz).applyQuaternion(turn); mx = a.x; my = a.y; mz = a.z; } else { mx = I.mid[p * 3]; my = I.mid[p * 3 + 1]; mz = I.mid[p * 3 + 2]; } stuff = I.stuff[p]; } const whole = I && !live?.gone[p] && stuff === ROCK, near = (v, k) => (whole ? Math.max(0, Math.abs(v) - I.half[p * 3 + k] * 0.8) : v), d = Math.hypot(near(mx - p0.x, 0), near(my - p0.y, 1), near(mz - p0.z, 2)); if (d > r) continue; const f = power * (1 - (d / r) ** 2 * 0.8) * (stuff === STRAW ? straw : 1), hard = list ? 0.35 + list[p].half.reduce((m, v) => m * v, 8) * (list[p].stuff === ROCK ? 9 : 1) : live?.gone[p] ? 0.3 : HARD[stuff] * (0.8 + ((p * 7919) % 97) / 240); if (f > hard) hits.push([p, d, f / hard, mx, my, mz]); }
       if (!hits.length) continue; live ??= this.open(h); if (!live) continue; hits.sort((i, j) => i[1] - j[1]);
-      hits.slice(0, most).forEach(([p, d, f, mx, my, mz], n) => { const k = Math.min(9, 1.4 * f) * out / Math.max(0.5, d); a.set((mx - p0.x) * k, (my - p0.y) * k * 0.7, (mz - p0.z) * k).applyQuaternion(h.q); const g = 0.55 + Math.random() * 0.6, go = [a.x * 0.8 + vx * g, a.y * 0.6 + vy * g + Math.random() * 1.2 * out, a.z * 0.8 + vz * g, 3 + f]; if (n < AT_ONCE || live.gone[p]) this.loosen(live, p, ...go); else if (!live.wave.some((w) => w[0] === p)) live.wave.push([p, go]); did++; });
+      hits.slice(0, most).forEach(([p, d, f, mx, my, mz], n) => { const l = Math.hypot(mx - p0.x, my - p0.y, mz - p0.z), k = Math.min(9, 1.4 * f) * out / Math.max(0.5, l) / (1 + (live.plan?.size[p] ?? 0) * 0.35); a.set((mx - p0.x) * k, (my - p0.y) * k * 0.7, (mz - p0.z) * k).applyQuaternion(h.q); const g = 0.55 + Math.random() * 0.6, go = [a.x * 0.8 + vx * g, a.y * 0.6 + vy * g + Math.random() * 1.2 * out, a.z * 0.8 + vz * g, 3 + f]; if (n < AT_ONCE || live.gone[p]) this.loosen(live, p, ...go); else if (!live.wave.some((w) => w[0] === p)) live.wave.push([p, go]); did++; });
       if (!list) { this.burst(x, y, z, h, hits.length); live.check = 0.06; this.weigh(live); }
     }
     return did;

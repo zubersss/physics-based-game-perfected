@@ -22,6 +22,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #enter { padding: 14px 28px; border-radius: 28px; background: var(--ink); color: #221d10; font-size: 19px; font-weight: 700; }
 
 /* The controls: a pad, a slider and four buttons round them, all in the corner. */
+#words p { position: fixed; left: 0; top: 0; z-index: 2; margin: 0; max-width: 190px; padding: 3px 9px 4px; border-radius: 9px; background: rgb(28 24 16 / .62); color: #f6ecd2; font: 500 14px/1.25 'Alegreya Sans', system-ui, sans-serif; text-align: center; pointer-events: none; opacity: 0; will-change: transform; }
 #hands { position: fixed; z-index: 4; right: var(--r); bottom: var(--b); width: 258px; height: 204px; pointer-events: none; transition: opacity .5s; }
 #hands.calm { opacity: .62; }
 #hands > * { position: absolute; pointer-events: auto; touch-action: none; padding: 0; color: var(--ink); background: rgb(29 26 18 / .46); border: 1.5px solid rgb(243 234 214 / .34); }

@@ -88,13 +88,18 @@ class Town:
                 for u in (-5.8, 5.9, 5.2): self.put(h, u, .45, CASK, u * 40)
             if k == STALL:                                            # goods on the board, more behind and before it
                 top = .95; s = int(r.integers(4))
-                for u in (-1.05, -.4, .35, 1.0):
-                    if s == 0:
-                        self.put(h, u, -.75, BASKET, u * 50, 1.05, top)
-                        for a in range(4): self.put(h, u + .11 * math.cos(a * 1.7), -.75 + .11 * math.sin(a * 1.7), APPLE, a * 70, 1.15, top + .13)
-                    if s == 1: self.put(h, u, -.75 + .1 * math.sin(u * 9), VASE if abs(u) > .5 else JUG, u * 77, .9, top)
-                    if s == 2: self.put(h, u, -.75, TRAY if abs(u) > .5 else BUCKET, u * 77, .8, top)
-                    if s == 3: self.put(h, u, -.75, BASKET if u > 0 else VASE, u * 77, 1.0, top)
+                heap = lambda u, v, z, n, k=1.15: [self.put(h, u + (.085 if a < 5 else .045) * math.cos(a * 1.26 + u), v + (.085 if a < 5 else .045) * math.sin(a * 1.26 + u), APPLE, a * 70, k, z + (.075 if a >= 5 else 0)) for a in range(n)]
+                if s == 0:                                            # fruit, heaped in baskets and loose along the front
+                    for u in (-1.1, -.38, .34, 1.06): self.put(h, u, -.90, BASKET, u * 50, 1.1, top); heap(u, -.90, top + .13, 7)
+                    for u in (-.74, .70): heap(u, -.56, top, 7)
+                if s == 1:                                            # pots, tall ones behind
+                    for i, u in enumerate((-1.15, -.72, -.25, .2, .66, 1.12)): self.put(h, u, -.92, VASE, u * 77, (1.05, .85, 1.15, .9, 1.1, .8)[i], top); self.put(h, u + .2, -.55, JUG if i % 2 else VASE, u * 131, (.55, .95, .5, 1.05, .6, .9)[i], top)
+                if s == 2:                                            # wicker and staved ware, stacked
+                    for i, u in enumerate((-1.05, -.35, .38, 1.05)):
+                        if i % 2: [self.put(h, u, -.78, TRAY, u * 50 + j * 14, 1.25 - .1 * j, top + .10 * j) for j in range(3)]
+                        else: self.put(h, u, -.90, BUCKET, u * 77, .8, top); self.put(h, u + .3, -.55, BASKET, u * 40, .85, top)
+                if s == 3:                                            # toys, lamps and a few jugs
+                    for i, u in enumerate((-1.1, -.68, -.2, .26, .72, 1.14)): self.put(h, u, -.90, LANTERN if i % 2 else STATUE, 20 + u * 60, .72 if i % 2 else 1.25, top); self.put(h, u + .12, -.54, STATUE if i % 3 else JUG, -30 + u * 90, .85, top)
                 self.put(h, -1.25, -.05, CRATE, 90, .9); self.put(h, 1.2, 0, BASKET, 0, 1.6)
                 if s != 1:
                     for a in range(5): self.put(h, 1.2 + .15 * math.cos(a * 1.3), .15 * math.sin(a * 1.3), APPLE, a * 70, 1.2, .20)

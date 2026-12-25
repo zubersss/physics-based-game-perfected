@@ -12,6 +12,7 @@ import bpy, numpy as np
 from PIL import Image
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from gaits import MORE, STRIDE, HOOF, pose, bird
 WORK, SRC = "assets/raw/work/", sys.argv[1]
 TILES = ["stag_body", "stag_head", "antlers", "doe_body", "doe_head", "rabbit", "fur", "hen", "raven", "eye"]
 # object: picture tile (by material name where one object uses several); clips are (action, first, last, every nth frame)
@@ -57,7 +58,7 @@ for kind, K in KINDS.items():
                 if g.group < len(names) and names[g.group] in bones: w[i, bones.index(names[g.group])] += g.weight
         w[w.sum(1) < 1e-6, 0] = 1; w /= w.sum(1, keepdims=True); t = TILES.index(K["parts"][o.name]); uv = (np.clip(uv, .004, .996) * [1, 1]); uv = np.stack([(t % 4 + uv[..., 0]) / 4, (t // 4 + 1 - uv[..., 1]) / 4], -1); co.append(v); F.append(T + at); U.append(uv); W.append(w); at += n
     co, F, U, W = map(np.concatenate, (co, F, U, W)); arm.data.pose_position = "POSE"; ext = np.ptp(co, 0); scale = K["long"] / ext[1] if "long" in K else K["wide"] / ext[0] if "wide" in K else K["tall"] / ext[2]; low = co[:, 2].min(); mid = (co.max(0) + co.min(0)) / 2; print(kind, "size", ext.round(2), "scale", round(scale, 4), "bones", len(bones), flush=True)
-    base = np.diag([scale, scale, scale, 1.]); base[:3, 3] = [-mid[0] * scale, -mid[1] * scale, -low * scale]; C = G @ base; Ci = np.linalg.inv(C); p = co @ C[:3, :3].T + C[:3, 3]
+    base = np.diag([scale, scale, scale, 1.]); base[:3, 3] = [-mid[0] * scale, -mid[1] * scale, -low * scale]; C = (np.diag([-1., 1, -1, 1]) if kind == "raven" else np.eye(4)) @ G @ base; Ci = np.linalg.inv(C); p = co @ C[:3, :3].T + C[:3, 3]
     # movements
     clips = {}; act = arm.animation_data or arm.animation_data_create()
     for name, (a, f0, f1, step) in K["clips"].items():
@@ -69,6 +70,23 @@ for kind, K in KINDS.items():
             for j, b in enumerate(bones): m[j] = (C @ A @ np.array(arm.pose.bones[b].matrix) @ np.linalg.inv(np.array(arm.data.bones[b].matrix_local)) @ np.linalg.inv(A) @ Ci)[:3]
             fr.append(m)
         rows.append(np.array(fr)); clips[name] = [start, len(fr), round(24 / step, 3)]
+    skin = lambda: np.array([(C @ A @ np.array(arm.pose.bones[b].matrix) @ np.linalg.inv(np.array(arm.data.bones[b].matrix_local)) @ np.linalg.inv(A) @ Ci)[:3] for b in bones])
+    still, f0, how, more = MORE[kind]; x = bpy.data.actions[still]; act.action = x
+    if hasattr(act, "action_slot") and x.slots: act.action_slot = x.slots[0]
+    S.frame_set(f0); bpy.context.view_layer.update(); base = {b.name: b.matrix.copy() for b in arm.pose.bones}; act.action = None; tails = {S_: arm.pose.bones[f"Leg_{S_}.002"].tail.copy() for S_ in "LR"} if kind == "hen" else None; tip = lambda b: (C @ A @ np.append(np.array(base[b].translation), 1))[:3]
+    for name, (n, fps) in more.items():
+        start = sum(len(r) for r in rows); fr = []
+        for f in range(n):
+            t = f / (n - 1) if name in ("kneel", "rise") else f / n; m = np.zeros((40, 3, 4), np.float32)
+            if kind == "raven": m[:len(bones)] = bird(skin(), bones, how(name, t), tip("Bone.003"), tip("ROOT"))
+            else:
+                P, hoof = how(name, t)
+                for c in (c if c in base else c.replace("Fron", "Front") for c in changed) if f else (): arm.pose.bones[c].matrix = base[c]
+                changed = [*P, *(HOOF.values() if hoof else ()), *([f"Finger{q_}_{S_}" for q_ in "1234" for S_ in "LR"] if kind == "hen" else ())]; pose(arm, base, P, hoof, bpy.context.view_layer.update, tails); m[:len(bones)] = skin()
+            fr.append(m)
+        for c in (c if c in base else c.replace("Fron", "Front") for c in changed) if kind != "raven" else (): arm.pose.bones[c].matrix = base[c]
+        bpy.context.view_layer.update(); rows.append(np.array(fr)); clips[name] = [start, n, fps]
+    if "walk" in more: gait = round(STRIDE * scale, 3)
     for L, want in enumerate(K["levels"]):
         me = bpy.data.meshes.new("x"); me.from_pydata(p.tolist(), [], F.tolist()); u = me.uv_layers.new(); u.data.foreach_set("uv", U.reshape(-1)); o = bpy.data.objects.new("x", me); S.collection.objects.link(o)
         if want < len(F): m = o.modifiers.new("d", "DECIMATE"); m.ratio = want / len(F); m.use_collapse_triangulate = True; m.delimit = {"UV"}
@@ -79,5 +97,5 @@ for kind, K in KINDS.items():
         for k in range(3): np.add.at(N, key[T[:, k]], fn)
         N = N[key]; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12; ao = shade(v, T, N); k_ = np.concatenate([T.reshape(-1, 1), np.round(uv.reshape(-1, 2) * 16384).astype(int)], 1); _, first, inv = np.unique(k_, axis=0, return_index=True, return_inverse=True); s = T.reshape(-1)[first]; top = np.argsort(-ww[s], 1)[:, :4]; w4 = np.take_along_axis(ww[s], top, 1); w4 /= w4.sum(1, keepdims=True); w4 = np.round(w4 * 255).astype(int); w4[:, 0] += 255 - w4.sum(1)
         out |= {f"{kind}_{L}.p": v[s].astype("<f4"), f"{kind}_{L}.n": np.concatenate([N[s] * 127, ao[s, None] * 127], 1).round().astype("i1"), f"{kind}_{L}.u": uv.reshape(-1, 2)[first].astype("<f4"), f"{kind}_{L}.j": top.astype("u1"), f"{kind}_{L}.w": w4.astype("u1"), f"{kind}_{L}.i": inv.ravel().astype("<u2")}; print(f"  level {L}: {len(T)} triangles, {len(s)} points", flush=True)
-    info["kinds"][kind] = dict(clips=clips, bones=len(bones), size=np.round(np.ptp(p, 0), 3).tolist())
+    info["kinds"][kind] = dict(clips=clips, stride=gait if kind in ("stag", "doe") else 0, bones=len(bones), size=np.round(np.ptp(p, 0), 3).tolist())
 sheet.save(WORK + "animals_c.png"); poses = np.concatenate(rows); out["poses"] = poses.reshape(len(poses), 120, 4).astype("<f2"); info["frames"] = len(poses); np.savez(WORK + "animals.npz", **out); json.dump(info, open(WORK + "animals.json", "w")); print("frames", len(poses), out["poses"].nbytes // 1024, "KB")

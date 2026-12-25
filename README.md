@@ -15,6 +15,12 @@ A physics sandbox for the phone browser. You are a green-robed magus who command
 
 The autumn map is 10.24 km across: a walled city (Aldermoor), three towns, 11 hamlets, 36 streams, 156 cliffs. Only the half kilometre around you is in memory. Each map is its own folder under `public/maps/`, picked in Settings, one loaded at a time. The other maps are named there but not built. Settings also has a list of places to go to.
 
+## The people and the animals
+
+People belong to a household and a trade, and fill their day themselves. In the morning they fetch water, sweep and feed the hens; by day they hammer, saw, chop, dig, rake, knead, sew, keep a stall or shop at one; at sunset there is a fiddle and dancing; at night they go in. Couples meet, walk hand in hand, kiss and sometimes quarrel. Children play tag and trail after the magus. Come close and you hear a line of what they say. Break something and they run; put it right and they thank you.
+
+Deer live in herds that feed, drink, lie down and keep one head up. Stags spar and call, fawns stay by their mothers. Rabbits play, hens lead chicks and come to corn, ravens sit on roofs and squabble. They are wary first and run when you come too near.
+
 ## Playing
 
 - **Left thumb** moves. Push further to run.
@@ -52,9 +58,11 @@ After `npm run build`:
 | `node tools/checks/touch.mjs` | real fingers on every control, alone and together |
 | `node tools/check.mjs eval .cache/check tools/checks/lead.js` | each power can be steered every way, lifted, used and let go |
 | `node tools/check.mjs eval .cache/check tools/checks/powers.js` | what each power promises: things fall, break, freeze, return |
+| `node tools/check.mjs eval .cache/check tools/checks/towns.js` | every kind of town building breaks when struck and comes back whole |
+| `node tools/check.mjs eval .cache/check tools/checks/people.js` | people take up every trade, court, talk, flee and sleep; herds and hens live their day |
 | `node tools/check.mjs eval .cache/check tools/checks/counts.js` | draw calls and triangles all over the map |
 
-`SHARE=0/3` in front runs a third of `quick`, `powers.js`, `lead.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
+`SHARE=0/3` in front runs a third of `quick`, `powers.js`, `lead.js`, `people.js`, `towns.js` or `counts.js`, so three can run side by side. They use a software graphics chip, so they say nothing about phone speed. Only the phone can.
 
 ## Where things are
 
@@ -66,7 +74,9 @@ After `npm run build`:
 | `src/world/light.js`, `hours.js`, `shadows.js` | Sun, baked light, haze, the hours of the day, shadows |
 | `src/world/land.js`, `trees.js`, `grass.js`, `water.js`, `places.js` | Ground and stones, trees, ground cover, streams, houses and cliffs |
 | `src/sim/` | Wind, grass, water, leaves and dust, on the graphics chip |
-| `src/people/` | The magus, villagers and animals, and how they move |
+| `src/people/magus.js`, `people.js`, `pose.js` | The magus, and how bodies move and are drawn |
+| `src/people/town.js`, `person.js`, `paths.js`, `folk.js`, `words.js` | Where there is work and company, what a person does with a day, how they find the way, what they say |
+| `src/people/wild.js`, `animals.js` | What animals do with theirs |
 | `src/powers/` | The six powers: `lead.js` what the pad steers, `spells.js` the strokes, `powers.js` how the world answers; how houses and trees break, rigid bodies |
 | `src/input/thumbs.js`, `src/ui/` | Thumbs, the corner controls, Settings |
 | `src/speedtest/` | Timing on the real map, results panel |
@@ -79,11 +89,11 @@ The quick test draws the first view off-screen as fast as the graphics chip allo
 
 If frames start to come late, the game draws a little more coarsely (from 70% of the lines down to 50% at most) and goes back when there is room.
 
-### Counted in 480 views over the whole map
+### Counted in 640 views over the whole map, with everyone out of doors
 
 | | Highest | On a frame that redraws shadows | Limit |
 |---|---|---|---|
-| Draw calls | 118 | 147 | 200 |
-| Triangles | about 597,000 | about 890,000 | 1,000,000 |
+| Draw calls | 124 | 155 | 200 |
+| Triangles | about 650,000 | about 890,000 | 1,000,000 |
 
-First load: about 130 MB of 150 MB.
+First load: 159 MB. There is no fixed limit on it any more: what the phone's memory can hold decides, and that has not been measured yet.

@@ -5,6 +5,7 @@ from blend import *
 
 PH = f"{RAW}/polyhaven"
 PROPS = ["wooden_barrels_01", "wooden_bucket_01", "wicker_basket_01", "wicker_basket_02", "wooden_crate_02", "wooden_ladder", "wooden_lantern_01", "spinning_wheel_01", "wooden_stool_01", "wooden_table_02", "tree_stump_01", "wooden_axe", "wooden_broom", "jug_01", "stone_fire_pit", "dead_tree_trunk_02", "bark_debris_01", "painted_wooden_bench", "horse_statue_01", "ceramic_vase_01", "food_apple_01", "wine_barrel_01"]
+HANDS = ["wooden_hammer_01", "handsaw_wood", "rusted_spade_01", "Ukulele_01", "wooden_bowl_02"]              # carried, not standing about
 CLIFF = [("namaqualand_cliff_02", "LOD3"), ("namaqualand_cliff_01", "LOD3")]
 
 
@@ -36,7 +37,8 @@ def gather(name, tris, want):
 
 
 sc = fresh()
-for file, items, tris in (("props", [(p, {"wooden_barrels_01": "barrel01", "bark_debris_01": "a_LOD3"}.get(p, "")) for p in PROPS], (1400, 420, 140, 48)), ("cliff", CLIFF, (14000, 5200, 1900, 600))):
+for file, items, tris in (("props", [(p, {"wooden_barrels_01": "barrel01", "bark_debris_01": "a_LOD3"}.get(p, "")) for p in PROPS], (1400, 420, 140, 48)), ("cliff", CLIFF, (14000, 5200, 1900, 600)), ("hands", [(h, "") for h in HANDS], (1100, 420, 140, 48))):
+    if len(sys.argv) > 1 and file not in sys.argv[1:]: continue
     res, info = {}, []
     for k, (name, key) in enumerate(items):
         lv = gather(name, tris if file == "cliff" or name not in ("spinning_wheel_01", "stone_fire_pit", "wooden_ladder") else tuple(t * 2 for t in tris), lambda n: key in n and "bung" not in n and "stash" not in n and "bristles" not in n.lower().replace("wooden_broom_bristles", "") and not (name == "dead_tree_trunk_02" and "LOD3" not in n))
