@@ -2,7 +2,6 @@
 import { saturate, timeProcessor, phoneFacts, battery, refreshMs, median, percentile, TIMES, Stopped } from './measure.js';
 import { LIMITS } from '../engine/stage.js';
 import { detail, RUNGS, FIRST } from '../engine/detail.js';
-import { POWERS } from '../powers/powers.js';
 
 // The rungs that are timed, and the one on which the parts are left out in turn.
 const TIMED = [2, FIRST, 6, 8, 10, 12, 14, 16, 17], PARTS = 8;
@@ -24,6 +23,9 @@ const NOTE = 'magus-room', noteRoom = (out) => { try { if (out) localStorage.set
 // A memory test the page did not live to finish.
 export const cutShort = () => { try { const q = JSON.parse(localStorage.getItem(NOTE) ?? 'null'); noteRoom(null); return q && { ...q, ended: 'the phone closed the page' }; } catch { return null; } };
 
+// What he casts on the long walk: something of every power, nothing that takes him away.
+const ROUND = [['wind', 'gust'], ['gravity', 'heavier'], ['storm', 'lightning'], ['water', 'serpent'], ['time', 'back'], ['wind', 'twister'], ['storm', 'strike'], ['gravity', 'lighter'], ['water', 'wave'], ['storm', 'ball'], ['space', 'endless'], ['wind', 'river'], ['time', 'stop'], ['time', 'stop'], ['water', 'freeze']];
+
 export class SpeedTest {
   constructor(stage, game, pacer) { this.stage = stage; this.game = game; this.pacer = pacer; }
   // Draw as this rung does, whatever the governor has in mind.
@@ -43,7 +45,7 @@ export class SpeedTest {
     return (dt) => {
       t += dt; const p = here(...ring[i]), d = Math.hypot(p.x - me.pos.x, p.z - me.pos.z); stuck = d > near - 0.02 ? stuck + dt : 0; near = Math.min(near, d); if (d < 2.5 || stuck > 3) { i = (i + 1) % ring.length; near = 1e9; stuck = 0; }
       const want = Math.atan2(-(p.x - me.pos.x), -(p.z - me.pos.z)) + Math.sin(t * 0.7) * 0.35, by = Math.atan2(Math.sin(want - me.tYaw), Math.cos(want - me.tYaw)); me.tYaw += by * Math.min(1, dt * 1.2);
-      if (spells && t > next) { next = t + 5; const { powers } = this.game, w = this.stage.canvas.clientWidth, h = this.stage.canvas.clientHeight; powers.choose(POWERS[[0, 4, 1, 5, 2, 0, 1][turn++ % 7]].id); powers.cast(w * (0.35 + Math.random() * 0.3), h * (0.42 + Math.random() * 0.16)); powers.release(); }
+      if (spells && t > next) { const { powers } = this.game; if (powers.on) { powers.unpress(); powers.release(); next = t + 3.5; } else { next = t + 1.5; const [power, deed] = ROUND[turn++ % ROUND.length]; powers.choose(power); powers.press(deed); } }
       this.game.step(dt, { x: 0, y: i % 3 === 2 ? -1 : -0.6, look: { x: 0, y: 0 } });
     };
   }
@@ -95,8 +97,8 @@ export class SpeedTest {
   async havoc(signal) {
     const { valley, walker, game } = this, { powers } = game, p = valley.home; let h = null, near = 1e9; for (const q of valley.places.homes) { const at = valley.where({ x: q.lx, z: q.lz }), d = Math.hypot(at.x - p.x, at.z - p.z); if (q.plan !== 5 && d < near) { near = d; h = { ...at, y: q.y, q }; } }
     walker.home({ x: h.x + 4, z: h.z + 16, yaw: 0.2, pitch: -0.04 }); valley.update(0, true); const still = { x: 0, y: 0, look: { x: 0, y: 0 } }; for (let i = 0; i < 5; i++) game.step(1 / 30, still);
-    const blow = { x: h.q.lx, y: h.q.y + 2.4, z: h.q.lz, d: { x: 0, y: 0, z: -1 }, what: { kind: 'house', of: h.q } }, t = performance.now(); powers.crush(blow); const first = performance.now() - t; powers.choose('wind'); powers.begin(this.stage.canvas.clientWidth * 0.5, this.stage.canvas.clientHeight * 0.55);
-    const run = await timeProcessor(() => game.step(1 / 30, still), { signal }); powers.end(); return { ...run, blow: +first.toFixed(1), pieces: powers.bodies.things.length };
+    const blow = { x: h.q.lx, y: h.q.y + 2.4, z: h.q.lz, d: { x: 0, y: 0, z: -1 }, what: { kind: 'house', of: h.q } }, t = performance.now(); powers.crush(blow); const first = performance.now() - t; powers.choose('wind'); powers.press('twister');
+    const run = await timeProcessor(() => game.step(1 / 30, still), { signal }); powers.unpress(); return { ...run, blow: +first.toFixed(1), pieces: powers.bodies.things.length };
   }
 
   // --- the fifteen-minute test ----------------------------------------------

@@ -8,6 +8,7 @@ import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
 import { buildTreeShadows } from './shadows.js';
 import { buildGrass, buildFallen } from './grass.js';
+import { sowing } from './scatter.js';
 import { buildWater } from './water.js';
 import { buildPlaces } from './places.js';
 import { Hours } from './hours.js';
@@ -44,7 +45,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
       if (moved) { lx = x; lz = z; trees.pick(x, z); stones.pick(x, z); places.pick(x, z); water.pick(x, z, force); it.solids.gather(x, z); stream.pick(x, z, stones, force || fresh); if (force || fresh || (tick++ & 3) === 0) bits.pick(trees.close, water.reaches); }
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
       it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
-      grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
+      sowing.until = performance.now() + 5; grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
       hours.update(dt); light.follow(camera, force || fresh || hours.moved); hours.moved = false;
     },
     // Runs the live air, grass, water and flying bits on the graphics chip.

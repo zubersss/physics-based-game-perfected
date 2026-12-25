@@ -88,7 +88,7 @@ if (mode === 'shot') {
   if (process.env.SAY) console.log(JSON.stringify(await page.evaluate(process.env.SAY)));
 } else if (mode === 'eval') {
   await page.evaluate(() => __magus.pacer.stop());
-  console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[4], 'utf8')), null, 1));
+  const said = await page.evaluate(await readFile(process.argv[4], 'utf8')); console.log(JSON.stringify(said, null, 1)); if (said?.result && said.result !== 'all passed') problems.push(`error: ${said.result}`);
   await page.screenshot({ path: join(out, (process.argv[5] ?? 'eval') + '.png'), timeout: 20_000, fullPage: true });
 } else if (mode === 'scene') {
   await page.evaluate(() => __magus.pacer.stop());
@@ -117,8 +117,10 @@ if (mode === 'shot') {
   await page.waitForSelector('#panel:not([hidden])', { timeout: 400_000 }).catch(async () => console.log('timed out at:', await page.textContent('#run-name').catch((e) => e.message.split('\n')[0])));
   const run = await page.evaluate(() => __magus.panel.results.at(-1) ?? { failed: __magus.panel.failed });
   if (run.phone) { run.phone.features = run.phone.features?.length; }
-  console.log(at(), JSON.stringify(run));
+  console.log(at(), JSON.stringify(run)); if (run.failed) problems.push(`error: the test stopped: ${run.failed}`);
   await page.screenshot({ path: join(out, `${mode}.png`) });
 }
 console.log(problems.length ? [...new Set(problems)].slice(0, 12).join('\n') : 'no errors or warnings');
 await browser.close(); server.close();
+// Anything that went wrong shows in the exit code too, but for the outside sites it may not reach.
+if (problems.some((p) => /^(crash|error)/.test(p) && !/ERR_FAILED/.test(p))) process.exit(1);

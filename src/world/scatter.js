@@ -7,6 +7,9 @@ import { bend } from './bend.js';
 export const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera();
 
+// When this frame's sowing has to stop.
+export const sowing = { until: 0 };
+
 export class Scatter {
   // make(r, x0, z0, size, out) pushes `stride` numbers a piece; number `scaleAt` is its size.
   constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1, room }) {
@@ -49,8 +52,9 @@ export class Scatter {
       }
     };
     round(0, 0); if (bend.focus) round(bend.fx * bend.all, bend.fz * bend.all); seen.sort((a, b) => a[0] - b[0]);
-    // New squares are sown a few milliseconds' worth at a time, the nearest first.
-    let n = 0; const until = performance.now() + 5; this.late = false;
+    // New squares are sown a few milliseconds' worth at a time, the nearest first;
+    // all that grows shares those milliseconds.
+    let n = 0; const until = Math.max(sowing.until, performance.now() + 1); this.late = false;
     for (const [d, i, j] of seen) {
       if (!this.tiles.has((i + this.ci) * 65536 + j + this.cj) && performance.now() > until) { this.late = true; continue; }
       const t = this.square(i, j), near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;

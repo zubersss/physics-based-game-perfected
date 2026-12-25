@@ -21,13 +21,13 @@ export class Stream {
 
   // Works out the run of the water in the square around a place.
   pick(x, z, stones, force = false) {
-    if (!force && Math.hypot(x - this.x, z - this.z) < 4) return; this.x = x; this.z = z; const { run, high, ground } = this, R = SIZE / 2, near = new Float32Array(N * N).fill(1e9), at = (i, j) => (((j % N) + N) % N) * N + (((i % N) + N) % N); run.fill(0); high.fill(-1e3); this.wet = false;
+    if (!force && Math.hypot(x - this.x, z - this.z) < 4) return; this.x = x; this.z = z; const { run, high, ground } = this, R = SIZE / 2, near = (this.near ??= new Float32Array(N * N)).fill(1e9), at = (i, j) => (j & (N - 1)) * N + (i & (N - 1)); run.fill(0); high.fill(-1e3); this.wet = false;
     for (const L of ground.atlas.rivers) for (let k = 0, n = L.length / 4; k + 1 < n; k++) {
       const ax = L[k * 4] - ground.ox, az = L[k * 4 + 1] - ground.oz, bx = L[k * 4 + 4] - ground.ox, bz = L[k * 4 + 5] - ground.oz; if (Math.min(Math.abs(ax - x), Math.abs(bx - x)) > R + 5 || Math.min(Math.abs(az - z), Math.abs(bz - z)) > R + 5) continue; this.wet = true;
-      const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, half = L[k * 4 + 2], y = L[k * 4 + 3], y2 = L[k * 4 + 7], steep = Math.max(0, y - y2) / l, speed = Math.min(2.6, 0.95 / Math.max(half, 0.8) + 0.22 + steep * 5), steps = Math.max(1, Math.round(l / 0.45)), reach = half + 1.3, r = Math.ceil(reach / CELL);
+      const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, half = L[k * 4 + 2], ux = dx / l, uz = dz / l, y = L[k * 4 + 3], y2 = L[k * 4 + 7], steep = Math.max(0, y - y2) / l, speed = Math.min(2.6, 0.95 / Math.max(half, 0.8) + 0.22 + steep * 5), steps = Math.max(1, Math.round(l / 0.45)), reach = half + 1.3, far = reach * reach, r = Math.ceil(reach / CELL);
       for (let s = 0; s < steps; s++) {
         const px = ax + dx * s / steps, pz = az + dz * s / steps, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL), lv = y + (y2 - y) * s / steps;
-        for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = (ci + i + 0.5) * CELL, Z = (cj + j + 0.5) * CELL, d = Math.hypot(X - px, Z - pz); if (d > reach || Math.abs(X - x) > R || Math.abs(Z - z) > R) continue; const o = at(ci + i, cj + j); if (d >= near[o]) continue; near[o] = d; const v = speed * Math.max(0.12, 1 - (d / reach) ** 2); run[o * 4] = dx / l * v; run[o * 4 + 1] = dz / l * v; run[o * 4 + 2] = 1; run[o * 4 + 3] = Math.min(1, steep * 2.2); high[o] = lv; }
+        for (let j = -r; j <= r; j++) { const Z = (cj + j + 0.5) * CELL, b = Z - pz; if (Math.abs(Z - z) > R) continue; for (let i = -r; i <= r; i++) { const X = (ci + i + 0.5) * CELL, a = X - px, d = a * a + b * b; if (d > far || Math.abs(X - x) > R) continue; const o = at(ci + i, cj + j); if (d >= near[o]) continue; near[o] = d; const v = speed * Math.max(0.12, 1 - d / far); run[o * 4] = ux * v; run[o * 4 + 1] = uz * v; run[o * 4 + 2] = 1; run[o * 4 + 3] = Math.min(1, steep * 2.2); high[o] = lv; } }
       }
     }
     // Water parts round a stone just as it would round a post.
