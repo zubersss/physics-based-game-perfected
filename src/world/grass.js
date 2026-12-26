@@ -18,11 +18,14 @@ const TRIM = [
 ];
 
 export function buildGrass(stage, V, land, wind) {
+  const cover = new Float64Array(5);
   const field = new Scatter({ rows: 3, reach: 78, most: 26000, room: RICHEST.grass[1], height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 380; n++) {
       const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), d = r(), e = r();
-      const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5) continue;
-      const litter = land.litter(x, z), meadow = land.meadow(x, z), shade = land.canopy(x, z);
+      land.coverAt(x, z, cover);
+      const edge = cover[0];
+      if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || cover[4] > 0.12 + b * b * 0.5) continue;
+      const litter = cover[1], meadow = cover[2], shade = cover[3];
       if (d < litter * 1.05) continue;                                  // leaf litter keeps the grass thin
       const lush = Math.min(1, edge / 6) * 0.35 + 0.65;
       const kind = b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
@@ -64,10 +67,13 @@ const stand = (b, t) => A.xyz.add(across.mul(q.x.mul(size))).add(stem(vec3(0, 1,
 
 // Fallen leaves, lying where the wind has not yet been.
 export function buildFallen(stage, V, land, wind) {
+  const cover = new Float64Array(5);
   const field = new Scatter({ reach: 46, most: 9000, room: RICHEST.fallen[1], full: 9, fall: 1.5, swell: 0.42, seed: 77, height: land.height, make(r, x0, z0, size, out) {
     for (let n = 0; n < 420; n++) {
-      const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35) continue;
-      if (a > (wet ? 0.3 : 0.07 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.24)) continue;
+      const x = x0 + r() * size, z = z0 + r() * size, a = r(), b = r(), c = r(), d = r();
+      land.coverAt(x, z, cover);
+      const edge = cover[0], wet = edge < 0; if (edge < -0.35) continue;
+      if (a > (wet ? 0.3 : 0.07 + Math.max(cover[1], cover[4] * 0.55) * 0.7 + cover[3] * 0.24)) continue;
       const y = wet ? land.level(x, z) + 0.012 : land.height(x, z) + 0.015 + c * c * 0.13;
       out.push(x, y, z, b * 50, 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.25 + d * 0.8, r());
     }

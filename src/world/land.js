@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach } from './light.js';
 import { bend, lies } from './bend.js';
+import { FixedGroup } from './fixed.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
 
@@ -80,7 +81,7 @@ export function buildLand(stage, V, ground) {
   const plots = rings().map((g) => { const o = new THREE.Mesh(g, mat); o.receiveShadow = true; o.castShadow = false; o.frustumCulled = false; o.matrixAutoUpdate = false; o.layers.enable(2); o.name = 'ground'; stage.scene.add(o); return o; });
   const fwd = new THREE.Vector3();
   return {
-    plots, height: ground.height, edge: ground.edge, litter: ground.litter, meadow: ground.meadow, canopy: ground.canopy, worn: ground.worn, get ox() { return ground.ox; }, get oz() { return ground.oz; },
+    plots, height: ground.height, coverAt: ground.coverAt, edge: ground.edge, litter: ground.litter, meadow: ground.meadow, canopy: ground.canopy, worn: ground.worn, get ox() { return ground.ox; }, get oz() { return ground.oz; },
     crag: (x, z) => { const { atlas } = ground, c = atlas.cover(x + ground.ox, z + ground.oz, 3); return c > 0.02 ? c * Math.min(1, Math.hypot(ground.height(x + 1, z) - ground.height(x - 1, z), ground.height(x, z + 1) - ground.height(x, z - 1)) * 0.9) : 0; },
     level: (() => { const W = { d: 0, half: 0, level: 0, drop: 0 }; return (x, z) => ground.atlas.water(x + ground.ox, z + ground.oz, W).level; })(),
     show(camera) {
@@ -93,7 +94,7 @@ export function buildLand(stage, V, ground) {
 // Stones are joined up by neighbourhood: one draw call for each 16 m square.
 const CELL = 16, NEAR = [9, 22, 48];
 export function buildStones(stage, V, ground) {
-  const cells = new Map(), group = new THREE.Group(); group.name = 'stones'; stage.scene.add(group);
+  const cells = new Map(), group = new FixedGroup(); group.name = 'stones'; stage.scene.add(group);
   const uv = varying(attribute('uv', 'vec2')), n0 = attribute('norm', 'vec4'), N = normalize(varying(modelWorldMatrix.mul(vec4(n0.xyz, 0)).xyz)), layer = int(varying(step(0.5, n0.w)).add(0.5));
   const c = texture(V.tex.rock_c, uv).bias(-0.5).depth(layer), d = texture(V.tex.rock_n, uv).depth(layer), P = positionWorld, edge = varying(texture(ground.maps.ground, onWindow(P)).level(0).r.sub(0.5).mul(8)), up = varying(P.y.sub(groundHeight(P)));
   // Wet near the stream's edge and close to the water, dry above.
@@ -101,7 +102,7 @@ export function buildStones(stage, V, ground) {
   const grey = c.rgb.dot(vec3(0.33, 0.45, 0.22));
   const stone = mix(vec3(grey).mul(vec3(1.26, 1.01, 0.82)), c.rgb, 0.45).mul(1.95).mul(wet.mul(0.5).oneMinus());
   const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(1, 0.4, under), air: airLight(P) });
-  const place = (cell) => { for (const o of [cell.mesh, cell.plain]) { o.matrix.makeTranslation(cell.wx - ground.ox, 0, cell.wz - ground.oz); o.matrixWorldNeedsUpdate = true; } };
+  const place = (cell) => { group.placed = false; for (const o of [cell.mesh, cell.plain]) { o.matrix.makeTranslation(cell.wx - ground.ox, 0, cell.wz - ground.oz); o.matrixWorldNeedsUpdate = true; } };
   let waiting = 0;
 
   ground.on('tile', (t) => {

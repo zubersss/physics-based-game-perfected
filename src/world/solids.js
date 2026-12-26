@@ -1,5 +1,11 @@
 // What a body bumps into: trunks, walls, big stones and cliffs near the
 // player. Kept as simple upright shapes and gathered afresh every few steps.
+import { Nearby } from '../powers/nearby.js';
+
+// For radii up to a metre a rotated, expanded box fits inside this square.
+const postRadius = (o) => o.r;
+const boxRadius = (b) => b.hx + b.hz + 1;
+
 export const SLIM = 0.6;                                                        // a trunk thinner than this can be looked past
 
 export class Solids {
@@ -31,17 +37,29 @@ export class Solids {
   }
   // What a ball touches; only things as wide as a wall if `big`.
   hit(x, y, z, r, big = false) {
-    for (const o of this.posts) {
+    // Gather replaces both lists. Reuse their ordered candidates for aim
+    // rays and animal path checks until then. Push still scans in full
+    // because each contact can move the body into the next obstacle.
+    let posts = this.posts, boxes = this.boxes;
+    if (r <= 1 && posts.length >= 16) {
+      if (this.nearPosts?.list !== posts) this.nearPosts = new Nearby(posts, 1, false, postRadius);
+      posts = this.nearPosts.at(x, z, r);
+    }
+    if (r <= 1 && boxes.length >= 16) {
+      if (this.nearBoxes?.list !== boxes) this.nearBoxes = new Nearby(boxes, 1, false, boxRadius);
+      boxes = this.nearBoxes.at(x, z, r);
+    }
+    for (const o of posts) {
       if ((big && o.r < SLIM) || !(y < o.y1 && y > o.y0)) continue;
       const dx = x - o.x, dz = z - o.z, R = o.r + r;
       if (Math.abs(dx) < R && Math.abs(dz) < R && Math.hypot(dx, dz) < R) return o;
     }
-    for (const b of this.boxes) {
+    for (const b of boxes) {
       if (y > b.y1 || y < b.y0) continue;
       const dx = x - b.x, dz = z - b.z;
       if (Math.abs(dx * b.c - dz * b.s) < b.hx + r && Math.abs(dx * b.s + dz * b.c) < b.hz + r) return b;
     }
     return null;
   }
-  shift(dx, dz) { for (const o of [...this.posts, ...this.boxes]) { o.x -= dx; o.z -= dz; } }
+  shift(dx, dz) { this.nearPosts = this.nearBoxes = null; for (const o of [...this.posts, ...this.boxes]) { o.x -= dx; o.z -= dz; } }
 }

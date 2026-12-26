@@ -54,6 +54,19 @@ export class Ground {
     lens.size.value = this.size; this.staging = new Map(); this.sun = [-0.8, 0.585, -0.13]; this.crew = new Crew(2);
     this.canopy = this.reader(this.G, 4, 3, 255); this.litter = this.reader(this.G, 4, 1, 255); this.meadow = this.reader(this.G, 4, 2, 255); this.worn = this.reader(this.S, 4, 3, 204); const e = this.reader(this.G, 4, 0, 255); this.edge = (x, z) => (e(x, z) - 0.5) * 8;
     const h = this.reader(this.H, 1, 0, 1); this.height = (x, z) => (this.has(x, z) ? h(x, z) : this.atlas.coarse(x + this.ox, z + this.oz));
+    const { G, S } = this;
+    // A grass or leaf candidate samples the same four texels for all of
+    // these channels. Keep the arithmetic order of the individual readers.
+    this.coverAt = (x, z, out) => {
+      const u = x / STEP - 0.5, v = z / STEP - 0.5, i = Math.floor(u), j = Math.floor(v);
+      const a = u - i, b = v - j, left = (i & M) * 4, right = ((i + 1) & M) * 4;
+      const top = (j & M) * W * 4, bottom = ((j + 1) & M) * W * 4;
+      for (let k = 0; k < 5; k++) {
+        const A = k === 4 ? S : G, l = left + Math.min(k, 3), r = right + Math.min(k, 3);
+        out[k] = ((A[top + l] * (1 - a) + A[top + r] * a) * (1 - b) + (A[bottom + l] * (1 - a) + A[bottom + r] * a) * b) / (k === 4 ? 204 : 255);
+      }
+      out[0] = (out[0] - 0.5) * 8;
+    };
   }
   on(what, f) { this.listeners[what].push(f); }
   tell(what, ...a) { for (const f of this.listeners[what]) f(...a); }

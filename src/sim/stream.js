@@ -74,7 +74,7 @@ export class Stream {
     }
   }
   // The same for the processor: the surface height here, or null on dry land.
-  surface(x, z) { if (Math.abs(x - this.x) > 31 || Math.abs(z - this.z) > 31) return null; const o = (((Math.floor(z / CELL) % N) + N) % N) * N + (((Math.floor(x / CELL) % N) + N) % N); return this.run[o * 4 + 2] > 0.3 && this.high[o] > this.ground.height(x, z) ? this.high[o] : null; }
+  surface(x, z, height) { if (Math.abs(x - this.x) > 31 || Math.abs(z - this.z) > 31) return null; const o = (((Math.floor(z / CELL) % N) + N) % N) * N + (((Math.floor(x / CELL) % N) + N) % N); return this.run[o * 4 + 2] > 0.3 && this.high[o] > (height ?? this.ground.height(x, z)) ? this.high[o] : null; }
   current(x, z) { const o = (((Math.floor(z / CELL) % N) + N) % N) * N + (((Math.floor(x / CELL) % N) + N) % N); return [this.run[o * 4], this.run[o * 4 + 1]]; }
   // Something strikes the water: `up` metres a second, over `r` metres.
   drop(x, z, r, up, foam = 0) { this.queue.push([x, z, r, up, foam]); }

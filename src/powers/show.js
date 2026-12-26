@@ -6,7 +6,15 @@ import {
 } from 'three/tsl';
 import { surface, placed, airLight, groundHeight, hazeNode, skyAt, day, lens, lamps, inReach } from '../world/light.js';
 
-const RIBBONS = 320, LONG = 26, FORKS = 7200, ICE = 400, RAIN = 3000;
+const RIBBONS = 320, LONG = 26, SEGMENTS = 1800, ICE = 400, RAIN = 3000;
+// A branch always has a multiple of eight segments. Each block uses nine
+// pairs of vertices so adjacent segments share the exact same endpoints.
+const BLOCK = 8, PAIRS = BLOCK + 1, VERTICES = SEGMENTS / BLOCK * PAIRS * 2;
+function send(buffer, count) {
+  buffer.clearUpdateRanges();
+  buffer.addUpdateRange(0, count);
+  buffer.needsUpdate = true;
+}
 export const glass = (out, at, before = null) => { const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = false; m.lights = false; m.fog = false; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.colorNode = vec4(0, 0, 0, 1); m.outputNode = out; if (at) m.positionNode = placed(at, before); return m; };
 export const daylight = () => day.sun.mul(0.09).add(day.skyLight.mul(0.55)); export const noise = (p) => sin(p.x.mul(1.7).add(sin(p.y.mul(2.3)).mul(1.4))).mul(sin(p.y.mul(1.9).add(sin(p.z.mul(1.6)).mul(1.7)))).mul(sin(p.z.mul(2.1).add(sin(p.x.mul(1.3)).mul(1.5))));
 
@@ -22,7 +30,7 @@ export class Show {
   // round it at a distance that goes from r0 to r1.
   buildRibbons() {
     const g = new THREE.InstancedBufferGeometry(), pos = new Float32Array((LONG + 1) * 6), idx = []; for (let i = 0; i <= LONG; i++) { pos.set([i / LONG, -1, 0, i / LONG, 1, 0], i * 6); if (i < LONG) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); } g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
-    const D = this.rows = new Float32Array(RIBBONS * 16), B = new THREE.InstancedInterleavedBuffer(D, 16); B.setUsage(THREE.DynamicDrawUsage); ['ra', 'rb', 'rc', 'rd'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(B, 4, i * 4))); g.instanceCount = 0; this.buffer = B; this.strokes = [];
+    const D = this.rows = new Float32Array(RIBBONS * 16), B = new THREE.InstancedInterleavedBuffer(D, 16); B.setUsage(THREE.StreamDrawUsage); ['ra', 'rb', 'rc', 'rd'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(B, 4, i * 4))); g.instanceCount = 0; this.buffer = B; this.strokes = [];
     const ra = attribute('ra', 'vec4'), rb = attribute('rb', 'vec4'), rc = attribute('rc', 'vec4'), rd = attribute('rd', 'vec4'), s = positionGeometry.x, side = positionGeometry.y, age = ra.w, seed = fract(rd.w).mul(6.2832), head = age.mul(1.3), ax = normalize(rb.xyz.add(vec3(1e-4, 0, 0))), e1 = normalize(cross(ax, select(abs(ax.y).greaterThan(0.8), vec3(1, 0, 0), vec3(0, 1, 0)))), e2 = cross(ax, e1);
     const path = (t) => { const u = clamp(t, 0, 1), f = seed.add(u.mul(rc.z).mul(6.2832)), r = mix(rc.x, rc.y, u); return ra.xyz.add(rb.xyz.mul(u)).add(e1.mul(cos(f)).add(e2.mul(sin(f))).mul(r)); };
     const t = head.sub(float(1).sub(s).mul(0.42)), P = path(t), Q = path(t.add(0.02)).sub(path(t.sub(0.02))), see = cameraPosition.sub(P), wide = normalize(cross(Q.add(vec3(0, 1e-4, 0)), see)), taper = sin(s.mul(Math.PI)).max(0).pow(0.7), at = P.add(wide.mul(side.mul(rc.w).mul(taper)));
@@ -33,7 +41,19 @@ export class Show {
 
   // --- lightning --------------------------------------------------------------
   buildFork() {
-    const g = new THREE.BufferGeometry(), A = this.forkAt = new Float32Array(FORKS * 3), T = this.forkTo = new Float32Array(FORKS * 4), W = this.forkHot = new Float32Array(FORKS), idx = []; for (let i = 0; i + 3 < FORKS; i += 4) idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3); g.setAttribute('position', new THREE.BufferAttribute(A, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('along', new THREE.BufferAttribute(T, 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('heat', new THREE.BufferAttribute(W, 1).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx); g.setDrawRange(0, 0); this.hot = uniform(new THREE.Color(0.75, 0.86, 1.25));
+    const g = new THREE.BufferGeometry(), idx = [];
+    this.forkAt = new Float32Array(VERTICES * 3);
+    this.forkTo = new Float32Array(VERTICES * 4);
+    this.forkHot = new Float32Array(VERTICES);
+    // One workspace per recursion level keeps the parent's path available.
+    this.paths = [129, 17, 17].map((n) => new Float64Array(n * 3));
+    for (let start = 0; start < VERTICES; start += PAIRS * 2) {
+      for (let i = start; i < start + BLOCK * 2; i += 2) idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(this.forkAt, 3).setUsage(THREE.StreamDrawUsage));
+    g.setAttribute('along', new THREE.BufferAttribute(this.forkTo, 4).setUsage(THREE.StreamDrawUsage));
+    g.setAttribute('heat', new THREE.BufferAttribute(this.forkHot, 1).setUsage(THREE.StreamDrawUsage));
+    g.setIndex(idx); g.setDrawRange(0, 0); this.hot = uniform(new THREE.Color(0.75, 0.86, 1.25));
     // A thread of white heat inside a wide blue glow.
     const to = attribute('along', 'vec4'), P = positionGeometry, see = cameraPosition.sub(P), wide = abs(to.w), side = normalize(cross(to.xyz, see)), v = varying(select(to.w.lessThan(0), -1, 1)), heat = varying(attribute('heat', 'float')), w = max(wide, length(see).mul(0.0021));
     return this.put(new THREE.Mesh(g, glass(Fn(() => { const k = abs(v), end = smoothstep(1, 0.75, k), core = smoothstep(0.115, 0.045, k), near = exp(k.mul(-13)), glow = exp(k.mul(-4.2)).mul(end); return vec4(mix(this.hot, vec3(1, 1, 1.05), 0.7).mul(core.mul(42)).add(this.hot.mul(near.mul(8))).add(this.hot.mul(this.hot).mul(glow.mul(1.1))).mul(heat), 0); })(), P.add(side.mul(v.mul(w.mul(11))))) ), 'lightning', 10);
@@ -42,14 +62,57 @@ export class Show {
   bolt(from, to, { wide = 0.05, forks = 5, life = 0.34, jag = 0.16, hue = [0.55, 0.80, 1.5], live = false } = {}) { if (this.bolts.length > 15) this.bolts.shift(); this.bolts.push({ from: live ? from : { ...from }, to: { ...to }, live, wide, forks, jag, left: life, life }); this.hot.value.setRGB(...hue); }
   // One that is `live` leaves a hand, and goes on leaving it as the hand moves.
   trace() {
-    const { forkAt: A, forkTo: T, forkHot: H } = this; let n = 0, heat = 1; const rnd = (r) => (Math.random() - 0.5) * r;
-    const line = (pts, wide, end) => { const last = pts.length - 1, dir = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(last, i + 1)]; return [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; }); for (let i = 0; i < last && n + 4 <= FORKS; i++) for (const [k, m] of [[i, -1], [i, 1], [i + 1, -1], [i + 1, 1]]) { A.set(pts[k], n * 3); T.set(dir[k], n * 4); T[n * 4 + 3] = m * (wide + (end - wide) * k / last); H[n++] = heat; } };
-    const run = (a, b, wide, jag, forks, depth) => {
-      const pts = [a, b], long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), flat = Math.abs(b[1] - a[1]) < long * 0.7; let r = long * jag; for (let s = 0; s < (depth ? (long > 5 ? 4 : 3) : long < 1 ? 3 : long < 16 ? 5 : long < 50 ? 6 : 7); s++) { for (let i = pts.length - 1; i > 0; i--) { const p = pts[i - 1], q = pts[i]; pts.splice(i, 0, [(p[0] + q[0]) / 2 + rnd(r), (p[1] + q[1]) / 2 + rnd(r * (flat ? 0.9 : 0.5)), (p[2] + q[2]) / 2 + rnd(r)]); } r *= long > 16 ? 0.62 : 0.54; } line(pts, wide, depth ? wide * 0.25 : wide);
-      // Branches run on the way it was going, and spread.
-      if (depth < 2) for (let i = 2; i < pts.length - 1; i++) if (Math.random() < forks / pts.length) { const p = pts[i], l = long * (0.10 + Math.random() * 0.16) * (depth ? 0.8 : 1), k = 1 / long; run(p, [0, 1, 2].map((c) => p[c] + ((b[c] - a[c]) * k * 0.9 + rnd(1.05)) * l), wide * 0.42, 0.2, depth ? 0 : 0.5, depth + 1); }
+    const { forkAt: A, forkTo: T, forkHot: H } = this;
+    let n = 0, heat = 1;
+    const rnd = (r) => (Math.random() - 0.5) * r;
+    const line = (pts, last, wide, end) => {
+      for (let start = 0; start < last && n < VERTICES; start += BLOCK) {
+        for (let k = start; k <= start + BLOCK; k++) {
+          const i = k * 3, a = Math.max(0, k - 1) * 3, b = Math.min(last, k + 1) * 3;
+          const w = wide + (end - wide) * k / last;
+          const pos = n * 3, dir = n * 4;
+          for (let j = 0; j < 3; j++) {
+            A[pos + j] = A[pos + 3 + j] = pts[i + j];
+            T[dir + j] = T[dir + 4 + j] = pts[b + j] - pts[a + j];
+          }
+          T[dir + 3] = -w; T[dir + 7] = w;
+          H[n] = H[n + 1] = heat; n += 2;
+        }
+      }
     };
-    for (const b of this.bolts) { heat = Math.min(1, b.left / b.life * 1.3) * (0.55 + Math.random() * 0.6); run([b.from.x, b.from.y, b.from.z], [b.to.x, b.to.y, b.to.z], b.wide, b.jag, b.forks, 0); } const g = this.fork.geometry; g.setDrawRange(0, n / 4 * 6); for (const k of ['position', 'along', 'heat']) { const q = g.attributes[k]; q.clearUpdateRanges(); q.addUpdateRange(0, n * q.itemSize); q.needsUpdate = true; }
+    const run = (x, y, z, X, Y, Z, wide, jag, forks, depth) => {
+      const pts = this.paths[depth], long = Math.hypot(X - x, Y - y, Z - z), flat = Math.abs(Y - y) < long * 0.7;
+      const last = depth ? (long > 5 ? 16 : 8) : long < 1 ? 8 : long < 16 ? 32 : long < 50 ? 64 : 128;
+      pts[0] = x; pts[1] = y; pts[2] = z;
+      pts[last * 3] = X; pts[last * 3 + 1] = Y; pts[last * 3 + 2] = Z;
+      // Put midpoints straight into their final slots. Traverse each level
+      // backwards to keep all random draws in order, even beyond the draw cap.
+      let r = long * jag;
+      for (let step = last * 3 / 2; step >= 3; step /= 2) {
+        for (let i = last * 3 - step; i > 0; i -= step * 2) {
+          pts[i] = (pts[i - step] + pts[i + step]) / 2 + rnd(r);
+          pts[i + 1] = (pts[i - step + 1] + pts[i + step + 1]) / 2 + rnd(r * (flat ? 0.9 : 0.5));
+          pts[i + 2] = (pts[i - step + 2] + pts[i + step + 2]) / 2 + rnd(r);
+        }
+        r *= long > 16 ? 0.62 : 0.54;
+      }
+      line(pts, last, wide, depth ? wide * 0.25 : wide);
+      if (depth < 2) for (let i = 6; i < last * 3; i += 3) if (Math.random() < forks / (last + 1)) {
+        const l = long * (0.10 + Math.random() * 0.16) * (depth ? 0.8 : 1), k = 1 / long;
+        run(pts[i], pts[i + 1], pts[i + 2],
+          pts[i] + ((X - x) * k * 0.9 + rnd(1.05)) * l,
+          pts[i + 1] + ((Y - y) * k * 0.9 + rnd(1.05)) * l,
+          pts[i + 2] + ((Z - z) * k * 0.9 + rnd(1.05)) * l,
+          wide * 0.42, 0.2, depth ? 0 : 0.5, depth + 1);
+      }
+    };
+    for (const b of this.bolts) {
+      heat = Math.min(1, b.left / b.life * 1.3) * (0.55 + Math.random() * 0.6);
+      run(b.from.x, b.from.y, b.from.z, b.to.x, b.to.y, b.to.z, b.wide, b.jag, b.forks, 0);
+    }
+    const g = this.fork.geometry;
+    g.setDrawRange(0, n / (PAIRS * 2) * BLOCK * 6);
+    for (const q of [g.attributes.position, g.attributes.along, g.attributes.heat]) send(q, n * q.itemSize);
   }
 
   // --- shells: slowed time, no weight, a tear in space --------------------------
@@ -133,7 +196,7 @@ export class Show {
   // Crystals cut from the scanned rocks, drawn long and clear.
   buildIce() {
     const { V } = this.map, { p, n, i } = V.rocks[2][2], g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('norm', new THREE.BufferAttribute(n, 4, true)); g.setIndex(new THREE.BufferAttribute(i, 1)); let hi = 0, wide = 0; for (let k = 0; k < p.length; k += 3) { hi = Math.max(hi, p[k + 1]); wide = Math.max(wide, Math.hypot(p[k], p[k + 2])); }
-    const D = this.iceRows = new Float32Array(ICE * 12), B = this.iceBuffer = new THREE.InstancedInterleavedBuffer(D, 12); B.setUsage(THREE.DynamicDrawUsage); ['ia', 'ib', 'ic'].forEach((k, j) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(B, 4, j * 4))); g.instanceCount = 0;
+    const D = this.iceRows = new Float32Array(ICE * 12), B = this.iceBuffer = new THREE.InstancedInterleavedBuffer(D, 12); B.setUsage(THREE.StreamDrawUsage); ['ia', 'ib', 'ic'].forEach((k, j) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(B, 4, j * 4))); g.instanceCount = 0;
     const at = attribute('ia', 'vec4'), up = attribute('ib', 'vec4'), size = attribute('ic', 'vec4'), Y = up.xyz, X = normalize(cross(Y, vec3(cos(up.w), 0.1, sin(up.w)))), Z = cross(X, Y), q = positionGeometry.div(vec3(wide, hi, wide)), sharp = q.y.max(0).mul(0.72).oneMinus(), local = vec3(q.x.mul(sharp).mul(size.x), q.y.mul(size.y), q.z.mul(sharp).mul(size.x)).mul(at.w), P = at.xyz.add(X.mul(local.x)).add(Y.mul(local.y)).add(Z.mul(local.z)), n0 = attribute('norm', 'vec4').xyz, N = normalize(varying(X.mul(n0.x).add(Y.mul(n0.y.mul(0.35))).add(Z.mul(n0.z)))), h = varying(q.y), f = fract(positionWorld.x.mul(9).add(positionWorld.y.mul(7)).add(positionWorld.z.mul(8))), vein = smoothstep(0.35, 0.0, abs(noise(positionWorld.mul(4.2)))).mul(0.35);
     const base = mix(vec3(0.72, 0.86, 0.95), vec3(0.26, 0.50, 0.62), smoothstep(0, 0.9, h).mul(0.8)).add(vein.mul(0.5)).add(f.mul(0.03)), m = surface({ colour: vec4(base, 1), normal: N, wrap: 0.4, through: vec3(0.45, 0.80, 0.95).mul(1.1), gloss: float(1.4), rough: float(0.16), sky: V.tex.sky, air: airLight(positionWorld), dry: true }); m.positionNode = placed(P); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; return this.put(mesh, 'ice', 0);
   }
@@ -157,13 +220,41 @@ export class Show {
     this.time.value = (this.time.value + dt) % 512;
     this.lamp.forEach((l, i) => { if (l.left > 0) { l.left -= dt; const k = l.fade ? Math.max(0, l.left / l.life) ** 1.4 : 1; lamps[i].colour.value.setRGB(...l.colour.map((c) => c * k)); if (l.left <= 0) lamps[i].colour.value.setRGB(0, 0, 0); } });
     // streaks
-    for (const s of this.strokes) s.age += dt / s.life; if (this.strokes.length) this.strokes = this.strokes.filter((s) => s.age < 1); const n = this.strokes.length; this.ribbon.visible = n > 0; this.ribbon.geometry.instanceCount = n; if (n) { this.strokes.forEach((s, i) => { const o = s.of; this.rows.set([s.x + (o?.x ?? 0), s.y + (o?.y ?? 0), s.z + (o?.z ?? 0), s.age, s.bx, s.by, s.bz, s.life, s.r0, s.r1, s.turns, s.wide, ...s.hue, s.glow + s.seed], i * 16); }); this.buffer.needsUpdate = true; }
+    const D = this.rows;
+    let n = 0;
+    for (const s of this.strokes) {
+      s.age += dt / s.life;
+      if (!(s.age < 1)) continue;
+      const o = s.of, i = n * 16;
+      this.strokes[n++] = s;
+      D[i] = s.x + (o?.x ?? 0); D[i + 1] = s.y + (o?.y ?? 0); D[i + 2] = s.z + (o?.z ?? 0); D[i + 3] = s.age;
+      D[i + 4] = s.bx; D[i + 5] = s.by; D[i + 6] = s.bz; D[i + 7] = s.life;
+      D[i + 8] = s.r0; D[i + 9] = s.r1; D[i + 10] = s.turns; D[i + 11] = s.wide;
+      D[i + 12] = s.hue[0]; D[i + 13] = s.hue[1]; D[i + 14] = s.hue[2]; D[i + 15] = s.glow + s.seed;
+    }
+    this.strokes.length = n; this.ribbon.visible = n > 0; this.ribbon.geometry.instanceCount = n;
+    if (n) send(this.buffer, n * 16);
     // lightning
     if (this.bolts.length) { for (const b of this.bolts) b.left -= dt; this.bolts = this.bolts.filter((b) => b.left > 0); this.trace(); } this.fork.visible = this.bolts.length > 0;
     for (const o of this.veils) if (o.used) { o.now += (o.want - o.now) * Math.min(1, dt * (o.want ? 14 : 7)); o.power.value = o.now; if (!o.want && o.now < 0.02) { o.used = false; o.mesh.visible = false; } }
     this.rain.visible = this.map.wind.rain.value > 0.02;
     // ice grows in a breath, stands, then sinks away
-    if (this.crystals.length) { const D = this.iceRows; this.crystals = this.crystals.filter((c) => (c.t += dt) < c.life); this.crystals.forEach((c, i) => { const g = Math.min(1, Math.max(0, c.t / 0.22)), k = (1 - (1 - g) ** 3) * Math.min(1, (c.life - c.t) / 2.5); D.set([c.x, c.y - 0.05, c.z, Math.max(1e-4, k), c.nx, c.ny, c.nz, c.spin, c.wide, c.tall, 0, 0], i * 12); }); this.iceBuffer.needsUpdate = true; } this.ice.geometry.instanceCount = this.crystals.length; this.ice.visible = this.crystals.length > 0;
+    if (this.crystals.length) {
+      const rows = this.iceRows;
+      let count = 0;
+      for (const c of this.crystals) {
+        if (!((c.t += dt) < c.life)) continue;
+        const g = Math.min(1, Math.max(0, c.t / 0.22)), k = (1 - (1 - g) ** 3) * Math.min(1, (c.life - c.t) / 2.5);
+        const i = count * 12;
+        this.crystals[count++] = c;
+        rows[i] = c.x; rows[i + 1] = c.y - 0.05; rows[i + 2] = c.z; rows[i + 3] = Math.max(1e-4, k);
+        rows[i + 4] = c.nx; rows[i + 5] = c.ny; rows[i + 6] = c.nz; rows[i + 7] = c.spin;
+        rows[i + 8] = c.wide; rows[i + 9] = c.tall;
+      }
+      this.crystals.length = count;
+      if (count) send(this.iceBuffer, count * 12);
+    }
+    this.ice.geometry.instanceCount = this.crystals.length; this.ice.visible = this.crystals.length > 0;
   }
   shift(dx, dz) { for (const s of [...this.strokes, ...this.crystals]) if (!s.of) { s.x -= dx; s.z -= dz; } for (const b of this.bolts) for (const e of b.live ? [b.to] : [b.from, b.to]) { e.x -= dx; e.z -= dz; } for (const o of [...this.veils, ...this.water.waves, ...this.water.balls]) { o.at.value.x -= dx; o.at.value.z -= dz; } for (const o of [...this.water.streams, ...this.water.roads]) for (const q of o.list) { q.x -= dx; q.z -= dz; } for (const l of lamps) { l.at.value.x -= dx; l.at.value.z -= dz; } }
   close() { for (const l of lamps) l.colour.value.setRGB(0, 0, 0); }

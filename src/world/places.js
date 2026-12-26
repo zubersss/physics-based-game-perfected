@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
 import { bend } from './bend.js';
+import { FixedGroup } from './fixed.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { sendRows } from '../engine/rows.js';
 import { detail } from '../engine/detail.js';
@@ -102,7 +103,7 @@ class Street {
 }
 
 export function buildPlaces(stage, V, ground) {
-  const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
+  const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new FixedGroup(); group.name = 'places'; scene.add(group);
   const raw = (n) => ({ p: V.array(`${n}.p`), n: V.array(`${n}.n`), u: V.array(`${n}.u`), i: V.array(`${n}.i`), w: layout.index[`${n}.w`] ? V.array(`${n}.w`) : null }), zero = new THREE.Vector3(), still = new THREE.Quaternion();
 
   // --- what houses are made of ---------------------------------------------
@@ -136,7 +137,7 @@ export function buildPlaces(stage, V, ground) {
     return { eye, shade, data };
   };
   const steps = (d, near = NEAR) => { const { reach } = detail.now, L = near.findIndex((n) => d < n * reach); return L < 0 ? near.length : L; };
-  const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); if (o.eye) { o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; } o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
+  const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); if (o.eye) { group.placed = false; o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; } o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
 
   const plans = info.houses.map((I, k) => ({ ...I, base: pieces.plan(V.array(`house${k}.mid`)), mid: V.array(`house${k}.mid`), half: V.array(`house${k}.half`), stuff: V.array(`house${k}.stuff`), levels: [] }));
   const planShape = (k, L) => (plans[k].levels[L] ??= join([{ ...raw(`house${k}_${L}`), m: zero, q: still }]));
