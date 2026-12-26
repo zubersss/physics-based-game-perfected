@@ -55,6 +55,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
       if (force) { for (const k in looks) looks[k](x, z, true, true); todo.clear(); whole = false; } else {
         if (it.changed) { looks.trees(x, z); todo.delete('trees'); todo.add('solids'); }
         if (leapt) for (const k of ['trees', 'places', 'solids']) { looks[k](x, z); todo.delete(k); } else for (const k of todo) { todo.delete(k); looks[k](x, z, whole); break; } if (!todo.size) whole = false;
+        if (!moved && !todo.size && !leapt) places.ahead(x, z);
       }
       leapt = false; it.shade ||= it.changed; it.changed = false;
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);

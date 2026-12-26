@@ -34,7 +34,7 @@ export class Powers {
   // loading, not to the first blow. Returns what takes it all away again.
   rehearse() {
     const { show, plates, timber, map: { places } } = this, veils = ['time', 'time', 'gravity', 'whirl', 'swirl'].map((k) => show.veil(k)); for (const list of [plates.broken, plates.loops]) while (list.length < 2) list.push(list === plates.broken ? plates.build() : plates.endless());
-    const props = [], stand = (g, mat, shade = false) => { const m = new Mesh(g, mat); m.frustumCulled = false; m.position.set(0, -60, 0); if (shade) { m.castShadow = true; m.layers.set(SHADOW_LAYER); } m.receiveShadow = true; show.group.add(m); props.push(m); };
+    places.prepare(); const props = [], stand = (g, mat, shade = false) => { const m = new Mesh(g, mat); m.frustumCulled = false; m.position.set(0, -60, 0); if (shade) { m.castShadow = true; m.layers.set(SHADOW_LAYER); } m.receiveShadow = true; show.group.add(m); props.push(m); };
     for (const [near, far] of timber.tears) { stand(near, timber.mat); stand(far, timber.mat, true); } for (const k of [KIND.leaf, KIND.dust, KIND.splinter, KIND.straw, KIND.spray, KIND.mist]) this.map.bits.toss(k, 1, { x: 0, y: -60, z: 0, life: 0.05 }); this.map.simulate(1 / 30); stand(places.planShape(0, 1), places.houseMat); stand(places.planShape(0, 1), places.houseMat, true);
     return () => { for (const o of veils) if (o) { o.used = false; o.now = o.want = 0; o.mesh.visible = false; } for (const m of props) show.group.remove(m); };
   }

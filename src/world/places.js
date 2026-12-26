@@ -120,6 +120,8 @@ export function buildPlaces(stage, V, ground) {
     return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
   });
   const single = (h) => { if (!h.eye) { Object.assign(h, show(h.plan === BRIDGE ? 'bridge' : 'house', houseMat, h.data)); place(h); } return h; };
+  // The things that stand about in one place, at one distance.
+  const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, lot = (s, l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind }))));
   const streets = new Map(), row = (k, L, casts) => { const key = k * 16 + L * 2 + (casts ? 1 : 0); let s = streets.get(key); if (!s) { if (L === 4 && !plans[k].far) L = 3; streets.set(key, s = new Street(group, planShape(k, L), wholeMat, 'houses', casts)); } return s; };
   // Things belong to the hamlet they lie in and are drawn with it in one go.
   // A town's are gathered by quarter, so that only those near by are drawn.
@@ -150,6 +152,11 @@ export function buildPlaces(stage, V, ground) {
   return {
     pieces, homes, stands, cliffs, plans, group, houseMat, propMat, planShape,
     shift() { for (const o of all) place(o); },
+    // Every house at every distance, put together while loading: the largest take
+    // long enough to be felt when one first comes into view.
+    prepare() { plans.forEach((p, k) => { for (let L = 0; L < (p.far ? 5 : 4); L++) planShape(k, L); }); },
+    // In a quiet frame: one lot of things that may be needed soon, the nearest first.
+    ahead(x, z) { let best = null, near = 260, lack = 0; for (const s of stands) { if (!s.list.length) continue; const d = away(s, x, z); if (d >= near) continue; const l = [3, 2, 1, 0].find((k) => !s.levels[k]); if (l !== undefined) { near = d; best = s; lack = l; } } if (best) lot(best, lack); return !!best; },
     // Choose detail by distance; runs every step or so.
     pick(x, z) {
       live = []; whole = []; const more = detail.now.reach;
@@ -163,7 +170,7 @@ export function buildPlaces(stage, V, ground) {
       }
       for (const s of stands) {                                     // an apple needs less detail than a barrel at the same distance
         const d = Math.max(0, away(s, x, z) - s.r * 0.55), L = steps(d, [7, 24, 48]); s.shade.visible = d < 45 * more && s.list.length > 0; if (d > 75 * more || !s.list.length) { s.eye.visible = false; continue; } live.push(s);
-        if (L !== s.level) { s.level = L; const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, make = (l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind })))); s.eye.geometry = make(L); s.shade.geometry = make(Math.max(2, L)); }
+        if (L !== s.level) { s.level = L; s.eye.geometry = lot(s, L); s.shade.geometry = lot(s, Math.max(2, L)); }
       }
       for (const c of cliffs) { const d = Math.max(0, away(c, x, z) - 7 * c.scale); if (d > 1300) { c.eye.visible = c.shade.visible = false; continue; } live.push(c); const L = steps(d, [16, 42, 95]); if (L !== c.level) { c.level = L; c.eye.geometry = rockAt(c.kind, L); c.shade.geometry = rockAt(c.kind, Math.max(2, L)); } c.shade.visible = d < 60 * more; }
     },

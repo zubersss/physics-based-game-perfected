@@ -34,7 +34,13 @@ export class Bodies {
   // The standing parts of one house, put in afresh.
   wall(h) { const old = this.homes.get(h); if (old) for (const c of old) if (this.fixed.delete(c)) this.world.removeCollider(c, false); const list = []; this.homes.set(h, list); this.house?.(h, (at, half, turn) => { const c = this.world.createCollider(R.ColliderDesc.cuboid(...half).setTranslation(...at).setRotation(turn).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); list.push(c); return c; }); }
   // All of it laid out before play begins.
-  ready({ x, z }) { for (let i = 0; i < 3 && this.world; i++) { this.settle(x, z); this.world.step(); } }
+  // The engine makes parts of itself ready only when they are first needed, so
+  // it is taken through what play will ask: moving house, and something falling.
+  ready({ x, z }) {
+    const { world, map } = this; if (!world) return;
+    for (let i = 0; i < 8; i++) { this.stale = true; this.settle(x + (i % 2 ? 20 : 0), z); const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x + 3, map.ground.height(x + 3, z) + 0.6, z)); world.createCollider(R.ColliderDesc.cuboid(0.3, 0.3, 0.3), b); for (let k = 0; k < 6; k++) world.step(); world.removeRigidBody(b); world.step(); }
+    for (let i = 0; i < 4; i++) { this.settle(x, z); for (let k = 0; k < 3; k++) world.step(); }      // and laid anew on the spot, as after something has changed
+  }
   // One trunk, as high as it still stands; and what is left of it once it has been cut.
   post(p) { const s = p.t.scale, h = p.cut ? p.cut[1] * s * 0.5 : 2.2 * s, r = p.t.kind === 'spread' ? 0.85 * s : 0.09 * s, c = this.world.createCollider(R.ColliderDesc.cylinder(h, r).setTranslation(p.x, p.y + h, p.z).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); this.posts.set(p, c); }
   trunk(p) { if (!this.world) return; const c = this.posts.get(p); if (c) { this.unfix(c); this.posts.delete(p); } if (!p.hidden && this.floor && Math.abs(p.x - this.x) < 40 && Math.abs(p.z - this.z) < 40) this.post(p); }
