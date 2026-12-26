@@ -59,7 +59,8 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
       leapt = false; it.shade ||= it.changed; it.changed = false;
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
       it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
-      sowing.until = performance.now() + 5; grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
+      // While the screen is covered there is time for all of it, also behind the player.
+      sowing.until = performance.now() + (force ? 2500 : 5); for (const f of [grass.field, fallen.field]) { if (force) f.again(); f.fill(camera, e.y, e.x); if (force) f.round(x, z); }
       const way = 2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.dot(looked)))) + Math.hypot(x - from.x, z - from.z) * 0.06; looked.copy(camera.quaternion); from.set(x, 0, z);      // how fast the view goes by
       swing += (Math.min(1, Math.max(0, way * (1 / 30) / Math.max(dt, 1 / 120) - 0.002) / 0.03) - swing) * (1 - Math.exp(-dt * 12)); keen.value = Math.max(-0.5, Math.min(0.5, Math.log2(stage.renderScale / 0.65))) + swing * 0.7;
       hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;

@@ -111,9 +111,10 @@ export class Scatter {
   }
   // With time to spare, the squares behind and beside the player are sown too,
   // so that turning round finds them there.
-  ahead(x, z) {
+  round(x, z) { do this.ahead(x, z, 2500); while (this.spiral && this.spiral.at < this.spiral.of.length && performance.now() < sowing.until && this.lines.stage.webgpu); }
+  ahead(x, z, ms = 1.2) {
     if (!this.lines.stage.webgpu) return;
-    const until = Math.min(sowing.until, performance.now() + 1.2), { tile, reach, tries, ground } = this, ci = Math.floor(x / tile), cj = Math.floor(z / tile), R = Math.ceil(reach * 1.08 / tile), all = (2 * R + 1) ** 2, full = this.full * this.thin; if (this.spiral?.R !== R) this.spiral = { R, of: Array.from({ length: all }, (_, k) => [k % (2 * R + 1) - R, Math.floor(k / (2 * R + 1)) - R]).filter(([a, b]) => Math.hypot(a, b) <= R).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)), at: 0, ci, cj };
+    const until = Math.min(sowing.until, performance.now() + ms), { tile, reach, tries, ground } = this, ci = Math.floor(x / tile), cj = Math.floor(z / tile), R = Math.ceil(reach * 1.08 / tile), all = (2 * R + 1) ** 2, full = this.full * this.thin; if (this.spiral?.R !== R) this.spiral = { R, of: Array.from({ length: all }, (_, k) => [k % (2 * R + 1) - R, Math.floor(k / (2 * R + 1)) - R]).filter(([a, b]) => Math.hypot(a, b) <= R).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)), at: 0, ci, cj };
     const S = this.spiral; if (S.ci !== ci || S.cj !== cj) { S.ci = ci; S.cj = cj; S.at = 0; } let sown = false;
     for (let q = 0; S.at < S.of.length && q < 700; q++, S.at++) {
       const i = ci + S.of[S.at][0], j = cj + S.of[S.at][1], cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - x, cz - z), upTo = Math.ceil(Math.min(1, (full / Math.max(full, d - tile * 1.5)) ** this.fall * SPARE) * tries); let t = this.tiles.get(this.key(i, j)); if (t && t.n >= upTo) continue; if (!ground.has(cx, cz)) continue;
