@@ -101,7 +101,19 @@ export function buildPlaces(stage, V, ground) {
   const place = (o) => { at.set(o.x - ground.ox, o.y, o.z - ground.oz); if (o.eye) { o.eye.matrix.compose(at, o.q, new THREE.Vector3().setScalar(o.size1 ?? 1)); o.shade.matrix.copy(o.eye.matrix); for (const m of [o.eye, o.shade]) m.matrixWorldNeedsUpdate = true; } o.ball.center.copy(at).add(o.lift); o.lx = at.x; o.lz = at.z; };
 
   const plans = info.houses.map((I, k) => ({ ...I, base: pieces.plan(V.array(`house${k}.mid`)), mid: V.array(`house${k}.mid`), half: V.array(`house${k}.half`), stuff: V.array(`house${k}.stuff`), levels: [] }));
-  const planShape = (k, L) => (plans[k].levels[L] ??= join([{ ...raw(`house${k}_${L}`), m: zero, q: still }]));
+  // Houses are broken into their pieces beforehand. Each piece is made a few
+  // millimetres larger all round, so that where they still fit together no
+  // light and no leaf shows through the hairline between them.
+  const close = (g, { mid, half }, by) => {
+    const p = g.attributes.position.array, w = g.attributes.who.array, d = [0, 0, 0];
+    for (let j = 0; j < p.length / 3; j++) {
+      const o = w[j * 2] * 3, thin = half[o] <= half[o + 1] && half[o] <= half[o + 2] ? 0 : half[o + 1] <= half[o + 2] ? 1 : 2; let far = 0;      // walls grow along themselves, not thicker
+      for (let c = 0; c < 3; c++) { d[c] = c === thin ? 0 : (p[j * 3 + c] - mid[o + c]) / Math.max(half[o + c], 0.01); far = Math.max(far, Math.abs(d[c])); }
+      if (far > 0.05) for (let c = 0; c < 3; c++) p[j * 3 + c] += by * d[c] / far;
+    }
+    return g;
+  };
+  const planShape = (k, L) => (plans[k].levels[L] ??= close(join([{ ...raw(`house${k}_${L}`), m: zero, q: still }]), plans[k], [0.010, 0.014, 0.020, 0.030, 0.040][L]));
   // `solid` is what stands in a body's way, in the house's own axes; `reach` how far it extends from its middle.
   const painted = new Set(layout.hamlets.filter((g) => g.kind).map((g) => g.name)), homes = layout.houses.map((h) => {
     const I = plans[h.plan], [w, d] = I.size, tall = h.plan > BRIDGE ? I.size[2] : 5.2, luck = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1, seed = (h.x * 0.377) % 1, hue = painted.has(h.hamlet) ? Math.floor(luck * 5) : 0, reach = Math.max(...I.solid.map(([u, v, a, b]) => Math.hypot(Math.abs(u) + a, Math.abs(v) + b)));
