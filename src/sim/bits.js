@@ -74,6 +74,9 @@ export class Bits {
     this.frame.value = (this.frame.value + 1) % 65521; const run = [];
     for (const q of [this.solid, this.soft]) {
       let n = 0; while (n < TOSSES && q.queue.length) { const [kind, count, x, y, z, spread, vx, vy, vz, wild, life] = q.queue.shift(); if (q.next + count > q.n) q.next = q.first; q.t[0].list[n].set(x, y, z, spread); q.t[1].list[n].set(vx, vy, vz, wild); q.t[2].list[n++].set(q.next, count, kind, life); q.next += count; q.used = Math.max(q.used, Math.ceil(q.next)); q.lasts = Math.max(q.lasts, life * 1.4 + 0.2); } q.nToss.value = n; q.lasts -= dt;
+      // The unused tail has no autonomous sources. Birth overwrites both
+      // particle vectors, and used never shrinks, even when the queue wraps.
+      if (this.stage.webgpu) q.rule.count = q.used;
       if (q === this.solid || q.lasts > 0) run.push(q.rule);
     }
     // Slots past the furthest toss have never held a particle. Keep the

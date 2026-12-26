@@ -8,10 +8,27 @@ import { groundHeight } from '../world/light.js';
 const SIZE = 64, N = 256, CELL = SIZE / N, DROPS = 12;
 const four = (n) => { const a = Array.from({ length: n }, () => new THREE.Vector4()); return { list: a, node: uniformArray(a, 'vec4') }; };
 
+// Fixed atlas-space bounds. Include both ends of each group so the
+// segment crossing its boundary is tested in the original river order.
+function riverBounds(rivers) {
+  const groups = [];
+  for (const L of rivers) for (let start = 0; start < L.length / 4 - 1; start += 16) {
+    const end = Math.min(start + 16, L.length / 4 - 1);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = start * 4; i <= end * 4; i += 4) {
+      x0 = Math.min(x0, L[i]); x1 = Math.max(x1, L[i]);
+      z0 = Math.min(z0, L[i + 1]); z1 = Math.max(z1, L[i + 1]);
+    }
+    groups.push({ L, start, end, x0, x1, z0, z1 });
+  }
+  return groups;
+}
+
 export class Stream {
   constructor(stage, ground, wind) {
     this.stage = stage; this.ground = ground; this.wind = wind; this.queue = []; this.x = 1e9; this.z = 0; this.wet = false; this.fresh = 0;
     this.run = new Float32Array(N * N * 4); this.high = new Float32Array(N * N); this.half = new Uint16Array(N * N * 4);
+    this.groups = riverBounds(ground.atlas.rivers);
     const t = this.flow = new THREE.DataTexture(this.half, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
     this.lie = new Uint16Array(N * N); const q = this.stand = new THREE.DataTexture(this.lie, N, N, THREE.RedFormat, THREE.HalfFloatType); q.minFilter = q.magFilter = THREE.NearestFilter; q.wrapS = q.wrapT = THREE.RepeatWrapping; q.needsUpdate = true; this.base = uniform(0);        // the water's own height, from a level near the player
     this.waves = new Field(stage, { name: 'waves', size: SIZE, n: 512 }); this.d0 = four(DROPS); this.d1 = four(DROPS); this.nDrop = uniform(0, 'int'); this.rules();
@@ -21,23 +38,40 @@ export class Stream {
 
   // Works out the run of the water in the square around a place.
   pick(x, z, stones, force = false) {
-    if (!force && Math.hypot(x - this.x, z - this.z) < 4) return; this.x = x; this.z = z; const { run, high, ground } = this, R = SIZE / 2, near = (this.near ??= new Float32Array(N * N)).fill(1e9), at = (i, j) => (j & (N - 1)) * N + (i & (N - 1)); run.fill(0); high.fill(-1e3); this.wet = false;
-    for (const L of ground.atlas.rivers) for (let k = 0, n = L.length / 4; k + 1 < n; k++) {
-      const ax = L[k * 4] - ground.ox, az = L[k * 4 + 1] - ground.oz, bx = L[k * 4 + 4] - ground.ox, bz = L[k * 4 + 5] - ground.oz; if (Math.min(Math.abs(ax - x), Math.abs(bx - x)) > R + 5 || Math.min(Math.abs(az - z), Math.abs(bz - z)) > R + 5) continue; this.wet = true;
-      const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, half = L[k * 4 + 2], ux = dx / l, uz = dz / l, y = L[k * 4 + 3], y2 = L[k * 4 + 7], steep = Math.max(0, y - y2) / l, speed = Math.min(2.6, 0.95 / Math.max(half, 0.8) + 0.22 + steep * 5), steps = Math.max(1, Math.round(l / 0.45)), reach = half + 1.3, far = reach * reach, r = Math.ceil(reach / CELL);
-      for (let s = 0; s < steps; s++) {
-        const px = ax + dx * s / steps, pz = az + dz * s / steps, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL), lv = y + (y2 - y) * s / steps;
-        for (let j = -r; j <= r; j++) { const Z = (cj + j + 0.5) * CELL, b = Z - pz; if (Math.abs(Z - z) > R) continue; for (let i = -r; i <= r; i++) { const X = (ci + i + 0.5) * CELL, a = X - px, d = a * a + b * b; if (d > far || Math.abs(X - x) > R) continue; const o = at(ci + i, cj + j); if (d >= near[o]) continue; near[o] = d; const v = speed * Math.max(0.12, 1 - d / far); run[o * 4] = ux * v; run[o * 4 + 1] = uz * v; run[o * 4 + 2] = 1; run[o * 4 + 3] = Math.min(1, steep * 2.2); high[o] = lv; } }
+    if (!force && Math.hypot(x - this.x, z - this.z) < 4) return;
+    this.x = x; this.z = z; if (force) this.fresh = 2;
+    const { run, high, ground, wet: wasWet } = this, R = SIZE / 2, at = (i, j) => (j & (N - 1)) * N + (i & (N - 1));
+    const clean = !this.near || wasWet, near = this.near ??= new Float32Array(N * N);
+    if (clean) { near.fill(1e9); run.fill(0); high.fill(-1e3); }
+    this.wet = false;
+    for (const { L, start, end, x0, x1, z0, z1 } of this.groups) {
+      if (x0 - ground.ox - x > R + 5 || x1 - ground.ox - x < -R - 5 ||
+          z0 - ground.oz - z > R + 5 || z1 - ground.oz - z < -R - 5) continue;
+      for (let k = start; k < end; k++) {
+        const ax = L[k * 4] - ground.ox, az = L[k * 4 + 1] - ground.oz, bx = L[k * 4 + 4] - ground.ox, bz = L[k * 4 + 5] - ground.oz; if (Math.min(Math.abs(ax - x), Math.abs(bx - x)) > R + 5 || Math.min(Math.abs(az - z), Math.abs(bz - z)) > R + 5) continue; this.wet = true;
+        const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, half = L[k * 4 + 2], ux = dx / l, uz = dz / l, y = L[k * 4 + 3], y2 = L[k * 4 + 7], steep = Math.max(0, y - y2) / l, speed = Math.min(2.6, 0.95 / Math.max(half, 0.8) + 0.22 + steep * 5), steps = Math.max(1, Math.round(l / 0.45)), reach = half + 1.3, far = reach * reach, r = Math.ceil(reach / CELL);
+        for (let s = 0; s < steps; s++) {
+          const px = ax + dx * s / steps, pz = az + dz * s / steps, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL), lv = y + (y2 - y) * s / steps;
+          for (let j = -r; j <= r; j++) { const Z = (cj + j + 0.5) * CELL, b = Z - pz; if (Math.abs(Z - z) > R) continue; for (let i = -r; i <= r; i++) { const X = (ci + i + 0.5) * CELL, a = X - px, d = a * a + b * b; if (d > far || Math.abs(X - x) > R) continue; const o = at(ci + i, cj + j); if (d >= near[o]) continue; near[o] = d; const v = speed * Math.max(0.12, 1 - d / far); run[o * 4] = ux * v; run[o * 4 + 1] = uz * v; run[o * 4 + 2] = 1; run[o * 4 + 3] = Math.min(1, steep * 2.2); high[o] = lv; } }
+        }
       }
     }
+    // Clear the textures once on leaving water. On dry land their zero
+    // contents can stay on the GPU until we meet a stream again.
+    if (!this.wet && !wasWet) return;
+    this.lie.fill(0); this.half.fill(0);
+    this.stand.needsUpdate = this.flow.needsUpdate = true;
+    if (!this.wet) return;
     // Water parts round a stone just as it would round a post.
-    if (this.wet) for (const c of stones.cells.values()) if (Math.abs(c.cx - ground.ox - x) < R + 8 && Math.abs(c.cz - ground.oz - z) < R + 8) for (const s of c.stones) {
+    for (const c of stones.cells.values()) if (Math.abs(c.cx - ground.ox - x) < R + 8 && Math.abs(c.cz - ground.oz - z) < R + 8) for (const s of c.stones) {
       const px = s.x - ground.ox, pz = s.z - ground.oz, size = stones.size(s), o0 = at(Math.floor(px / CELL), Math.floor(pz / CELL)); if (size < 0.16 || !run[o0 * 4 + 2] || s.y + size * 0.6 < high[o0]) continue; const r = size * 0.72, reach = Math.ceil(Math.min(5, r * 4) / CELL), ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
       for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) { const X = (ci + i + 0.5) * CELL - px, Z = (cj + j + 0.5) * CELL - pz, d2 = X * X + Z * Z, d = Math.sqrt(d2), o = at(ci + i, cj + j) * 4; if (!run[o + 2]) continue; const u = run[o], v = run[o + 1]; if (d < r) { run[o + 2] = Math.min(run[o + 2], Math.max(0, (d / r - 0.55) * 2)); run[o] *= 0.2; run[o + 1] *= 0.2; run[o + 3] = 1; continue; } const q = r * r / d2, nx = X / d, nz = Z / d, un = u * nx + v * nz; run[o] = u + q * (u - 2 * un * nx); run[o + 1] = v + q * (v - 2 * un * nz); const sp = Math.hypot(u, v) || 1, lee = un / sp; run[o + 3] = Math.max(run[o + 3], Math.max(0, 1 - (d - r) / (r * (lee > 0.6 ? 2.6 : 0.9))) * (0.45 + 0.55 * Math.abs(lee))); }
     }
-    let base = 0, best = 1e9; for (let o = 0; o < N * N; o++) if (near[o] < best) { best = near[o]; base = high[o]; } if (this.wet) this.base.value = base;
-    for (let o = 0; o < N * N; o++) this.lie[o] = THREE.DataUtils.toHalfFloat(high[o] < -900 ? 0 : Math.max(-60, Math.min(60, high[o] - base))); this.stand.needsUpdate = true;
-    for (let i = 0; i < run.length; i++) this.half[i] = THREE.DataUtils.toHalfFloat(run[i]); this.flow.needsUpdate = true; if (force) this.fresh = 2;
+    let base = 0, best = 1e9; for (let o = 0; o < N * N; o++) if (near[o] < best) { best = near[o]; base = high[o]; } this.base.value = base;
+    for (let o = 0; o < N * N; o++) if (near[o] < 1e9) {
+      this.lie[o] = THREE.DataUtils.toHalfFloat(high[o] < -900 ? 0 : Math.max(-60, Math.min(60, high[o] - base)));
+      for (let i = o * 4; i < o * 4 + 4; i++) this.half[i] = THREE.DataUtils.toHalfFloat(run[i]);
+    }
   }
   // The same for the processor: the surface height here, or null on dry land.
   surface(x, z) { if (Math.abs(x - this.x) > 31 || Math.abs(z - this.z) > 31) return null; const o = (((Math.floor(z / CELL) % N) + N) % N) * N + (((Math.floor(x / CELL) % N) + N) % N); return this.run[o * 4 + 2] > 0.3 && this.high[o] > this.ground.height(x, z) ? this.high[o] : null; }

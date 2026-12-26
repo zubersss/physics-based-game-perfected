@@ -14,10 +14,17 @@ export class Build {
       line(`arm${s}`, `fore${s}`, x, 0, 0); line(`fore${s}`, `hand${s}`, x, 0, 0); line(`hand${s}`, tips[`hand${s}`], x, 0, 0); copy(`twist${s}`, `fore${s}`); for (const f of ['thumbA', 'thumbB', 'pointA', 'pointB', 'restA', 'restB']) copy(f + s, `hand${s}`);
       line(`thigh${s}`, `shin${s}`, 0, -1, 0); line(`shin${s}`, `foot${s}`, 0, -1, 0); const p = joint[at[`foot${s}`]], q = joint[at[`toe${s}`]]; Q.axis(A, at[`foot${s}`] * 4, 0, 1, 0, -Math.atan2(q[0] - p[0], q[2] - p[2])); copy(`toe${s}`, `foot${s}`);
     }
+    // Resolve symmetric bone names once for the whole cast of this kind.
+    this.sides = ['L', 'R'].map((s) => ({
+      thigh: at['thigh' + s], shin: at['shin' + s], foot: at['foot' + s], toe: at['toe' + s],
+      arm: at['arm' + s], fore: at['fore' + s], twist: at['twist' + s], hand: at['hand' + s],
+      restA: at['restA' + s], restB: at['restB' + s], pointA: at['pointA' + s],
+      pointB: at['pointB' + s], thumbA: at['thumbA' + s], thumbB: at['thumbB' + s],
+    }));
     // Where each joint hangs from the one above, in the neutral pose.
     this.off = new Float64Array(this.n * 3); for (let i = 0; i < this.n; i++) if (parent[i] >= 0) { const a = joint[i], b = joint[parent[i]]; Q.add(this.off, i * 3, A, parent[i] * 4, a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
     const far = (a, b) => Math.hypot(...joint[at[a]].map((v, k) => v - joint[at[b]][k])); this.thigh = far('thighL', 'shinL'); this.shin = far('shinL', 'footL'); this.leg = this.thigh + this.shin; this.ankle = joint[at.footL][1]; this.hips = joint[0];
-    this.ball = joint[at.toeL][1]; this.pace = null; this.loose = new Set(info.chains.flatMap((c) => c.bones)); this.body = Array.from({ length: this.n }, (_, i) => i).filter((i) => !this.loose.has(i));
+    this.ball = joint[at.toeL][1]; this.pace = null; this.loose = new Set(info.chains.flatMap((c) => c.bones)); this.draped = Array.from({ length: this.n }, (_, i) => i).filter((i) => i >= 22 && this.loose.has(i)); this.body = Array.from({ length: this.n }, (_, i) => i).filter((i) => !this.loose.has(i));
   }
 }
 
@@ -84,25 +91,27 @@ export class Pose {
     this.mend(dt);
     // --- something carried: an arm hangs with a bucket, both hold a basket, or one is given to somebody at their side --
     this.load += ((this.carry ? 1 : 0) - this.load) * (1 - Math.exp(-dt * 6)); if (this.carry) this.carried = this.carry; if (this.load > 0.02) { const both = this.carried === 'basket', hand = this.carried === 'linkL' || this.carried === 'linkR'; for (const S of both ? ['L', 'R'] : [this.carried === 'linkL' ? 'L' : 'R']) {
-      const x = S === 'L' ? 1 : -1, k = this.load * (both ? 0.94 : hand ? 0.85 : 0.75); Q.axis(tmp, 0, 1, 0, 0, both ? -0.25 : hand ? -0.05 : 0.05); Q.axis(tmp, 4, 0, 0, 1, -x * (both ? 1.32 : hand ? 1.12 : 1.36)); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mix(L, at[`arm${S}`] * 4, tmp, 8, k); Q.axis(tmp, 0, 0, 1, 0, -x * (both ? 1.28 : hand ? 0.2 : 0.12)); Q.mix(L, at[`fore${S}`] * 4, tmp, 0, k); if (both) { Q.axis(tmp, 0, 1, 0, 0, x * 1.2); Q.mix(L, at[`hand${S}`] * 4, tmp, 0, k); }
+      const side = B.sides[S === 'L' ? 0 : 1], x = S === 'L' ? 1 : -1, k = this.load * (both ? 0.94 : hand ? 0.85 : 0.75); Q.axis(tmp, 0, 1, 0, 0, both ? -0.25 : hand ? -0.05 : 0.05); Q.axis(tmp, 4, 0, 0, 1, -x * (both ? 1.32 : hand ? 1.12 : 1.36)); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mix(L, side.arm * 4, tmp, 8, k); Q.axis(tmp, 0, 0, 1, 0, -x * (both ? 1.28 : hand ? 0.2 : 0.12)); Q.mix(L, side.fore * 4, tmp, 0, k); if (both) { Q.axis(tmp, 0, 1, 0, 0, x * 1.2); Q.mix(L, side.hand * 4, tmp, 0, k); }
     } }
     // --- the back turns toward what his hands are doing, the head toward what he looks at --
     const turn = (j, x, y, z = 0) => { Q.axis(tmp, 0, 0, 1, 0, x); Q.axis(tmp, 4, 1, 0, 0, y); Q.mul(tmp, 8, tmp, 0, tmp, 4); if (z) { Q.axis(tmp, 0, 0, 0, 1, z); Q.mul(tmp, 4, tmp, 0, tmp, 8); for (let i = 8; i < 12; i++) tmp[i] = tmp[i - 4]; } Q.mul(tmp, 12, tmp, 8, L, j * 4); for (let i = 0; i < 4; i++) L[j * 4 + i] = tmp[12 + i]; };
     const [lx, ly] = this.look, w = this.twist; if (lx || ly || w) { turn(at.spine, w * 0.3, 0); turn(at.mid, w * 0.34 + lx * 0.12, ly * 0.12); turn(at.chest, w * 0.36 + lx * 0.2, ly * 0.2); turn(at.neck, lx * 0.3, ly * 0.28); turn(at.head, lx * 0.38, ly * 0.4); }
     // --- where the clip has the feet -----------------------------------------
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), hx = this.hip[0] * leg, hz = this.hip[2] * leg; Q.axis(tmp, 0, 0, 1, 0, this.yaw); Q.mul(g, 0, tmp, 0, L, 0); p[0] = this.x + c * hx + s * hz; p[1] = this.y + B.hips[1] + this.hip[1] * leg; p[2] = this.z - s * hx + c * hz; for (const S of ['L', 'R']) for (const b of ['thigh', 'shin', 'foot', 'toe']) this.bone(at[b + S]);
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), hx = this.hip[0] * leg, hz = this.hip[2] * leg; Q.axis(tmp, 0, 0, 1, 0, this.yaw); Q.mul(g, 0, tmp, 0, L, 0); p[0] = this.x + c * hx + s * hz; p[1] = this.y + B.hips[1] + this.hip[1] * leg; p[2] = this.z - s * hx + c * hz; for (const side of B.sides) {
+      this.bone(side.thigh); this.bone(side.shin); this.bone(side.foot); this.bone(side.toe);
+    }
     const short = 1 + (scale - 1) * go; for (let i = 0; i < 2; i++) {
-      const F = this.feet[i], f = at[i ? 'footR' : 'footL'], t = at[i ? 'toeR' : 'toeL'] * 3; for (let j = 0; j < 4; j++) F.q[j] = g[f * 4 + j]; const dx = p[t] - this.x, dz = p[t + 2] - this.z, along = dx * s + dz * c, side = dx * c - dz * s, y = p[t + 1] - this.y - B.ball, k = f * 4; F.ax = this.x + s * along * short + c * side; F.az = this.z + c * along * short - s * side; F.ay = y * (0.35 + 0.65 * short); F.aa = Math.atan2(2 * (g[k] * g[k + 2] + g[k + 3] * g[k + 1]), 1 - 2 * (g[k] * g[k] + g[k + 1] * g[k + 1]));
+      const F = this.feet[i], f = B.sides[i].foot, t = B.sides[i].toe * 3; for (let j = 0; j < 4; j++) F.q[j] = g[f * 4 + j]; const dx = p[t] - this.x, dz = p[t + 2] - this.z, along = dx * s + dz * c, side = dx * c - dz * s, y = p[t + 1] - this.y - B.ball, k = f * 4; F.ax = this.x + s * along * short + c * side; F.az = this.z + c * along * short - s * side; F.ay = y * (0.35 + 0.65 * short); F.aa = Math.atan2(2 * (g[k] * g[k + 2] + g[k + 3] * g[k + 1]), 1 - 2 * (g[k] * g[k] + g[k + 1] * g[k + 1]));
       // how far the ankle is from the ball of the foot, and how low the sole hangs
       F.dx = p[f * 3] - p[t]; F.dy = p[f * 3 + 1] - p[t + 1]; F.dz = p[f * 3 + 2] - p[t + 2]; tmp[0] = tmp[1] = tmp[2] = 0; Q.add(tmp, 0, g, k, 0, -B.ankle, -HEEL); F.low = Math.min(0, F.dy + B.ball + tmp[1]);
     }
     this.plant(dt, ground, go, duty);
     // --- he leans into his turns and his starts --------------------------------
     if (this.lean || this.pitch) { Q.axis(tmp, 0, 1, 0, 0, this.pitch); Q.axis(tmp, 4, 0, 0, 1, this.lean); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mul(tmp, 0, tmp, 8, L, 0); Q.axis(tmp, 4, 0, 1, 0, this.yaw); Q.mul(g, 0, tmp, 4, tmp, 0); const out = -this.lean * 0.45, on = this.pitch * 0.35; p[0] += c * out + s * on; p[2] += c * on - s * out; }
-    p[1] -= this.sink; this.chain(1); for (const S of ['L', 'R']) this.hand(S, dt); this.legs(ground); if (this.light) this.still(); else { if (this.stiff && this.cloth) { this.cloth.fresh = true; this.stiff = false; } this.cloth?.update(dt, ground, wind); } this.fresh = false; this.write();
+    p[1] -= this.sink; this.chain(1); this.hand('L', dt); this.hand('R', dt); this.legs(ground); if (this.light) this.still(); else { if (this.stiff && this.cloth) { this.cloth.fresh = true; this.stiff = false; } this.cloth?.update(dt, ground, wind); } this.fresh = false; this.write();
   }
   // Far off nobody sees a hem swing: loose cloth goes with the bone it hangs from.
-  still() { if (!this.cloth) return; this.stiff = true; const { B, g } = this; for (let i = 22; i < B.n; i++) if (B.loose.has(i)) { const u = B.parent[i] * 4; for (let k = 0; k < 4; k++) g[i * 4 + k] = g[u + k]; this.hang(i); } }
+  still() { if (!this.cloth) return; this.stiff = true; const { B, g } = this; for (const i of B.draped) { const u = B.parent[i] * 4; for (let k = 0; k < 4; k++) g[i * 4 + k] = g[u + k]; this.hang(i); } }
   // One gesture taking over from another: the arms go on from where they were
   // and the difference melts away.
   mend(dt) {
@@ -114,12 +123,27 @@ export class Pose {
   chain(b) { for (let i = b; i < 22; i++) this.bone(i); }
   bone(i) { Q.mul(this.g, i * 4, this.g, this.B.parent[i] * 4, this.local, i * 4); this.hang(i); }
   hang(i) { const { B, g, p } = this, u = B.parent[i], o = i * 3; p[o] = p[u * 3]; p[o + 1] = p[u * 3 + 1]; p[o + 2] = p[u * 3 + 2]; Q.add(p, o, g, u * 4, B.off[o], B.off[o + 1], B.off[o + 2]); }
+  bendFinger(index, parent, ay, az, angle) {
+    Q.axis(tmp, 0, 0, ay, az, angle);
+    Q.mul(this.g, index * 4, this.g, parent * 4, tmp, 0);
+    this.hang(index);
+  }
   hand(S, dt) {
-    const { B, g } = this, at = B.at, h = at[`hand${S}`], f = at[`fore${S}`], x = S === 'L' ? 1 : -1, F = this.fingers[S], want = HANDS[this.grip[S]], k = 1 - Math.exp(-dt * 16); for (let i = 0; i < 4; i++) F[i] += (want[i] - F[i]) * k;
-    // half of the wrist's roll happens along the forearm
-    const L = this.local, o = h * 4, roll = Math.atan2(L[o], L[o + 3]); Q.axis(tmp, 0, 1, 0, 0, roll); Q.mul(g, at[`twist${S}`] * 4, g, f * 4, tmp, 0); this.hang(at[`twist${S}`]);
-    const bend = (b, up, ax, ay, az, a) => { Q.axis(tmp, 0, ax, ay, az, a); Q.mul(g, at[b] * 4, g, at[up] * 4, tmp, 0); this.hang(at[b]); }, point = this.grip[S] === 'point' ? 0.05 : 1;
-    bend(`restA${S}`, `hand${S}`, 0, 0, -x, F[0]); bend(`restB${S}`, `restA${S}`, 0, 0, -x, F[1]); bend(`pointA${S}`, `hand${S}`, 0, 0, -x, F[0] * point * 0.85); bend(`pointB${S}`, `pointA${S}`, 0, 0, -x, F[1] * point * 0.85); bend(`thumbA${S}`, `hand${S}`, 0, x, 0, F[2] * 0.8); bend(`thumbB${S}`, `thumbA${S}`, 0, x, 0, F[3]);
+    const { B, g } = this, side = B.sides[S === 'L' ? 0 : 1], x = S === 'L' ? 1 : -1;
+    const F = this.fingers[S], want = HANDS[this.grip[S]], k = 1 - Math.exp(-dt * 16);
+    for (let i = 0; i < 4; i++) F[i] += (want[i] - F[i]) * k;
+    // Half of the wrist's roll happens along the forearm.
+    const L = this.local, o = side.hand * 4, roll = Math.atan2(L[o], L[o + 3]);
+    Q.axis(tmp, 0, 1, 0, 0, roll);
+    Q.mul(g, side.twist * 4, g, side.fore * 4, tmp, 0);
+    this.hang(side.twist);
+    const point = this.grip[S] === 'point' ? 0.05 : 1;
+    this.bendFinger(side.restA, side.hand, 0, -x, F[0]);
+    this.bendFinger(side.restB, side.restA, 0, -x, F[1]);
+    this.bendFinger(side.pointA, side.hand, 0, -x, F[0] * point * 0.85);
+    this.bendFinger(side.pointB, side.pointA, 0, -x, F[1] * point * 0.85);
+    this.bendFinger(side.thumbA, side.hand, x, 0, F[2] * 0.8);
+    this.bendFinger(side.thumbB, side.thumbA, x, 0, F[3]);
   }
   // Decides which feet bear weight and where they stand. A planted foot does
   // not move at all; a free one swings from where it was to where the clip has it.
@@ -141,14 +165,15 @@ export class Pose {
       const X = F.ax + F.ox, Z = F.az + F.oz, h = high ? base : clamp(ground(X, Z), base - 0.45, base + 0.45); spring(F, 'y', 'yV', h, F.on ? 0.018 : 0.05, dt); if (F.y < h && !F.on) F.y = h; F.bear += ((F.on ? 1 : 0) - F.bear) * (1 - Math.exp(-dt * (F.on ? 40 : 18))); F.tx = X; F.tz = Z; const low = Math.min(F.ay + F.low, 0) + Math.max(F.ay + F.low, 0) * F.bear; F.ty = F.y + F.ay - low + (F.step ? Math.sin(Math.PI * F.step) * 0.055 * B.leg : 0);
       need = Math.max(need, (base - F.y) * F.bear);
       // a leg can only reach so far: the hips come down to let it
-      if (F.bear > 0.5) { const T = B.at[i ? 'thighR' : 'thighL'] * 3, w = Math.hypot(X + F.dx - this.p[T], Z + F.dz - this.p[T + 2]), l = B.leg * 0.992, v = this.p[T + 1] - (F.ty + B.ball + F.dy); if (w < l) need = Math.max(need, Math.min(0.22 * B.leg, v - Math.sqrt(l * l - w * w))); }
+      if (F.bear > 0.5) { const T = B.sides[i].thigh * 3, w = Math.hypot(X + F.dx - this.p[T], Z + F.dz - this.p[T + 2]), l = B.leg * 0.992, v = this.p[T + 1] - (F.ty + B.ball + F.dy); if (w < l) need = Math.max(need, Math.min(0.22 * B.leg, v - Math.sqrt(l * l - w * w))); }
     }
     if (fresh) { this.sink = need; this.sinkV = 0; } else spring(this, 'sink', 'sinkV', need, 0.1, dt);
   }
   // Bends each knee so that the foot gets there.
   legs(ground) {
-    const { B, g, p } = this, { at } = B; for (let i = 0; i < 2; i++) {
-      const S = 'LR'[i], t = at[`thigh${S}`], n = at[`shin${S}`], f = at[`foot${S}`], o = at[`toe${S}`], F = this.feet[i], T = t * 3, N = n * 3, O = f * 3;
+    const { B, g, p } = this;
+    for (let i = 0; i < 2; i++) {
+      const { thigh: t, shin: n, foot: f, toe: o } = B.sides[i], F = this.feet[i], T = t * 3, N = n * 3, O = f * 3;
       // The foot as the clip turns it, turned back to where it was planted, and tipped to the slope.
       const e = 0.10, X = F.tx, Z = F.tz, w = 0.25 + 0.65 * F.bear, gx = clamp((ground(X + e, Z) - ground(X - e, Z)) / (2 * e), -0.7, 0.7) * w, gz = clamp((ground(X, Z + e) - ground(X, Z - e)) / (2 * e), -0.7, 0.7) * w; Q.axis(tmp, 0, 0, 1, 0, F.oa); Q.between(tmp, 4, 0, 1, 0, -gx, 1, -gz); Q.mul(tmp, 8, tmp, 4, tmp, 0); Q.mul(tmp, 12, tmp, 8, F.q, 0);
       tmp[0] = tmp[1] = tmp[2] = 0; Q.add(tmp, 0, tmp, 12, B.off[o * 3], B.off[o * 3 + 1], B.off[o * 3 + 2]); const tx = X - tmp[0], ty = F.ty + B.ball - tmp[1], tz = Z - tmp[2]; for (let j = 0; j < 4; j++) g[f * 4 + j] = tmp[12 + j];

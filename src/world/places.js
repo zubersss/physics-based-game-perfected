@@ -10,6 +10,7 @@ import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, m
 import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
 import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
+import { sendRows } from '../engine/rows.js';
 import { detail } from '../engine/detail.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
@@ -23,7 +24,7 @@ export class Pieces {
     const sheet = (rows) => { const t = new THREE.DataTexture(new Float32Array(WIDE * rows * 4), WIDE, rows, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
     this.mids = sheet(32); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
     this.slots = this.free.map((s) => this.data.subarray(s * upright.length, (s + 1) * upright.length));
-    this.dirty = 0; this.copied = false;
+    this.dirty = 0; this.copied = 0;
   }
   // Gives a plan's pieces their place in the table; returns where they start.
   plan(mids) { const base = this.top, d = this.mids.image.data; for (let i = 0; i < mids.length / 3; i++) d.set([mids[i * 3], mids[i * 3 + 1], mids[i * 3 + 2], 1], (base + i) * 4); this.top += mids.length / 3; this.mids.needsUpdate = true; return base; }
@@ -40,14 +41,19 @@ export class Pieces {
   snapshot() {
     if (!this.dirty) return;
     for (let s = 0; s < SLOTS; s++) if (this.dirty & (1 << s)) this.old.set(this.slots[s], s * upright.length);
-    this.dirty = 0; this.copied = true;
+    this.copied |= this.dirty; this.dirty = 0;
   }
   keep() { if (this.settle > 0) this.snapshot(); }
   flush() {
-    if (this.moved) { this.now.needsUpdate = true; this.settle = 2; }
-    if (this.copied) this.before.needsUpdate = true;
+    // A slot occupies four full rows. A mid-frame snapshot can move
+    // writes out of dirty before the current picture has been uploaded.
+    if (this.moved) {
+      sendRows(this.now, (32 - Math.clz32(this.dirty | this.copied)) * (PER * 2 / WIDE));
+      this.settle = 2;
+    }
+    if (this.copied) sendRows(this.before, (32 - Math.clz32(this.copied)) * (PER * 2 / WIDE));
     if (this.settle > 0) this.settle--;
-    this.moved = this.copied = false;
+    this.moved = false; this.copied = 0;
   }
 }
 

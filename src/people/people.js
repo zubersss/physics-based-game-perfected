@@ -7,6 +7,7 @@ import { KTX2Loader } from '../engine/ktx2.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
 import { bend, atHim } from '../world/bend.js';
+import { sendRows } from '../engine/rows.js';
 import { detail } from '../engine/detail.js';
 
 const TURNS = 192, WIDE = 196, ROOM = 220, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
@@ -91,15 +92,25 @@ export class People {
   }
   // After everyone has moved: send the bones over.
   send(camera, frustum) {
-    const d4 = this.now.image.data, was = this.before.image.data, L4 = TURNS * 4, S = WIDE * 4; was.set(d4); for (const b of this.batches.values()) b.n = 0; const C = camera.position;
+    const d4 = this.now.image.data, was = this.before.image.data, L4 = TURNS * 4, S = WIDE * 4;
+    // The last frame's writes are the only differences between the two
+    // pose tables. Include newly visible tools and the magus's second row.
+    const previous = this.written ?? ROOM;
+    was.set(d4.subarray(0, previous * S));
+    let end = 0;
+    for (const b of this.batches.values()) b.n = 0; const C = camera.position;
     for (const it of this.all) {
       const { pose, row } = it, o = row * S, m = pose.mat, { x, y, z } = it.at ?? pose, small = (it.at?.k ?? it.small ?? 1) - 1; if (it.hidden) { it.first = true; continue; }
+      end = Math.max(end, row + (m.length <= L4 ? 1 : 2));
       if (m.length <= L4) d4.set(m, o); else { d4.set(m.subarray(0, L4), o); d4.set(m.subarray(L4), o + S); } if (it.tilt) this.tip(row, it.tilt); d4[o + L4] = x; d4[o + L4 + 1] = y; d4[o + L4 + 2] = z; d4[o + L4 + 3] = small; if (it.first) was.set(d4.subarray(o, o + (m.length <= L4 ? S : 2 * S)), o);
       const him = it.who === 'magus', d = him ? Math.hypot(x - C.x, y + 1 - C.y, z - C.z) : bend.away(C, x, y + 1, z), more = detail.now.reach, lv = it.level = d < NEAR[0] * more ? 0 : d < NEAR[1] * more ? 1 : d < NEAR[2] * more ? 2 : 3; it.ball.center.set(x, y + 0.95, z); const seen = him || !frustum || frustum.intersectsSphere(it.ball); if (seen) this.draw(it.who, lv, row); if (d < 26) this.draw(it.who, 2, row, true);
-      for (const t of it.tools) { if (d > 60) continue; this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; d4[q + L4 + 3] = small; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
+      for (const t of it.tools) { if (d > 60) continue; end = Math.max(end, t.row + 1); this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; d4[q + L4 + 3] = small; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
       it.first = false;
     }
-    for (const b of this.batches.values()) { b.mesh.visible = b.n > 0; b.g.instanceCount = b.n; if (b.new) { b.rows.needsUpdate = true; b.new = false; } } this.now.needsUpdate = this.before.needsUpdate = true;
+    for (const b of this.batches.values()) { b.mesh.visible = b.n > 0; b.g.instanceCount = b.n; if (b.new) { b.rows.needsUpdate = true; b.new = false; } }
+    sendRows(this.now, this.shifted ? ROOM : end);
+    sendRows(this.before, Math.max(previous, end));
+    this.written = end; this.shifted = false;
   }
-  shift(dx, dz) { for (const it of this.all) it.pose.shift(dx, dz); const d = this.now.image.data; for (let r = 0; r < ROOM; r++) { d[(r * WIDE + TURNS) * 4] -= dx; d[(r * WIDE + TURNS) * 4 + 2] -= dz; } }
+  shift(dx, dz) { this.shifted = true; this.written = ROOM; for (const it of this.all) it.pose.shift(dx, dz); const d = this.now.image.data; for (let r = 0; r < ROOM; r++) { d[(r * WIDE + TURNS) * 4] -= dx; d[(r * WIDE + TURNS) * 4 + 2] -= dz; } }
 }

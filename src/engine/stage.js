@@ -6,6 +6,7 @@ import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { detail, Governor, RUNGS, FIRST } from './detail.js';
+import { installRowUploads } from './rows.js';
 import { Eye } from './eye.js';
 
 // The packed colour buffer has no alpha channel, so three.js would leave alpha
@@ -104,6 +105,7 @@ export class Stage {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     await r.init();
+    installRowUploads(r.backend);
     this.webgpu = r.backend.isWebGPUBackend === true;
     this.device = this.webgpu ? r.backend.device : null;
     this.gl = this.webgpu ? null : r.backend.gl;

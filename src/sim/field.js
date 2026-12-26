@@ -4,7 +4,7 @@
 // round at its edges, like the ground does. Compute shaders do the work; on
 // WebGL2 the same rule runs as a drawing pass instead.
 import * as THREE from 'three/webgpu';
-import { Fn, texture, textureStore, textureLoad, instanceIndex, ivec2, uvec2, vec2, uv, abs, max, smoothstep } from 'three/tsl';
+import { Fn, texture, storageTexture, textureStore, textureLoad, instanceIndex, ivec2, uvec2, vec2, uv, abs, max, smoothstep } from 'three/tsl';
 import { lens } from '../world/light.js';
 
 export class Field {
@@ -17,26 +17,30 @@ export class Field {
       const rt = new THREE.RenderTarget(n, n, { type: THREE.HalfFloatType, depthBuffer: false }); this.dress(rt.texture); return rt;
     };
     this.now = make(); this.before = make();
+    // All samples, including the ones baked into materials, follow these
+    // nodes when the two WebGPU textures trade places.
+    this.current = stage.webgpu ? texture(this.now.texture) : this.now.texture;
+    this.previous = stage.webgpu ? texture(this.before.texture) : this.before.texture;
   }
   dress(t) { t.name = this.name; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; }
   // Reads the field at a place in the scene, now or a frame ago.
-  at(P) { return texture(this.now.texture, P.div(this.size)).level(0); }
-  was(P) { return texture(this.before.texture, P.div(this.size)).level(0); }
+  at(P) { return texture(this.current, P.div(this.size)).level(0); }
+  was(P) { return texture(this.previous, P.div(this.size)).level(0); }
   // rule({ P, old(dx, dz), oldAt(P) }) gives a cell's new value. P is its place
   // in the scene; `old` reads whole cells away, `oldAt` reads anywhere, smoothly.
   rule(f) {
-    const { n, size, cell } = this, from = this.before.texture;
+    const { n, size, cell, previous: from } = this;
     const run = (ij) => {
       // The one copy of this cell that lies within half a field of the eye.
       const at = vec2(ij).add(0.5).mul(cell), P = at.add(lens.eye.xz.sub(at).div(size).add(0.5).floor().mul(size)).toVar();
       return f({ P, old: (dx = 0, dz = 0) => textureLoad(from, ivec2(ij).add(ivec2(dx, dz)).add(n).mod(n)), oldAt: (p) => texture(from, p.div(size)).level(0), inside: this.inside(P) });
     };
     if (this.stage.webgpu) {
-      const id = () => uvec2(instanceIndex.mod(n), instanceIndex.div(n));
-      this.steps = [
-        Fn(() => { const ij = id(); textureStore(this.before.texture, ij, textureLoad(this.now.texture, ivec2(ij))).toWriteOnly(); })().compute(n * n),
-        Fn(() => { const ij = id(); textureStore(this.now.texture, ij, run(ivec2(ij))).toWriteOnly(); })().compute(n * n),
-      ];
+      this.output = storageTexture(this.now.texture);
+      this.step = Fn(() => {
+        const ij = uvec2(instanceIndex.mod(n), instanceIndex.div(n));
+        textureStore(this.output, ij, run(ivec2(ij))).toWriteOnly();
+      })().compute(n * n);
     } else {
       const pass = (node) => { const m = new THREE.NodeMaterial(); m.fragmentNode = node; m.depthTest = m.depthWrite = false; m.toneMapped = false; return new THREE.QuadMesh(m); };
       const ij = ivec2(uv().mul(n)); this.quads = [pass(texture(this.now.texture, uv()).level(0)), pass(Fn(() => run(ij))())];
@@ -45,7 +49,15 @@ export class Field {
   }
   // 1 in the middle of the square, 0 at its rim, where old cells become new.
   inside(P) { const d = abs(P.sub(lens.eye.xz)); return smoothstep(this.size * 0.49, this.size * 0.44, max(d.x, d.y)); }
+  // This rule writes every cell. Reuse the older texture as its destination
+  // and leave the last result untouched as history. A paused field stays put.
+  advance() {
+    const old = this.before; this.before = this.now; this.now = old;
+    this.previous.value = this.before.texture;
+    this.current.value = this.output.value = this.now.texture;
+    return this.step;
+  }
   // WebGL2 only: the drawing passes, in place of the compute steps.
   draw() { const r = this.stage.renderer, was = r.getRenderTarget(); r.setRenderTarget(this.before); this.quads[0].render(r); r.setRenderTarget(this.now); this.quads[1].render(r); r.setRenderTarget(was); }
-  dispose() { this.now.dispose(); this.before.dispose(); for (const s of this.steps ?? []) s.dispose(); for (const q of this.quads ?? []) q.material.dispose(); }
+  dispose() { this.now.dispose(); this.before.dispose(); this.step?.dispose(); for (const q of this.quads ?? []) q.material.dispose(); }
 }

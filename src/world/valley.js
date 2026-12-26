@@ -56,7 +56,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
       // Falling water throws up spray and mist.
       for (const f of water.falls) if (Math.random() < dt * 9) { const a = (Math.random() - 0.5) * 1.6 * f[3], b = (Math.random() - 0.5) * 1.6 * f[3]; bits.toss(KIND.mist, 2, { x: f[0] + a, y: f[1] - 0.1, z: f[2] + b, spread: 0.9, vy: 0.7, wild: 0.5, life: 2.6 }); bits.toss(KIND.spray, 9, { x: f[0] + b, y: f[1], z: f[2] + a, spread: 0.6, vy: 1.7, wild: 1.1, life: 0.7 }); }
       wind.update(dt); stream.update(); const wet = stream.wet && water.distance < 44, run = bits.update(dt), fields = wet ? [...wind.fields, stream.waves] : wind.fields;
-      if (stage.webgpu) stage.renderer.compute([...fields.flatMap((f) => f.steps), ...run]); else { for (const f of fields) f.draw(); stage.renderer.compute(run); }
+      if (stage.webgpu) stage.renderer.compute([...fields.map((f) => f.advance()), ...run]); else { for (const f of fields) f.draw(); stage.renderer.compute(run); }
     },
     // What there is to hear around the ear.
     listen(sound, camera, yaw) {

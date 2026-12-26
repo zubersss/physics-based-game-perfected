@@ -4,6 +4,7 @@
 import { Vector3 } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
 import { Bodies } from './bodies.js';
+import { Nearby } from './nearby.js';
 import { Ruin } from './ruin.js';
 import { Timber } from './timber.js';
 import { Boulders } from './boulders.js';
@@ -71,11 +72,32 @@ export class Powers {
   footing(x, z) { for (const f of this.frozen) if (f.r > 0.8 && nearDistance(x - f.x, z - f.z, f.r) < f.r) { const s = this.wet(x, z); if (s !== null) return s + 0.02; } return null; }
 
   // --- what a blow does to everything ----------------------------------------------
-  living(x, z, r, f, y = null) { const { folk, animals } = this.map; for (const p of folk?.all ?? []) { if (p.limbo) continue; const d = nearDistance(p.x - x, p.z - z, r); if (d < r && (y === null || Math.abs(p.y + 0.9 - y) < r)) f(p, d, (vx, vy, vz) => p.shove(vx, vy, vz)); } for (const a of [...(animals?.all ?? [])]) { if (a.limbo) continue; const d = nearDistance(a.x - x, a.z - z, r); if (d < r && (y === null || Math.abs(a.y + 0.4 - y) < r)) f(a, d, (vx, vy, vz) => animals.shove(a, vx, Math.max(vy, 0.9), vz)); } }
+  living(x, z, r, f, y = null, crowd = null) {
+    const { folk, animals } = this.map;
+    for (const p of crowd?.people.at(x, z, r) ?? folk?.all ?? []) {
+      if (p.limbo) continue;
+      const d = nearDistance(p.x - x, p.z - z, r);
+      if (d < r && (y === null || Math.abs(p.y + 0.9 - y) < r)) f(p, d, (vx, vy, vz) => p.shove(vx, vy, vz));
+    }
+    for (const a of crowd?.animals.at(x, z, r) ?? [...(animals?.all ?? [])]) {
+      if (a.limbo) continue;
+      const d = nearDistance(a.x - x, a.z - z, r);
+      if (d < r && (y === null || Math.abs(a.y + 0.4 - y) < r)) f(a, d, (vx, vy, vz) => animals.shove(a, vx, Math.max(vy, 0.9), vz));
+    }
+  }
   frighten(x, z, reach, power = 1) { this.map.folk?.alarm(x, z, reach, power); this.map.animals?.alarm(x, z, reach, power); }
   // A falling tree can trigger a new pick, which replaces the close list.
   // Iteration keeps the original array and therefore the original hit order.
-  trees(x, z, r, f) { for (const p of this.map.trees.close) { if (p.lies || p.gone) continue; const d = nearDistance(p.x - x, p.z - z, r); if (d < r) f(p, d); } }
+  trees(x, z, r, f) {
+    const close = this.map.trees.close;
+    if (this.grove?.list !== close) this.grove = null;
+    const candidates = this.grove?.at(x, z, r) ?? close;
+    for (const p of candidates) {
+      if (p.lies || p.gone) continue;
+      const d = nearDistance(p.x - x, p.z - z, r);
+      if (d < r) f(p, d);
+    }
+  }
   // Wears a tree down until it gives.
   hurt(p, dx, dz, n) { if (!p.picture) return false; p.hurt = (p.hurt ?? 0) + n / (p.t.kind === 'spread' ? 6 : Math.max(0.6, p.t.scale / 2.6)); if (p.hurt < 1) return false; return this.timber.snap(p, dx, dz, 1 + n); }
   // A blow felt through the ground: the camera has weight, the phone buzzes.
@@ -85,18 +107,42 @@ export class Powers {
     this.living(x, z, r, (p, d, shove) => { const l = Math.max(d, 0.3), k = (1 - d / r * 0.6) * power; shove(((p.x - x) / l * 3 * out + vx) * k, (2.2 * out + vy) * k, ((p.z - z) / l * 3 * out + vz) * k); }, y);
     this.trees(x, z, r + 1, (p, d) => { const l = Math.max(d, 0.5), k = (1 - d / (r + 1.5)) * power, tx = (p.x - x) / l * out * 2 + vx * 0.4, tz = (p.z - z) / l * out * 2 + vz * 0.4; p.vx += tx * k * 1.6; p.vz += tz * k * 1.6; if (snap) this.hurt(p, tx, tz, snap * k); }); return this.ruin.strike(x, y, z, r, power, { vx, vy, vz, out, straw });
   }
+  // Impacts can change velocities and reactions, but the people and
+  // animals do not move until their own updates. Keep this index local to
+  // the batch, and only build it when many bodies are moving at once.
+  collisions() {
+    let crowd = null, count = 0;
+    for (const t of this.bodies.things) {
+      if (!t.moved || t.tree || t === this.held?.t || (t.dent ?? 0) > this.t) continue;
+      const hurled = t.hurled > this.t;
+      if (!hurled && !(t.mass > 60)) continue;
+      const v = Math.hypot(t.vx, t.vy, t.vz);
+      if (!hurled && !(v > 6)) continue;
+      if (++count === 10) {
+        const { folk, animals } = this.map;
+        crowd = { people: new Nearby(folk?.all ?? [], 4), animals: new Nearby(animals?.all ?? [], 4) };
+      }
+      this.crash(t, null, v, crowd);
+    }
+  }
   // Something heavy and fast has run into a house, a tree or a person.
-  crash(t, log = null) {
-    if ((t.dent ?? 0) > this.t) return; const v = Math.hypot(t.vx, t.vy, t.vz), force = v * Math.sqrt(t.mass) / 95; if (v < 3 || force < 0.35) return; const spots = log ? [log.ball.center, at.copy(log.ball.center).lerp(log.root, 0.5)] : [t];
-    for (const s of spots) for (const h of this.map.places.homes) {
+  crash(t, log = null, speed = null, crowd = null) {
+    if ((t.dent ?? 0) > this.t) return; const v = speed ?? Math.hypot(t.vx, t.vy, t.vz), force = v * Math.sqrt(t.mass) / 95; if (v < 3 || force < 0.35) return; const spots = log ? [log.ball.center, at.copy(log.ball.center).lerp(log.root, 0.5)] : [t];
+    const homes = this.map.places.homes;
+    if (this.houses?.list !== homes) this.houses = new Nearby(homes, 1, true);
+    for (const s of spots) for (const h of this.houses.at(s.x, s.z, 1)) {
       if (h.plan === 5 || h.down || s.y > h.y + h.tall + 0.8 || nearDistance(h.lx - s.x, h.lz - s.z, h.reach + 3) > h.reach + 3) continue;
       const c = h.cos, n = h.sin, dx = s.x + t.vx * 0.04 - h.lx, dz = s.z + t.vz * 0.04 - h.lz, u = dx * c - dz * n, w = dx * n + dz * c, R = log ? 1.6 : t.size * 0.8;
       if (h.I.solid.every(([a, b, hu, hv]) => Math.abs(u - a) > hu + R || Math.abs(w - b) > hv + R)) continue;
       const did = this.ruin.strike(s.x + t.vx * 0.045, s.y, s.z + t.vz * 0.045, log ? 2.4 : 1.1 + t.size * 1.3, clamp(force * (t.hurled > this.t ? 2.6 : 1.6), 0.8, 6), { vx: t.vx * 0.45, vy: t.vy * 0.2, vz: t.vz * 0.45, out: 0.5 });
       if (did) { t.dent = this.t + 0.12; this.shock(s.x, s.y, s.z, 0.5, 26); if (!log) this.bodies.steer(t, t.vx * 0.6, t.vy * 0.6, t.vz * 0.6, 1); this.frighten(s.x, s.z, 22, 1); }
     }
-    if (!log && v > 6) this.trees(t.x, t.z, 1.2 + t.size, (p) => { if (p.picture && t.y < p.y + 3 * p.t.scale) { t.dent = this.t + 0.2; this.hurt(p, t.vx, t.vz, force); p.vx += t.vx * 0.4; p.vz += t.vz * 0.4; } });
-    if (v > 4) this.living(t.x, t.z, 0.6 + t.size, (p, d, shove) => { if (Math.abs(p.y + 0.8 - t.y) < 1.4 + t.size && (p.struck ?? 0) < this.t) { p.struck = this.t + 0.5; shove(t.vx * 0.5, 2.4, t.vz * 0.5); } });
+    if (!log && v > 6) {
+      const close = this.map.trees.close;
+      if (crowd && this.grove?.list !== close) this.grove = new Nearby(close, 4);
+      this.trees(t.x, t.z, 1.2 + t.size, (p) => { if (p.picture && t.y < p.y + 3 * p.t.scale) { t.dent = this.t + 0.2; this.hurt(p, t.vx, t.vz, force); p.vx += t.vx * 0.4; p.vz += t.vz * 0.4; } });
+    }
+    if (v > 4) this.living(t.x, t.z, 0.6 + t.size, (p, d, shove) => { if (Math.abs(p.y + 0.8 - t.y) < 1.4 + t.size && (p.struck ?? 0) < this.t) { p.struck = this.t + 0.5; shove(t.vx * 0.5, 2.4, t.vz * 0.5); } }, null, crowd);
   }
 
   // --- casting ---------------------------------------------------------------------
@@ -225,11 +271,11 @@ export class Powers {
     this.folding(dt); this.leaping(dt); this.looping(dt); this.weighing(dt); this.flowing(dt); this.twisting(dt); this.orbiting(dt); this.winding(dt); this.bobbing(dt); this.running(dt); this.aloft(dt); this.plates.update(dt); for (const j of [...this.jobs]) { j.age += dt; if (j.age >= j.life) { j.f(j.life, dt); this.jobs.splice(this.jobs.indexOf(j), 1); j.done?.(); } else j.f(j.age, dt); }
     if (this.slow) { const s = this.slow; s.left -= dt; s.now = Math.min(s.r, (s.now ?? 0.8) + dt * 60); s.veil.set(s.x, s.y, s.z, s.now); if (s.left <= 0) { s.veil.end(); this.slow = null; this.stage.sound?.play('fall', { at: s, gain: 0.4, rate: 1.5 }); } } const q = this.slow ?? idle; map.wind.slow.value.set(q.x, q.z, q.r || 1, this.slow ? this.slow.k : 1);
     if (this.frozen.length) for (const f of [...this.frozen]) { f.left -= dt; if (f.left < 7 && f.live) { f.live = false; this.stage.sound?.play(['glass1', 'glass2'], { at: f, gain: 0.4 }); for (const p of f.met) if (!p.limbo) { if (p.it) p.scare?.(me.pos.x, me.pos.z, 1); } } if (f.left <= 0) this.frozen.splice(this.frozen.indexOf(f), 1); }
-    if (this.held) this.carry(dt); this.weather(dt); this.aura(dt); const ran = dt * this.flow; this.bodies.update(ran, me.pos); for (const t of this.bodies.things) if (t.moved && (t.hurled > this.t || (t.mass > 60 && Math.hypot(t.vx, t.vy, t.vz) > 6)) && !t.tree && t !== this.held?.t) this.crash(t); this.ruin.update(ran); this.timber.update(ran); this.boulders.update(ran); const fire = this.timber.blaze; if (fire) this.glare(fire.x, fire.y, fire.z, 5.5, fire.k); this.show.update(dt);
+    if (this.held) this.carry(dt); this.weather(dt); this.aura(dt); const ran = dt * this.flow; this.bodies.update(ran, me.pos); this.collisions(); this.ruin.update(ran); this.timber.update(ran); this.boulders.update(ran); const fire = this.timber.blaze; if (fire) this.glare(fire.x, fire.y, fire.z, 5.5, fire.k); this.show.update(dt);
     // Shade follows what falls: the large shadow map is drawn again now and then.
     const busy = this.bodies.things.some((t) => t.moved && !t.stone) || this.ruin.light.length > 0 || [...this.ruin.live.values()].some((r) => r.home); if (busy ? (this.beat2 = (this.beat2 ?? 0) + 1) % 4 === 0 : this.busy) { map.light.follow(this.stage.camera, true); if (!busy) map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); } this.busy = busy;
   }
-  shift(dx, dz) { this.bodies.shift(dx, dz); for (const t of this.ruin.light) { t.x -= dx; t.z -= dz; } for (const r of this.ruin.live.values()) for (const m of r.home ?? []) { m.from.x -= dx; m.from.z -= dz; m.to.x -= dx; m.to.z -= dz; } this.timber.shift(dx, dz); this.boulders.shift(dx, dz); this.show.shift(dx, dz); const w = this.twister, S = this.serpent, R = this.river; for (const o of new Set([this.slow, this.light, this.on, this.on?.a, this.on?.c, this.target, this.fold, this.rolled, this.bubble, this.bubble?.to, w, w?.at, w?.to, S, S?.a, S?.dive, ...(R?.p ?? []), ...this.loops, ...this.orbs, ...this.frozen])) if (o) { o.x -= dx; o.z -= dz; } for (const q of S?.p ?? []) { q[0] -= dx; q[2] -= dz; } for (const at of this.past ?? []) for (const q of at.values()) { q[0] -= dx; q[2] -= dz; } this.plates.shift(dx, dz); this.jobs = this.jobs.filter((j) => { if (j.shift) j.shift(dx, dz); return !!j.shift; }); }
+  shift(dx, dz) { this.houses = this.grove = null; this.bodies.shift(dx, dz); for (const t of this.ruin.light) { t.x -= dx; t.z -= dz; } for (const r of this.ruin.live.values()) for (const m of r.home ?? []) { m.from.x -= dx; m.from.z -= dz; m.to.x -= dx; m.to.z -= dz; } this.timber.shift(dx, dz); this.boulders.shift(dx, dz); this.show.shift(dx, dz); const w = this.twister, S = this.serpent, R = this.river; for (const o of new Set([this.slow, this.light, this.on, this.on?.a, this.on?.c, this.target, this.fold, this.rolled, this.bubble, this.bubble?.to, w, w?.at, w?.to, S, S?.a, S?.dive, ...(R?.p ?? []), ...this.loops, ...this.orbs, ...this.frozen])) if (o) { o.x -= dx; o.z -= dz; } for (const q of S?.p ?? []) { q[0] -= dx; q[2] -= dz; } for (const at of this.past ?? []) for (const q of at.values()) { q[0] -= dx; q[2] -= dz; } this.plates.shift(dx, dz); this.jobs = this.jobs.filter((j) => { if (j.shift) j.shift(dx, dz); return !!j.shift; }); }
   // Everything back as it was, at once.
   calmDown() {
     this.leave(); this.release(); this.letFold(false); this.leap = null; this.me.slow = 1; this.me.wideTo = 0; this.me.aloft = 0; for (const c of [...this.loops]) this.freeLoop(c); if (this.light) this.gravityEnd(this.light, true); if (this.bubble) this.pop(); if (this.serpent) { this.serpent.mesh?.give(); this.serpent.noise?.stop(0.1); this.serpent = null; } for (const c of this.orbs.splice(0)) c.noise?.stop(0.1); if (this.river) this.river.left = 0; this.flowing(0.01); if (this.twister) { this.whirlEnd(this.twister); this.twister = null; } this.unreel(); this.stopped = false; this.hurry = 0; this.flow = this.map.flow = 1; this.stage.tone.value = 1; this.past = []; this.plates.clear(); for (const j of this.jobs.splice(0)) if (j.shift) { j.f(j.life, 0.03); j.done?.(); } for (const k of ['waves', 'balls', 'streams', 'roads']) for (const w of this.show.water[k]) if (w.busy) w.give(); this.slow?.veil.end(); this.slow = this.light = null; this.frozen.length = 0; this.show.crystals.length = 0; this.stormWant = this.stormLeft = this.flash = 0; this.storm = 0.0011; this.weather(1);

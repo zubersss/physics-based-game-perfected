@@ -74,8 +74,15 @@ export function buildWater(stage, V, ground, wind, stream) {
       const row = ([px, pz, w, y, dx, dz], steep) => { const v = pos.length / 3; for (let i = 0; i <= across; i++) { const s = 1 - 2 * i / across; pos.push(px + dz * w * s, y + steep * 0.10, pz - dx * w * s); fall.push(steep); } return v; };
       const tie = (u, v) => { for (let i = 0; i < across; i++) idx.push(u + i, v + i, u + i + 1, u + i + 1, v + i, v + i + 1); };
       for (let k = 0; k < n; k += 1) {
-        const px = L[k * 4] - ground.ox, pz = L[k * 4 + 1] - ground.oz, d = Math.hypot(px - x, pz - z); if (d < nearest) { nearest = d; at = L[k * 4 + 3]; }
-        const steep = L[Math.max(0, k - 1) * 4 + 3] - L[Math.min(n - 1, k + 1) * 4 + 3] > 0.08 ? 1 : 0; if (d < from || d > to || (stride > 1 && k % stride && k !== n - 1)) continue; if (steep && d < 60) falls.push([px, L[k * 4 + 3], pz, L[k * 4 + 2]]); if (d < 34) reaches.push([px, L[k * 4 + 3], pz, L[k * 4 + 2] * 0.8]);
+        // Only the near ribbon supplies the nearest level, including when
+        // the closest point lies beyond its visible radius.
+        if (!fine && k % stride && k !== n - 1) continue;
+        const px = L[k * 4] - ground.ox, pz = L[k * 4 + 1] - ground.oz, limit = fine ? Math.max(to, nearest) : to;
+        if (Math.abs(px - x) > limit || Math.abs(pz - z) > limit) continue;
+        const d = Math.hypot(px - x, pz - z);
+        if (fine && d < nearest) { nearest = d; at = L[k * 4 + 3]; }
+        if (d < from || d > to) continue;
+        const steep = L[Math.max(0, k - 1) * 4 + 3] - L[Math.min(n - 1, k + 1) * 4 + 3] > 0.08 ? 1 : 0; if (steep && d < 60) falls.push([px, L[k * 4 + 3], pz, L[k * 4 + 2]]); if (d < 34) reaches.push([px, L[k * 4 + 3], pz, L[k * 4 + 2] * 0.8]);
         const v = row(line(k, 0), steep); if (last >= 0 && k - last <= stride && !(fine && k - last > 1)) { if (this_.end >= 0) tie(this_.end, v); } this_.end = v; last = k;
         if (fine && k + 1 < n) { const step = Math.hypot(L[k * 4 + 4] - L[k * 4], L[k * 4 + 5] - L[k * 4 + 1]), m = d < 38 ? Math.max(1, Math.round(step / 0.5)) : 1; for (let q = 1; q < m; q++) { const u = row(line(k, q / m), steep); tie(this_.end, u); this_.end = u; } }
       }

@@ -3,6 +3,7 @@
 // whatever has lost its footing follows, piece after piece. The largest are
 // rigid bodies, the rest fly by simple sums. All of it can be put back.
 import { Matrix4, Quaternion, Vector3 } from 'three/webgpu';
+import { Nearby } from './nearby.js';
 import { KIND } from '../sim/bits.js';
 import { nearDistance } from './ways.js';
 
@@ -72,7 +73,7 @@ export class Ruin {
     // A piece can be in both queues. Track membership independently while
     // keeping their order and the timing of every random draw intact.
     r = {
-      h, slot, plan, n, gone: new Uint8Array(n), things: new Array(n).fill(null), count: 0, check: -1,
+      h, slot, plan, n, inverse: h.q.clone().invert(), support: null, gone: new Uint8Array(n), things: new Array(n).fill(null), count: 0, check: -1,
       due: [], waiting: new Uint8Array(n), wave: [], queued: new Uint8Array(n), walls: null,
     };
     h.data.slot = slot; h.broken = true; h.changed = true; if (h.level !== undefined) h.level = -1; this.live.set(h, r); if (plan && this.bodies.homes.has(h)) this.bodies.wall(h); this.map.places.pick(this.stage.camera.position.x, this.stage.camera.position.z); return r;
@@ -89,25 +90,37 @@ export class Ruin {
   // Lets one piece go.
   loosen(r, p, vx, vy, vz, spin = 4) {
     if (r.gone[p]) { const t = r.things[p]; if (t?.shapes) { if (t.body) this.bodies.kick(t, vx, vy, vz, spin); } else if (t) { t.vx += vx; t.vy += vy; t.vz += vz; if (t.rest) { t.rest = false; this.light.push(t); } } return t; }
-    r.gone[p] = 1; r.count++; const c = r.walls?.get(p); if (c) { r.walls.delete(p); this.bodies.unfix(c); } const { h, plan } = r, at = this.middle(r, p, b).clone(), stuff = plan ? plan.I.stuff[p] : h.list[p].stuff, box = plan ? plan.box[p] : null, size = plan ? plan.size[p] : h.list[p].half.reduce((m, v) => m * v * 2, 1), write = (t) => this.write(r, p, t); let t = null;
+    r.gone[p] = 1; r.support = null; r.count++; const c = r.walls?.get(p); if (c) { r.walls.delete(p); this.bodies.unfix(c); } const { h, plan } = r, { x, y, z } = this.middle(r, p, b), stuff = plan ? plan.I.stuff[p] : h.list[p].stuff, box = plan ? plan.box[p] : null, size = plan ? plan.size[p] : h.list[p].half.reduce((m, v) => m * v * 2, 1); let t = null;
     if (!plan || (size > BIG && !this.bodies.full)) {
-      const o = h.list?.[p], shapes = plan ? [{ box: box.half.map((v) => Math.max(0.02, v * 0.86)), q: box.q, at: box.at }] : [this.outline(o)]; t = this.bodies.add({ x: at.x, y: at.y, z: at.z, turn: plan ? h.q : null, shapes, density: plan ? HEAVY[stuff] : stuff === ROCK ? 1400 : 420, vx, vy, vz, spin, size: Math.cbrt(size) / 2, floats: stuff !== ROCK && stuff !== CLAY, stuff, friction: 0.8, drag: stuff === STRAW ? 0.9 : 0.05, soft: stuff === STRAW, hit: (dv) => this.hit(t, dv), write, of: h, piece: p, prop: !plan });
+      const o = h.list?.[p], shapes = plan ? [{ box: box.half.map((v) => Math.max(0.02, v * 0.86)), q: box.q, at: box.at }] : [this.outline(o)]; t = this.bodies.add({ x, y, z, turn: plan ? h.q : null, shapes, density: plan ? HEAVY[stuff] : stuff === ROCK ? 1400 : 420, vx, vy, vz, spin, size: Math.cbrt(size) / 2, floats: stuff !== ROCK && stuff !== CLAY, stuff, friction: 0.8, drag: stuff === STRAW ? 0.9 : 0.05, soft: stuff === STRAW, hit: (dv) => this.hit(t, dv), write: (t) => this.write(r, p, t), of: h, piece: p, prop: !plan });
       if (t) t.shapes = shapes;
     }
-    if (!t) { t = { x: at.x, y: at.y, z: at.z, q: new Quaternion().copy(plan ? h.q : { x: 0, y: 0, z: 0, w: 1 }), vx, vy, vz, sx: rnd(spin), sy: rnd(spin), sz: rnd(spin), r: Math.max(0.03, Math.min(...(box?.half ?? [0.05])) + 0.01), stuff, write, rest: false, age: 0, h }; this.light.push(t); }
+    if (!t) { t = { x, y, z, q: new Quaternion().copy(plan ? h.q : { x: 0, y: 0, z: 0, w: 1 }), vx, vy, vz, sx: rnd(spin), sy: rnd(spin), sz: rnd(spin), spin: null, r: Math.max(0.03, Math.min(...(box?.half ?? [0.05])) + 0.01), stuff, owner: r, piece: p, rest: false, age: 0, h }; this.light.push(t); }
     r.things[p] = t; return t;
   }
   outline(o) { const P = this.map.V.array(`props${o.kind}_3.p`), out = new Float32Array(P.length); for (let i = 0; i < P.length; i += 3) { b.set(P[i], P[i + 1], P[i + 2]).multiplyScalar(o.scale).applyQuaternion(o.q).add(o.m).sub(o.mid); out[i] = b.x; out[i + 1] = b.y; out[i + 2] = b.z; } return { hull: out }; }
   // Tells the graphics chip where a piece has got to, in the house's own axes.
-  write(r, p, t) { const { h, slot, plan } = r; qi.copy(h.q).invert(); a.set(t.x - h.lx, t.y - h.y, t.z - h.lz).applyQuaternion(qi); const m = plan ? plan.I.mid : null, o = m ? null : h.list[p].mid; q.copy(t.q); if (plan) q.premultiply(qi); this.map.places.pieces.put(slot, p, a.x - (m ? m[p * 3] : o.x), a.y - (m ? m[p * 3 + 1] : o.y), a.z - (m ? m[p * 3 + 2] : o.z), q.x, q.y, q.z, q.w); }
+  write(r, p, t) {
+    const { h, slot, plan, inverse } = r;
+    // The house can shift with the origin, but its rotation stays fixed.
+    a.set(t.x - h.lx, t.y - h.y, t.z - h.lz).applyQuaternion(inverse);
+    const m = plan ? plan.I.mid : null, o = m ? null : h.list[p].mid;
+    const turn = plan ? q.multiplyQuaternions(inverse, t.q) : t.q;
+    this.map.places.pieces.put(slot, p, a.x - (m ? m[p * 3] : o.x), a.y - (m ? m[p * 3 + 1] : o.y), a.z - (m ? m[p * 3 + 2] : o.z), turn.x, turn.y, turn.z, turn.w);
+  }
 
   // --- blows ------------------------------------------------------------------
   // A blow at a place: `r` metres wide, thrown outward and along (vx, vy, vz).
   // A blow on everything within r. Big stones are struck on their face, the rest at their middle; the heavier, the less they fly.
   strike(x, y, z, r, power, { vx = 0, vy = 0, vz = 0, out = 1, straw = 1, most = 260 } = {}) {
     let did = 0; const { places } = this.map;
-    for (const h of this.targets) {
-      const R = h.list ? h.r + 4 : h.reach + 2; if (nearDistance(h.lx - x, h.lz - z, R + r) > R + r) continue; const list = h.list, n = list ? list.length : places.plans[h.plan].stuff.length; if (!n) continue; let live = this.live.get(h); if (h.plan === 5 && power < 2) continue; const hits = [], turn = qi.copy(h.q).invert().clone(), p0 = new Vector3(x - h.lx, y - h.y, z - h.lz).applyQuaternion(turn);
+    const { ox, oz } = this.map.ground;
+    if (this.area?.list !== this.targets || ox !== this.ox || oz !== this.oz) {
+      this.ox = ox; this.oz = oz;
+      this.area = new Nearby(this.targets, 10, true);
+    }
+    for (const h of this.area.at(x, z, r)) {
+      const R = h.list ? h.r + 4 : h.reach + 2; if (nearDistance(h.lx - x, h.lz - z, R + r) > R + r) continue; const list = h.list, n = list ? list.length : places.plans[h.plan].stuff.length; if (!n) continue; let live = this.live.get(h); if (h.plan === 5 && power < 2) continue; const hits = [], turn = live?.inverse ?? qi.copy(h.q).invert(), p0 = new Vector3(x - h.lx, y - h.y, z - h.lz).applyQuaternion(turn);
       const I = list ? null : places.plans[h.plan];
       for (let p = 0; p < n; p++) {
         let mx, my, mz, stuff;
@@ -136,7 +149,9 @@ export class Ruin {
   burst(x, y, z, h, n) { const { bits } = this.map, { sound } = this.stage, at = { x, y, z }, k = Math.min(1, n / 40); bits.toss(KIND.dust, Math.round(16 + 60 * k), { x, y, z, spread: 0.9 + k, vy: 0.8, wild: 2.2, life: 2.6 }); bits.toss(KIND.splinter, Math.round(20 + 90 * k), { x, y, z, spread: 0.8 + k, vy: 2.4, wild: 3.6, life: 4 }, true); bits.toss(KIND.straw, Math.round(12 + 70 * k), { x, y: y + 0.6, z, spread: 1 + k, vy: 2.2, wild: 2.8, life: 6 }, true); if (this.noise <= 0) { sound?.play(['wood1', 'wood2', 'hit3', 'hit4'], { at, gain: 0.6 + 0.4 * k, rate: 0.8 }); sound?.crackle('wood', 0.7 + k, at); this.noise = 0.09; } }
   // Which pieces have lost their footing.
   weigh(r) {
-    const { plan, gone, h } = r, far = this.reach(plan, gone), out = r.due;
+    // Strikes on already-loose pieces and delayed checks do not change
+    // the support graph. Only separating or reattaching a piece does.
+    const { plan, gone, h } = r, far = r.support ??= this.reach(plan, gone), out = r.due;
     for (let p = 0; p < r.n; p++) if (!gone[p] && far[p] > plan.low[p] + 1.5 + ((p * 31) % 17) / 20 && !r.waiting[p]) {
       r.waiting[p] = 1;
       out.push([p, 0.03 + Math.random() * 0.3 + (far[p] > 1e8 ? 0 : 0.15)]);
@@ -162,7 +177,7 @@ export class Ruin {
   }
   home(live, dt) {
     const { h, plan } = live, o = { x: 0, y: 0, z: 0, q: new Quaternion() }, end = plan ? h.q : new Quaternion(); let left = 0;
-    for (const m of live.home) { m.t += dt / m.long; const t = clamp(m.t), e = t * t * (3 - 2 * t); if (m.done) continue; o.x = m.from.x + (m.to.x - m.from.x) * e; o.y = m.from.y + (m.to.y - m.from.y) * e + Math.sin(Math.PI * e) * m.lift; o.z = m.from.z + (m.to.z - m.from.z) * e; o.q.copy(m.from.q).slerp(end, e); this.write(live, m.p, o); if (t >= 1) { m.done = true; live.gone[m.p] = 0; live.things[m.p] = null; live.count--; if (this.noise <= 0) { this.noise = 0.06; this.stage.sound?.play(['wood1', 'wood2', 'tap'], { at: m.to, gain: 0.16, rate: 1.3 + Math.random() * 0.4 }); } } else left++; }
+    for (const m of live.home) { m.t += dt / m.long; const t = clamp(m.t), e = t * t * (3 - 2 * t); if (m.done) continue; o.x = m.from.x + (m.to.x - m.from.x) * e; o.y = m.from.y + (m.to.y - m.from.y) * e + Math.sin(Math.PI * e) * m.lift; o.z = m.from.z + (m.to.z - m.from.z) * e; o.q.copy(m.from.q).slerp(end, e); this.write(live, m.p, o); if (t >= 1) { m.done = true; live.gone[m.p] = 0; live.support = null; live.things[m.p] = null; live.count--; if (this.noise <= 0) { this.noise = 0.06; this.stage.sound?.play(['wood1', 'wood2', 'tap'], { at: m.to, gain: 0.16, rate: 1.3 + Math.random() * 0.4 }); } } else left++; }
     if (left) return; live.home = null; live.back = false; this.bodies.stale = true; if (live.count <= 0) { this.forget(live); this.map.ground.uncover(h.lx, h.lz, 7.5, true); this.map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); }
   }
 
@@ -191,7 +206,7 @@ export class Ruin {
     let settled = false;
     const air = [0, 0, 0]; for (let i = this.light.length - 1; i >= 0; i--) {
       const t = this.light[i], k = this.fields.pace(t.x, t.z), h = dt * k, w = this.fields.weight(t.x, t.z, t.y), g = ground.height(t.x, t.z) + t.r; t.age += h; const cling = t.stuff === STRAW ? 1.3 : 0.12; wind.at(t.x, t.z, air, t.y - g); t.vx += (air[0] - t.vx) * cling * h * 0.6; t.vz += (air[2] - t.vz) * cling * h * 0.6; t.vy += (air[1] - t.vy) * cling * h * (air[1] > 1 ? 0.8 : 0.3) - 9.81 * w * h; t.x += t.vx * h; t.y += t.vy * h; t.z += t.vz * h;
-      const s = Math.hypot(t.sx, t.sy, t.sz); if (s > 0.01) t.q.premultiply(q.setFromAxisAngle(a.set(t.sx / s, t.sy / s, t.sz / s), s * h)); if (t.y < g && t.vy < 0) { t.y = g; if (t.vy < -2.4) { t.vy *= -0.24; t.vx *= 0.55; t.vz *= 0.55; } else { t.vy = 0; const f = Math.exp(-h * 9); t.vx *= f; t.vz *= f; } t.sx *= 0.5; t.sy *= 0.5; t.sz *= 0.5; if (Math.hypot(t.vx, t.vz) < 0.1 && t.vy === 0 && w > 0.5) t.rest = true; } t.write(t); if (t.rest) settled = true;
+      const s = t.spin ??= Math.hypot(t.sx, t.sy, t.sz); if (s > 0.01) t.q.premultiply(q.setFromAxisAngle(a.set(t.sx / s, t.sy / s, t.sz / s), s * h)); if (t.y < g && t.vy < 0) { t.y = g; if (t.vy < -2.4) { t.vy *= -0.24; t.vx *= 0.55; t.vz *= 0.55; } else { t.vy = 0; const f = Math.exp(-h * 9); t.vx *= f; t.vz *= f; } t.sx *= 0.5; t.sy *= 0.5; t.sz *= 0.5; t.spin = null; if (Math.hypot(t.vx, t.vz) < 0.1 && t.vy === 0 && w > 0.5) t.rest = true; } this.write(t.owner, t.piece, t); if (t.rest) settled = true;
     }
     if (settled) this.sweep();
   }
