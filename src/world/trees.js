@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
-import { surface, bump, flip, day, placed, airLight, lens } from './light.js';
+import { surface, bump, flip, day, placed, airLight, lens, finer } from './light.js';
 import { bend, closed } from './bend.js';
 import { detail } from '../engine/detail.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
@@ -29,7 +29,7 @@ export function buildTrees(stage, V, ground, wind) {
   // bark is laid over it from the side and the front.
   const pl = varying(positionGeometry.mul(row.live.x).div(1.3)), nl = normalize(varying(n4.xyz)), sideOn = smoothstep(0.35, 0.65, nl.x.mul(nl.x).div(nl.x.mul(nl.x).add(nl.z.mul(nl.z)).max(0.001)));
   const bz = pl.zy.mul(vec2(1, -1)), bx = pl.xy.mul(vec2(1, -1)), six = int(6);
-  const tile = mix(texture(wood_c, bx).depth(six).bias(-0.5), texture(wood_c, bz).depth(six).bias(-0.5), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
+  const tile = mix(texture(wood_c, bx).depth(six).bias(finer(-0.5)), texture(wood_c, bz).depth(six).bias(finer(-0.5)), sideOn), tn = mix(texture(wood_n, bx).depth(six), texture(wood_n, bz).depth(six), sideOn).xy.mul(2).sub(1);
   const Nw = normalize(N0), foot = pack2.z, up = positionWorld.y.sub(foot);
   // Moss climbs from the foot, thickest where rain runs and in the bark's furrows.
   const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(pack2.w)).depth(six).x;
@@ -48,15 +48,15 @@ export function buildTrees(stage, V, ground, wind) {
   const size = card.w.mul(row.live.y).mul(row.live.x).mul(0.84).mul(smoothstep(0.015, 0.15, abs(seen))).mul(leafLeft(card.xyz, chanceOf(face.w, round.w))), q = positionGeometry.xy;
   const second = step(round.w, row.leafy.z), col = mix(row.leafy.x, row.leafy.y, second), line = step(0.5, face.w);
   const luv = varying(vec2(col.add(0.5).add(q.x).div(4), line.add(1).sub(q.y).div(2)));
-  const leaf = texture(leaves_c, luv).bias(-0.7), lrel = texture(leaves_n, luv);
+  const leaf = texture(leaves_c, luv).bias(finer(-0.7)), lrel = texture(leaves_n, luv);
   const roundW = normalize(varying(world(round.xyz))), flatW = normalize(varying(front));
-  const ln = normalize(mix(roundW, flip(flatW), 0.28)), dab = varying(fract(face.w.mul(7.3).add(round.w.mul(3.1)))), open = varying(grow.w.max(0));
+  const ln = normalize(mix(roundW, flip(flatW), 0.28)), own4 = varying(vec4(fract(face.w.mul(7.3).add(round.w.mul(3.1))), grow.w.max(0), row.stir.w.mul(2.0).sub(chanceOf(round.w, face.w).mul(1.35)), row.stir.z)), dab = own4.x, open = own4.y;      // packed, as above
   const tint = varying(row.hue.xyz).mul(dab.mul(0.42).add(0.79));
   // Fire runs through a crown leaf by leaf: a bright edge, then black, then gone.
-  const alight = varying(row.stir.w.mul(2.0).sub(chanceOf(round.w, face.w).mul(1.35))), black = smoothstep(0.18, 0.5, alight), burning = smoothstep(0.01, 0.07, alight).mul(smoothstep(0.24, 0.12, alight));
-  const lc = leaf.rgb.mul(tint).mul(mix(vec3(1), vec3(0.09, 0.07, 0.06), black)).mul(varying(row.stir.z).mul(0.3).oneMinus());
+  const alight = own4.z, black = smoothstep(0.18, 0.5, alight), burning = smoothstep(0.01, 0.07, alight).mul(smoothstep(0.24, 0.12, alight));
+  const lc = leaf.rgb.mul(tint).mul(mix(vec3(1), vec3(0.09, 0.07, 0.06), black)).mul(own4.w.mul(0.3).oneMinus());
   const kind = lc.mul(1.35).add(0.95);                         // light bounced leaf to leaf takes on their colour
-  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.2, own: open.mul(0.62).add(0.38), through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.85).add(0.55).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at) }, { side: THREE.DoubleSide, alphaTest: 0.5 });
+  const leafMat = surface({ colour: vec4(lc, leaf.a), normal: ln, wrap: 0.2, own: open.mul(0.62).add(0.38), through: lc.mul(lc.add(0.4)).mul(2.6), ao: lrel.z.mul(0.5).add(0.5), open: open.mul(0.85).add(0.55).mul(kind), glow: vec3(1.9, 0.36, 0.03).mul(burning), air: airLight(at), small: true }, { side: THREE.DoubleSide, alphaTest: 0.5 });
   // Each twig nods on its stalk, faster and wider as the wind gets up.
   const nod = (t, stir) => { const p = face.w.mul(37).add(round.w.mul(19)).add(row.live.w); return sin(t.mul(3.1).add(p)).mul(0.05).add(sin(t.mul(9.3).add(p.mul(1.7))).mul(stir).mul(0.12)).add(sin(t.mul(17).add(p.mul(2.3))).mul(stir.mul(stir)).mul(0.07)); };
   const twig = (t, stir) => { const n = nod(t, stir); return at.add(side.mul(q.x.mul(size))).add(stalk.add(front.mul(n)).add(side.mul(n.mul(0.6))).mul(q.y.mul(size))); };
@@ -67,7 +67,7 @@ export function buildTrees(stage, V, ground, wind) {
   const { scene } = stage, crown = crowns(V), lists = {};
   for (const k of KINDS) {
     const bare = [0, 1, 2, 3].map((L) => { const g = V.shape(`${k}${L}`); return { attributes: g.attributes, index: g.index }; });
-    const set = (L, layer, room) => [new Batch(scene, bare[L], woodMat, { layer, room, name: 'wood' }), new Batch(scene, crown[k], leafMat, { layer, room, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L], name: 'leaves' })];
+    const set = (L, layer, room) => [new Batch(scene, bare[L], woodMat, { layer, room, name: 'wood' }), new Batch(scene, crown[k], leafMat, { layer, room, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L], name: 'leaves', order: 1, small: stage.webgpu })];
     lists[k] = { eye: [0, 1, 2, 3].map((L) => set(L, 0, 64 + 64 * L)), mirror: set(2, 2, 16) };
   }
   const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
@@ -92,7 +92,7 @@ export function buildTrees(stage, V, ground, wind) {
   // Past the fine ground the same woods go on in wider and wider squares, one
   // larger picture for each.
   const WOODS = [{ cell: 11.5, from: 186, to: 430 }, { cell: 23, from: 415, to: 960 }, { cell: 50, from: 930, to: 2300 }, { cell: 112, from: 2230, to: 5200 }], ROOM = 13000, COLS = 8;
-  const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
+  const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry();
   fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); fg.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
   const blocks = new Map(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera(), last = [1e9, 0, 9, 9];
   // One square block of far woods: rows measured from its own corner.
@@ -113,20 +113,25 @@ export function buildTrees(stage, V, ground, wind) {
       const { x, z } = camera.position; if (!this.stale && Math.hypot(x - last[0], z - last[1]) < 5 && Math.abs(yaw - last[2]) < 0.12 && Math.abs(pitch - last[3]) < 0.15) return;
       this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0;
       wide.copy(camera, false); wide.clearViewOffset(); wide.fov = Math.min(120, camera.fov + 16); wide.far = 9000; wide.updateProjectionMatrix(); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
-      for (const p of plants) {
-        if (!p.picture || p.gone || n >= ROOM) continue; const d = Math.hypot(p.x - x, p.z - z); if (d > 200 || !fr.intersectsSphere(p.ball)) continue;
+      // The nearest first: what stands in front hides the rest before any work goes into it.
+      const near = []; for (const p of plants) { if (!p.picture || p.gone) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < 200 && fr.intersectsSphere(p.ball)) near.push([d, p]); }
+      for (const [, p] of near.sort((a, b) => a[0] - b[0])) {
+        if (n >= ROOM) break;
         // Near ones are drawn in full for the eye; only the stream mirrors their picture.
         const o = n++ * COLS; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = info[p.t.kind].span * p.t.scale; data[o + 4] = (p.t.kind === 'spread' ? 4 : 0) + p.t.a; data[o + 5] = p.t.yaw; data[o + 6] = p.bright; data[o + 7] = p.green;
       }
-      WOODS.forEach((w, L) => {
+      const seen = []; WOODS.forEach((w, L) => {
         const S = w.cell * 8, wx = x + ground.ox, wz = z + ground.oz, R = Math.ceil(w.to / S), ci = Math.floor(wx / S), cj = Math.floor(wz / S);
         for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
           const mx = (i + 0.5) * S - wx, mz = (j + 0.5) * S - wz, d = Math.hypot(mx, mz); if (d > w.to + S * 0.7 || d < w.from - S * 0.72) continue;
           ball.center.set(mx + x, camera.position.y, mz + z); ball.radius = S * 0.72 + 60; if (!fr.intersectsSphere(ball) && Math.abs(pitch) < 0.5) continue;
           const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!b.rows.length || !fr.intersectsSphere(ball)) continue;
-          const m = Math.min(ROOM - n, b.rows.length / COLS); data.set(m * COLS < b.rows.length ? b.rows.subarray(0, m * COLS) : b.rows, n * COLS); const ax = i * S - ground.ox, az = j * S - ground.oz; for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } n += m;
+          seen.push([d, b, i * S - ground.ox, j * S - ground.oz]);
         }
       });
+      for (const [, b, ax, az] of seen.sort((a, b) => a[0] - b[0])) {
+        const m = Math.min(ROOM - n, b.rows.length / COLS); if (m <= 0) break; data.set(m * COLS < b.rows.length ? b.rows.subarray(0, m * COLS) : b.rows, n * COLS); for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } n += m;
+      }
       fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true;
     },
   };
@@ -139,15 +144,15 @@ export function buildTrees(stage, V, ground, wind) {
   const cell = kindOf.mul(16).add(leaf4.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
   const right = vec3(dir.y, 0, dir.x.negate()), fq = positionGeometry.xy;
   const fuv = varying(vec2(cx.add(fq.x.mul(0.98)).add(0.5).div(8), cy.add(1).sub(fq.y.mul(0.98).add(0.005)).div(4)));
-  const pic = texture(far_c, fuv).bias(-0.8), pn = texture(far_n, fuv).bias(-0.8), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
+  const pic = texture(far_c, fuv).bias(finer(-0.8)), pn = texture(far_n, fuv).bias(finer(-0.8)), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
   const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(110, 700, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
-  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))) }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
   farMat.positionNode = placed(stands(wind.time), stands(wind.was));
-  const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
+  const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.renderOrder = 5; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 
   return {
     pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; }, extra, all: () => (extra.length ? [...plants, ...extra] : plants),
@@ -157,7 +162,9 @@ export function buildTrees(stage, V, ground, wind) {
     // has moved a step or so.
     pick(x, z) {
       close = []; const more = detail.now.reach, FAR = NEARBY * more;
-      for (const p of this.all()) {
+      // Whole squares of ground out of reach are passed over, unless the land is folded.
+      const some = [extra]; for (const [t, list] of byTile) { const out = !bend.focus && Math.max(Math.abs(t.i * 128 + 64 - ground.ox - x), Math.abs(t.j * 128 + 64 - ground.oz - z)) > 80 + FAR; if (!out || list.near) some.push(list); list.near = !out; }
+      for (const list of some) for (const p of list) {
         const m = bend.moved(p.x, p.z), dx = p.x - x - bend.fx * m, dz = p.z - z - bend.fz * m, reach = p.picture ? FAR : 40 * more; if (dx > reach || dx < -reach || dz > reach || dz < -reach) { p.near = p.mirror = false; continue; }
         const d = Math.sqrt(dx * dx + dz * dz); p.near = d < reach; p.mirror = d < (p.picture ? 13 : 9); if (!p.near || p.hidden) continue;
         const L = STEPS[p.t.kind].findIndex((s) => d < s * more); p.level = L < 0 ? 3 : L; close.push(p);

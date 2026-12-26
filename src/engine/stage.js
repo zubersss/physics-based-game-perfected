@@ -1,12 +1,13 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, hash, screenCoordinate, screenSize, vec2, Fn, If, min, max, exp, perspectiveDepthToViewZ, cameraNear, cameraFar, projectionDepth, getViewPosition } from 'three/tsl';
-import { taau } from 'three/addons/tsl/display/TAAUNode.js';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, interleavedGradientNoise, screenCoordinate, screenSize, vec2, Fn, min, max, exp } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
-import { detail, Governor, RUNGS, FIRST } from './detail.js';
+import { detail, dotsAt, Governor, RUNGS, FIRST } from './detail.js';
 import { Eye } from './eye.js';
+import { Glow } from './glow.js';
+import { steady, unfold } from './steady.js';
 
 // The packed colour buffer has no alpha channel, so three.js would leave alpha
 // out of every shader, and see-through surfaces need it to blend.
@@ -17,64 +18,19 @@ THREE.NodeBuilder.prototype.getOutputType = function (i) { const t = outputType.
 // drawn in that time is for the phone to say, see detail.js.
 export const LIMITS = { fps: 30, frameMs: 33 };
 
-// The finished picture has as many dots as the screen, except on the plainest
-// step: there it has this many, and the phone's own scaler does the rest.
-const PLAIN_PIXELS = 2_500_000;
-
-// The painter's hand, and his eye. What is near is drawn crisp: each point is
-// set off against its four neighbours, as far as it can be without a halo.
-// Further off a point looks a few pixels along four lines and takes its colour
-// mostly from the lines along which least changes, so tone gathers into short
-// strokes that follow branches and banks, and edges stay clean. The strokes are
-// part of the picture, not laid over it, and move with the world.
-const LINES = [[0.98, 0.2], [0.55, 0.83], [-0.2, 0.98], [-0.83, 0.55]];
-const tone = (c) => luminance(c).add(0.02).log2();
-const finish = (picture, depth) => Fn(() => {
-  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).rgb.max(0).toVar(), size = screenSize.y.div(880);
-  const away = perspectiveDepthToViewZ(depth.sample(at).r, cameraNear, cameraFar).negate().toVar();
-  // Crisp: worked out on a folded scale, where nothing is brighter than one.
-  const fold = (c) => c.div(luminance(c).add(1)), side = (x, y) => fold(picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0)).toVar();
-  const n = side(0, -1), s = side(0, 1), e = side(1, 0), w = side(-1, 0), c = fold(here).toVar(), lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
-  const most = min(min(lo, c).div(max(hi, 1e-4).mul(4)), max(hi, c).oneMinus().max(0).div(max(lo.oneMinus(), 1e-3).mul(4))).toVar(), lobe = min(min(most.r, min(most.g, most.b)), 0.1875).mul(CRISP).mul(mix(1, 0.62, smoothstep(40, 160, away))).toVar();
-  const sharp = c.sub(n.add(s).add(e).add(w).mul(lobe)).div(float(1).sub(lobe.mul(4))).clamp(0, 0.985), crisp = sharp.div(luminance(sharp).oneMinus().max(0.015)).toVar();
-  // Strokes, for the distance.
-  const far = smoothstep(FROM, FROM.mul(5), away).mul(MOST).toVar(), painted = crisp.toVar();
-  If(far.greaterThan(0.02), () => {
-  const t0 = tone(here).toVar(), sum = here.mul(0.06).toVar(), all = float(0.06).toVar(), reach = size.mul(STROKE);
-  for (const [x, y] of LINES) for (const way of [1, -1]) {
-    const step1 = vec2(x, y).mul(px).mul(reach).mul(way), a = picture.sample(at.add(step1)).level(0).rgb.max(0).toVar(), b = picture.sample(at.add(step1.mul(2.3))).level(0).rgb.max(0).toVar();
-    const ta = tone(a), tb = tone(b), mean = ta.add(tb).add(t0).div(3), spread = ta.sub(mean).pow(2).add(tb.sub(mean).pow(2)).add(t0.sub(mean).pow(2));
-    const k = float(1).div(spread.mul(26).add(0.09).pow(2)).mul(0.01);
-    sum.addAssign(a.add(b).add(here.mul(0.5)).div(2.5).mul(k)); all.addAssign(k);
-  }
-  const relief = tone(e.add(n)).sub(tone(w.add(s))).clamp(-1, 1).mul(0.05).mul(far);
-  painted.assign(mix(crisp, sum.div(all), far).mul(float(1).sub(relief)));
-  });
-  return painted;
+// The last touch: each point is set off against its four neighbours, as far as
+// it can be without a halo. A point the rebuild is not yet sure of is left
+// softer, so that nothing raw is ever made to stand out.
+const CRISP = uniform(0.92);
+const finish = (picture) => Fn(() => {
+  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).toVar(), c = here.rgb.max(0).toVar(), side = (x, y) => picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0).toVar();
+  const n = side(0, -1), s = side(0, 1), e = side(1, 0), w = side(-1, 0), lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
+  const most = min(min(lo, c).div(max(hi, 1e-4).mul(4)), max(hi, c).oneMinus().max(0).div(max(lo.oneMinus(), 1e-3).mul(4))).toVar(), lobe = min(min(most.r, min(most.g, most.b)), 0.1875).mul(CRISP).mul(smoothstep(0, 7, here.a).mul(0.75).add(0.25)).toVar();
+  return unfold(c.sub(n.add(s).add(e).add(w).mul(lobe)).div(float(1).sub(lobe.mul(4))).clamp(0, 0.985));
 })();
-const CRISP = uniform(0.85), FROM = uniform(16), MOST = uniform(0.55);
-const STROKE = uniform(1.5);
-
-// The upscaler judges whether a point is still the one it knew as if nothing
-// in the world but the camera moved. Somebody the camera follows then loses his
-// history every frame, and runs about in raw jagged pixels. And it holds on to
-// old specks of colour, to keep twigs sharp, which leaves dots behind on moving
-// hands and hems. So whatever moves by itself is compared with how far off it
-// was a frame ago, and nothing old is held on to there.
-function keepsPace(taau) {
-  const R = taau._reprojection, uvOf = R.getHistoryUV, depthOf = R.getPreviousDepth, near = taau.depthThreshold; let at = null, was = null;
-  R.getHistoryUV = function (uvNode, texel) { at = texel; return was = uvOf.call(this, uvNode, texel).toVar(); };
-  R.getPreviousDepth = function (uvNode, range) {
-    const now = projectionDepth(this.depthNode.load(at).r, range.x, range.y).toVar(), then = projectionDepth(this.previousDepthNode.sample(uvNode).r, range.x, range.y).toVar(), here = this.cameraWorldMatrix.mul(vec4(getViewPosition(uv(), now, this.cameraProjectionMatrixInverse), 1));
-    const old = this.previousCameraProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(here.xyz, 1))).toVar(), still = old.xy.div(old.w).mul(vec2(0.5, -0.5)).add(0.5), goes = still.sub(was).mul(screenSize).length().greaterThan(1.2);
-    // Close by, nothing is too thin to draw: there it need not hold on either, and a passing shadow leaves no specks.
-    const world = depthOf.call(this, uvNode, range).toVar(), before = goes.select(then, world), thin = goes.not().and(now.greaterThan(range.x.div(10).oneMinus()));
-    return thin.select(world, now.sub(before).greaterThan(near).select(before, now.add(near * 4)));
-  };
-}
 
 export class Stage {
-  stroke = STROKE; crisp = CRISP; strokesFrom = FROM; strokes = MOST;   // the brush: length in pixels, how crisp near things are, where strokes begin (m) and how strong they get
+  crisp = CRISP;                                            // how far each point is set off against its neighbours
   moonlit = uniform(0);                                     // 1 at night, when the eye loses colour
   constructor(canvas) {
     this.canvas = canvas;
@@ -83,7 +39,6 @@ export class Stage {
     this.points = RUNGS[FIRST][1]; this.renderScale = 0.65;
     this.shafts = false;
     this.pipelines = new Map();
-    this.grain = uniform(0);
     this.exposure = uniform(0.55);
     this.tone = uniform(1); this.wash = uniform(new THREE.Vector3(1, 1, 1));
   }
@@ -105,10 +60,13 @@ export class Stage {
     r.shadowMap.type = THREE.PCFShadowMap;
     await r.init();
     this.webgpu = r.backend.isWebGPUBackend === true;
+    // A shadow map has one size only. Said outright, it may be looked up anywhere,
+    // also where only some points of a picture do so.
+    if (this.webgpu) Object.getPrototypeOf(r.backend.createNodeBuilder(new THREE.Mesh(), r)).generateTextureCompare = (t, name, at, than, layer, offset) => `textureSampleCompareLevel( ${[name, `${name}_sampler`, at, layer, than, offset].filter(Boolean).join(', ')} )`;
     this.device = this.webgpu ? r.backend.device : null;
     this.gl = this.webgpu ? null : r.backend.gl;
     this.packed = this.webgpu && this.device.features.has('rg11b10ufloat-renderable');
-    this.eye = this.webgpu ? new Eye() : null;
+    this.eye = this.webgpu ? new Eye() : null; this.glow = this.webgpu ? new Glow() : null;
     this.timer = new THREE.GPUTimer(r);
     this.resize();
     addEventListener('resize', () => this.resize()); detail.on(() => this.resize());
@@ -133,19 +91,19 @@ export class Stage {
   }
 
   resize() {
-    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = this.ratio(detail.now.panel); this.shafts = detail.now.shafts; if (this.rays) this.rays.resolutionScale = detail.now.rays;
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = this.ratio(detail.now.dots); this.shafts = detail.now.shafts; if (this.rays) this.rays.resolutionScale = detail.now.rays;
     if (ratio !== this.renderer.getPixelRatio() || w !== this.wide || h !== this.tall) { this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false); } this.wide = w; this.tall = h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.offscreen?.dispose();
     this.offscreen = null; this.draws(this.points);
   }
-  ratio(panel) { const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight); return panel ? devicePixelRatio : Math.min(devicePixelRatio, Math.sqrt(PLAIN_PIXELS / (w * h))); }
+  ratio(dots) { const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight); return Math.min(devicePixelRatio, Math.sqrt(dots / (w * h))); }
   // Draw this many million points of the picture, or all of it if it has fewer.
   scaleFor(points) { const [w, h] = this.outputSize; return Math.min(1, Math.sqrt(points * 1e6 / (w * h))); }
   draws(points) { this.points = points; this.renderScale = +this.scaleFor(points).toFixed(3); }
   // How many points a rung really comes to on this screen.
-  drawn(points, step) { const r = this.ratio(step > 0), all = this.canvas.clientWidth * this.canvas.clientHeight * r * r; return Math.min(points * 1e6, all); }
+  drawn(points, step) { const r = this.ratio(dotsAt(step)), all = this.canvas.clientWidth * this.canvas.clientHeight * r * r; return Math.min(points * 1e6, all); }
 
   // An off-screen copy of the display buffer. The speed test draws into it so
   // that the screen's refresh rate cannot hide the true cost of a frame.
@@ -182,10 +140,8 @@ export class Stage {
     }
     const depth = scenePass.getTextureNode('depth');
 
-    const upscaled = taau(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
-    upscaled.currentFrameWeight = uniform(0.05);
-    upscaled.depthThreshold = 0.0008; this.upscaler = upscaled; keepsPace(upscaled);
-    let rgb = finish(upscaled.getTextureNode(), depth);
+    const upscaled = this.upscaler = steady(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
+    let rgb = finish(upscaled.getTextureNode());
 
     if (this.shafts) {
       const rays = godrays(depth, this.camera, this.sun);
@@ -196,9 +152,9 @@ export class Stage {
       rgb = rgb.add(vec3(1.0, 0.72, 0.42).mul(rays.getTextureNode().r).mul(0.55));
     }
 
-    const glow = bloom(upscaled, 0.12, 0.65, 1.0);
-    glow.setResolutionScale?.(0.25);
-    rgb = rgb.add(glow.rgb);
+    let bright = null;
+    if (this.glow) rgb = rgb.add(this.glow.at(uv()).mul(0.12));
+    else { bright = bloom(vec4(unfold(upscaled.getTextureNode().rgb), 1), 0.12, 0.65, 1.0); bright.setResolutionScale?.(0.25); rgb = rgb.add(bright.rgb); }
 
     // Film finish: cool shadows, warm lights, a curve that keeps strong autumn
     // colour strong (the stock ones bleach it), soft corner falloff.
@@ -215,11 +171,13 @@ export class Stage {
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();
     rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.2).oneMinus());
-    const n = hash(screenCoordinate.x.add(screenCoordinate.y.mul(1931)).add(this.grain)).sub(0.5);
-    rgb = rgb.mul(float(1).add(n.mul(0.03)));
+    // Less than one step of what the screen can show: skies come out without
+    // bands, and nobody can see it.
+    // On the scale the screen has, where a step in the dark is far smaller.
+    rgb = rgb.add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255).mul(rgb.max(0).pow(0.5833).mul(2.275).max(0.0774)));
 
     p = new THREE.RenderPipeline(this.renderer, vec4(rgb, 1));
-    p.nodesToDispose = [scenePass, upscaled, glow]; p.scenePass = scenePass; p.scale = this.renderScale; p.look = this.eye?.look(scenePass.getTexture('output'));
+    p.nodesToDispose = [scenePass, upscaled, ...(bright ? [bright] : [])]; p.scenePass = scenePass; p.scale = this.renderScale; p.look = this.eye && [...this.eye.look(scenePass.getTexture('output')), ...this.glow.steps(() => upscaled._resolveRenderTarget.texture)];
     this.pipelines.set(key, p);
     return p;
   }
@@ -234,11 +192,19 @@ export class Stage {
     this.pipelines.clear();
   }
 
+  // Makes ready everything in the scene, whether it shows now or only later,
+  // and draws it all once where nobody sees it.
+  async prepare() {
+    const shown = []; this.scene.traverse((o) => { if (o.isMesh && !o.visible && o.geometry.getAttribute('position')?.count) { shown.push(o); o.visible = true; } });
+    const scale = this.renderScale; this.renderScale = 0.06;      // what it looks like does not matter, only that it was drawn
+    try { if (this.webgpu) await this.pipeline().scenePass.compileAsync(this.renderer); this.drawFrame({ dt: 0, toScreen: false }); await this.gpuDone(); } catch (e) { console.warn('not all could be made ready:', e); }
+    this.renderScale = scale; for (const o of shown) o.visible = false; this.offscreen?.dispose(); this.offscreen = null; this.cut();
+  }
+
   // Draw one frame. `computes` run first. `toScreen: false` draws off-screen.
   drawFrame({ computes = null, toScreen = true, dt = 1 / 30 } = {}) {
     const r = this.renderer;
     r.updateFrame(dt);
-    this.grain.value = (this.grain.value + 17.3) % 4096;
     if (computes?.length) r.compute(computes);
     r.setRenderTarget(toScreen ? null : this.getOffscreen());
     const p = this.pipeline(); if (p.drawn && p.look) { this.eye.pass(dt); r.compute(p.look); }      // from the picture before

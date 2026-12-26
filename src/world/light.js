@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, interleavedGradientNoise, screenCoordinate, cos, sin, fract, shadow as shadowOf,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, shadow as shadowOf, lightShadowMatrix, If,
 } from 'three/tsl';
 import { bent } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
@@ -42,7 +42,14 @@ export const lens = {
 // Light the powers throw: a bolt, a fire, a rift. Two at a time, each with a
 // place, a reach in metres and a colour. The other two belong to the houses at night, see hearths.js.
 export const lamps = [0, 1, 2, 3].map(() => ({ at: uniform(new THREE.Vector4(0, -1e4, 0, 1)), colour: rgb(0, 0, 0) }));
-const lampLight = (P, N) => lamps.reduce((sum, { at, colour }) => { const d = at.xyz.sub(P), q = dot(d, d), near = q.div(at.w.mul(at.w)); return sum.add(colour.mul(clamp(dot(N, d).mul(q.add(0.01).inverseSqrt()).mul(0.65).add(0.35))).div(near.mul(6).add(1).mul(near.add(1)))); }, vec3(0));
+const lampSum = (P, N) => lamps.reduce((sum, { at, colour }) => { const d = at.xyz.sub(P), q = dot(d, d), near = q.div(at.w.mul(at.w)); return sum.add(colour.mul(clamp(dot(N, d).mul(q.add(0.01).inverseSqrt()).mul(0.65).add(0.35))).div(near.mul(6).add(1).mul(near.add(1)))); }, vec3(0));
+// Most of the time none of them is lit, and then nothing is worked out.
+const anyLamp = uniform(0).onRenderUpdate(() => (lamps.some(({ colour: { value: c } }) => c.r + c.g + c.b > 0.001) ? 1 : 0));
+const lampLight = Fn(([P, N]) => { const sum = vec3(0).toVar(); If(anyLamp.greaterThan(0.5), () => { sum.assign(lampSum(P, N)); }); return sum; });
+// How finely pictures on things are read, against how the shader would have it:
+// sharper while the view is at rest and the rebuild has time to gather every
+// detail, softer while it swings by, when too fine a detail only sparkles.
+export const keen = uniform(0), finer = (by) => keen.add(by);
 export const lightCentre = uniform(new THREE.Vector3());
 
 // The baked light. Blender worked it out for five hours of the day; boiled
@@ -74,9 +81,14 @@ export const airLight = (P) => {
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
   const t = texture(air.slope, onWindow(positionWorld)), s = mix(1, (corner ? t.level(0) : t).b, smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
-  return corner ? varying(s) : s;
+  return s;
 };
-const hillShade = () => varying(texture(air.hills, onMap(positionWorld)).level(0).r);
+// Worked out at the corners and passed on together, for a phone passes on no
+// more than sixteen things: how far leaf shade has wandered, and whether a hill
+// stands before the sun.
+let drift = null;
+const drifting = () => { const w = positionWorld.xz.mul(0.7); return vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y); };
+const hillShade = () => texture(air.hills, onMap(positionWorld)).level(0).r;
 
 export const skyStep = uniform(0);                    // a sharper sky has this many levels more than the first one
 export const skyAt = (sheet, dir, level = null) => {
@@ -85,17 +97,26 @@ export const skyAt = (sheet, dir, level = null) => {
   return s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint);
 };
 
-// Two looks into the shadow map where three.js takes five. The pattern turns
-// every frame, and the picture rebuild blends the frames into a soft edge.
+// Four looks into the shadow map, always at the same four places round a point.
+// Each blends four dots of the map by itself, so an edge comes out soft and
+// smooth in every single picture and nothing in it ever crawls or sparkles.
 export const flicker = uniform(0), sway = uniform(new THREE.Vector4());        // how far leaf shade has drifted: x, y, and its pace
 const kept = (f) => { const all = new WeakMap(); return (shadow) => { let u = all.get(shadow); if (!u) all.set(shadow, u = uniform(0).onRenderUpdate(() => f(shadow))); return u; }; };
-const breadth = kept((s) => s.camera.right), edge = kept((s) => (s.mapSize.x > 1024 && s.camera.right > 20 ? (s.mapSize.x > 2048 ? 0.026 : 0.035) / s.camera.right : 2.1 / s.mapSize.x));      // five to seven centimetres soft at any size
-const softShadow = Fn(({ depthTexture, shadowCoord: coord, shadow }) => {
-  const w = positionWorld.xz.mul(0.7), wander = vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y).div(breadth(shadow).mul(2)), shadowCoord = coord.add(vec3(wander, 0));
-  const turn = interleavedGradientNoise(screenCoordinate.xy.add(flicker.mul(5.588238))).mul(Math.PI * 2), d = vec2(cos(turn), sin(turn)).mul(edge(shadow));
-  const look = (o) => texture(depthTexture, shadowCoord.xy.add(o)).compare(shadowCoord.z);
-  return look(d).add(look(d.mul(-0.62))).mul(0.5);
+const breadth = kept((s) => s.camera.right), edge = kept((s) => (s.mapSize.x > 1024 && s.camera.right > 20 ? (s.mapSize.x > 2048 ? 0.030 : 0.042) / s.camera.right : 1.5 / s.mapSize.x));      // six to eight centimetres soft at any size
+const wander = (shadow, by) => vec3(by.div(breadth(shadow).mul(2)), 0);
+const within = (c) => max(abs(c.x.sub(0.5)), abs(c.y.sub(0.5))).lessThan(0.499).and(c.z.lessThanEqual(1));
+const TAPS = [[0.38, 0.92], [-0.92, 0.38], [-0.38, -0.92], [0.92, -0.38]];
+const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
+  const c = shadowCoord.add(wander(shadow, drift.xy)).toVar(), lit = float(1).toVar();
+  If(within(c), () => { const e = edge(shadow); lit.assign(TAPS.reduce((sum, [x, y]) => sum.add(texture(depthTexture, c.xy.add(vec2(x, y).mul(e))).compare(c.z)), float(0)).mul(0.25)); });
+  return lit;
 });
+// What is smaller than a hand takes a single look, and works out where to look
+// at its corners. The shade of a blade needs no soft edge of its own.
+const live = (light) => { const none = new THREE.DepthTexture(1, 1); none.compareFunction = THREE.LessEqualCompare; none.minFilter = none.magFilter = THREE.LinearFilter; const t = texture(none); Object.defineProperty(t, 'value', { get: () => light.shadow.map?.depthTexture ?? none, set() {} }); return t; };
+const suns = { sun: null, small: null };
+const placeIn = ({ light }) => lightShadowMatrix(light).mul(vec4(positionWorld.add(vec3(0, light.shadow.normalBias, 0)), 1)).xyz.mul(vec3(1, -1, 1)).add(vec3(0, 1, light.shadow.bias)).add(wander(light.shadow, drifting()));
+const glance = ({ map }, c) => Fn(() => { const lit = float(1).toVar(); If(within(c), () => { lit.assign(map.sample(c.xy).compare(c.z)); }); return lit; })();
 
 // Everything far away melts into the same violet air the painting has.
 export const hazeColour = (dir) => {
@@ -115,7 +136,11 @@ export const hazeNode = Fn(() => {
 export class Surface extends THREE.LightingModel {
   constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky; `own` is how much sun its own leaves let through
   direct({ lightColor, reflectedLight }) {
-    lightColor = lightColor.mul(hillShade()); if (this.o.own) lightColor = lightColor.mul(this.o.own); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small));
+    if (this.o.own) lightColor = lightColor.mul(this.o.own);
+    if (this.o.small && suns.sun) {
+      const at = varying(vec4(placeIn(suns.sun), this.o.farShade ? hillShade().mul(farShade(true)) : hillShade())); lightColor = lightColor.mul(at.w).mul(glance(suns.sun, at.xyz));
+      if (!this.o.far) lightColor = lightColor.mul(glance(suns.small, varying(placeIn(suns.small))));
+    } else { lightColor = lightColor.mul(drift.z); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small)); }
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);
@@ -137,7 +162,7 @@ export class Surface extends THREE.LightingModel {
     const { air: near, light: given } = this.o;
     const base = given ?? (near ? mix(near.down, near.up, up) : mix(day.bounce, day.skyLight, up));
     const light = base.mul(day.fill).mul(given ? 1 : mix(0.62, 1.32, beside)).mul(ao).mul(open);
-    context.reflectedLight.indirectDiffuse.addAssign(light.add(lampLight(positionWorld, normal)).mul(diffuseColor.rgb));
+    context.reflectedLight.indirectDiffuse.addAssign(light.add(this.o.small ? varying(lampLight(positionWorld, vec3(0, 1, 0))) : lampLight(positionWorld, normal)).mul(diffuseColor.rgb));
     if (this.o.glow) context.reflectedLight.indirectSpecular.addAssign(this.o.glow);
     if (gloss && sky) {
       const V = normalize(cameraPosition.sub(positionWorld)), R = V.negate().reflect(normal), f = float(0.04).add(pow(clamp(dot(V, normal)).oneMinus(), 5).mul(0.6));
@@ -182,7 +207,7 @@ export const shaped = (now, before = null) => Fn(() => { const p = vec3(now).toV
 export const flip = (n) => n.mul(faceDirection);
 
 export function buildLight(stage, sheet) {
-  let gather = null;                             // fills the shadow box, see shadows.js
+  let gather = null; drift = varying(vec3(drifting(), hillShade()));      // gather: fills the shadow box, see shadows.js
   const { scene } = stage;
   scene.backgroundNode = Fn(() => {
     const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
@@ -202,7 +227,7 @@ export function buildLight(stage, sheet) {
   scene.add(sun, sun.target);
   stage.setSun(sun);
 
-  const small = new THREE.DirectionalLight(0xffffff, 1), sc = small.shadow.camera; small.castShadow = true; small.shadow.mapSize.set(1024, 1024); sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 120; small.shadow.bias = -0.0022; small.shadow.normalBias = 0.06; small.shadow.filterNode = softShadow; sc.layers.set(MOVING_LAYER); movers.node = shadowOf(small);
+  const small = new THREE.DirectionalLight(0xffffff, 1), sc = small.shadow.camera; small.castShadow = true; small.shadow.mapSize.set(1024, 1024); sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 120; small.shadow.bias = -0.0022; small.shadow.normalBias = 0.06; small.shadow.filterNode = softShadow; sc.layers.set(MOVING_LAYER); movers.node = shadowOf(small); if (stage.webgpu) { suns.sun = { light: sun, map: live(sun) }; suns.small = { light: small, map: live(small) }; }
   const mid = new THREE.Vector3(), track = (x, y, z) => { const t = 26 / 1024 * 4; mid.set(Math.round(x / t) * t, y, Math.round(z / t) * t); small.target.position.copy(mid); small.position.copy(mid).addScaledVector(day.toSun.value, 60); small.target.updateMatrixWorld(); small.updateMatrixWorld(); };
 
   const last = new THREE.Vector3(1e9, 0, 0), fwd = new THREE.Vector3();
@@ -217,5 +242,5 @@ export function buildLight(stage, sheet) {
     return sun.shadow.needsUpdate = true;
   };
   const fit = ({ shade, near, lit: R }) => { sun.shadow.mapSize.set(shade, shade); small.shadow.mapSize.set(near, near); lit.value = R; c.left = c.bottom = -R; c.right = c.top = R; c.updateProjectionMatrix(); last.x = 1e9; };
-  return { sun, small, follow, fit, track, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); small.shadow.dispose(); movers.node = null; scene.remove(sun, sun.target); } };
+  return { sun, small, follow, fit, track, casts(f) { gather = f; }, shift(dx, dz) { last.x -= dx; last.z -= dz; }, close() { sun.shadow.dispose(); small.shadow.dispose(); movers.node = suns.sun = suns.small = null; scene.remove(sun, sun.target); } };
 }

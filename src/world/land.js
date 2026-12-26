@@ -1,7 +1,7 @@
 // The ground you see, from your feet to the far ridges, and the stones on it.
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, texture, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, mix, smoothstep, clamp, max, step, varying, select, property, floor, exp2, abs, modelWorldMatrix } from 'three/tsl';
-import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach } from './light.js';
+import { surface, bump, groundLight, groundHeight, airLight, placed, lens, onWindow, onMap, inReach, finer } from './light.js';
 import { bend, lies } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
@@ -51,7 +51,7 @@ export function groundSkin(V, ground, P) {
     const swap = b.greaterThan(a), ta = select(swap, b, a).toVar(), ti = select(swap, ib, ia).toVar();
     b.assign(select(swap, a, b)); ib.assign(select(swap, ia, ib)); a.assign(ta); ia.assign(ti);
     consider(max(mud, trodden.mul(0.78)), 2); consider(pebble, 3); consider(laid.mul(1.12), 4);
-    const A = texture(ground_c, uv).depth(ia).bias(-0.5).toVar(), B = texture(ground_c, uv).depth(ib).bias(-0.5).toVar();
+    const A = texture(ground_c, uv).depth(ia).bias(finer(-0.5)).toVar(), B = texture(ground_c, uv).depth(ib).bias(finer(-0.5)).toVar();
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     const n = mix(texture(ground_n, uv).depth(ia), texture(ground_n, uv).depth(ib), t).toVar();
     const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), select(i.equal(int(4)), vec3(1.02, 0.90, 0.76), mix(vec3(0.72, 0.64, 0.56), vec3(1.02, 0.94, 0.88), crag))));
@@ -77,7 +77,7 @@ export function buildLand(stage, V, ground) {
     p.assign(lies(p)); return vec3(p.x, groundHeight(vec3(p.x, 0, p.y)), p.y);
   })());
 
-  const plots = rings().map((g) => { const o = new THREE.Mesh(g, mat); o.receiveShadow = true; o.castShadow = false; o.frustumCulled = false; o.matrixAutoUpdate = false; o.layers.enable(2); o.name = 'ground'; stage.scene.add(o); return o; });
+  const plots = rings().map((g) => { const o = new THREE.Mesh(g, mat); o.receiveShadow = true; o.castShadow = false; o.frustumCulled = false; o.matrixAutoUpdate = false; o.layers.enable(2); o.renderOrder = 4; o.name = 'ground'; stage.scene.add(o); return o; });
   const fwd = new THREE.Vector3();
   return {
     plots, height: ground.height, edge: ground.edge, litter: ground.litter, meadow: ground.meadow, canopy: ground.canopy, worn: ground.worn, get ox() { return ground.ox; }, get oz() { return ground.oz; },
@@ -95,7 +95,7 @@ const CELL = 16, NEAR = [9, 22, 48];
 export function buildStones(stage, V, ground) {
   const cells = new Map(), group = new THREE.Group(); group.name = 'stones'; stage.scene.add(group);
   const uv = varying(attribute('uv', 'vec2')), n0 = attribute('norm', 'vec4'), N = normalize(varying(modelWorldMatrix.mul(vec4(n0.xyz, 0)).xyz)), layer = int(varying(step(0.5, n0.w)).add(0.5));
-  const c = texture(V.tex.rock_c, uv).bias(-0.5).depth(layer), d = texture(V.tex.rock_n, uv).depth(layer), P = positionWorld, edge = varying(texture(ground.maps.ground, onWindow(P)).level(0).r.sub(0.5).mul(8)), up = varying(P.y.sub(groundHeight(P)));
+  const c = texture(V.tex.rock_c, uv).bias(finer(-0.5)).depth(layer), d = texture(V.tex.rock_n, uv).depth(layer), P = positionWorld, edge = varying(texture(ground.maps.ground, onWindow(P)).level(0).r.sub(0.5).mul(8)), up = varying(P.y.sub(groundHeight(P)));
   // Wet near the stream's edge and close to the water, dry above.
   const wet = smoothstep(0.35, -0.1, edge).mul(smoothstep(0.62, 0.40, up.add(smoothstep(0.6, -0.4, edge).oneMinus().mul(0.45)))), under = smoothstep(-0.15, -0.6, edge).mul(smoothstep(0.5, 0.3, up));
   const grey = c.rgb.dot(vec3(0.33, 0.45, 0.22));

@@ -43,7 +43,8 @@ class Game {
     const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
     const [valley, people, beasts] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
     this.walker = new Magus(stage, valley, people); const powers = this.powers = valley.powers = new Powers(stage, valley, this.walker); await powers.open(); powers.choose(prefs.power); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: (x, z) => powers.pace(x, z), weight: (x, z, y) => powers.weight(x, z, y) }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
-    valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); powers.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle();
+    valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); powers.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle(); powers.bodies.ready(this.walker.pos);
+    const done = powers.rehearse(); await stage.prepare(); done();
   }
   // Everyone and everything that lives here.
   live(dt) { const { pos, vel } = this.walker, me = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vz: vel.z }; this.folk.update(dt, me); this.animals.update(dt, me); }

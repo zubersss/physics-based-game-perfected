@@ -1,10 +1,11 @@
 // Draws people. All of one kind at one distance are one draw call; a small
 // texture has a row for each of them and for each thing they hold: where the
 // bones are now and were a frame ago, and the dyes they wear.
+import { Rows } from '../engine/rows.js';
 import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, select } from 'three/tsl';
 import { KTX2Loader } from '../engine/ktx2.js';
-import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING } from '../world/light.js';
+import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING, finer } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
 import { bend, atHim } from '../world/bend.js';
 import { detail } from '../engine/detail.js';
@@ -26,7 +27,7 @@ export async function loadPeople(stage, base = 'people/') {
 export class People {
   constructor(stage, D) {
     Object.assign(this, D); this.stage = stage; this.all = []; this.free = Array.from({ length: ROOM - 2 }, (_, i) => i + 2); this.batches = new Map();                      // the first two rows are the magus', whose cloak needs both
-    const sheet = (w, h) => { const t = new THREE.DataTexture(new Float32Array(w * h * 4), w, h, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; }; this.now = sheet(WIDE, ROOM); this.before = sheet(WIDE, ROOM); this.dyes = sheet(16, ROOM); this.material = null; this.group = new THREE.Group(); this.group.name = 'people'; stage.scene.add(this.group);
+    const sheet = (w, h) => { const t = new THREE.DataTexture(new Float32Array(w * h * 4), w, h, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; }; this.now = sheet(WIDE, ROOM); this.before = sheet(WIDE, ROOM); this.dyes = sheet(16, ROOM); this.lines = new Rows(stage, [this.now, this.before]); this.material = null; this.group = new THREE.Group(); this.group.name = 'people'; stage.scene.add(this.group);
   }
   // Their light comes from the map they stand on, so each map gives them a new coat.
   enter(map) { this.material?.dispose(); this.sky = map.V.tex.sky; this.material = this.paint(); for (const b of this.batches.values()) b.mesh.material = this.material; }
@@ -37,7 +38,7 @@ export class People {
     // Which side of the cloth is seen is told by its smooth shape, not by each
     // triangle, or the edge of a fold shows every one of them.
     const at = (m) => vec3(...m.map((r) => dot(r, vec4(positionGeometry, 1)))), now = lines(this.now), n0 = normalize(varying(vec3(...now.map((r) => dot(r.xyz, n4.xyz))))), N = n0.mul(select(dot(n0, cameraPosition.sub(positionWorld)).lessThan(0), -1, 1)), dye = varying(textureLoad(this.dyes, ivec2(int(kind.y), row)).rgb), open = varying(n4.w);
-    const c = texture(this.c, uv).depth(s).bias(-0.4), d = texture(this.n, uv).depth(s), is = (a, b = a) => select(sheet.greaterThan(a - 0.5).and(sheet.lessThan(b + 0.5)), 1, 0), skin = is(0, 3), hair = is(4), eye = is(5).mul(select(uv.y.lessThan(0.5), 1, 0)), velvet = is(6), silk = is(7).add(is(11, 12));
+    const c = texture(this.c, uv).depth(s).bias(finer(-0.4)), d = texture(this.n, uv).depth(s), is = (a, b = a) => select(sheet.greaterThan(a - 0.5).and(sheet.lessThan(b + 0.5)), 1, 0), skin = is(0, 3), hair = is(4), eye = is(5).mul(select(uv.y.lessThan(0.5), 1, 0)), velvet = is(6), silk = is(7).add(is(11, 12));
     const n = bump(N, uv, d.xy, skin.mul(0.55).add(hair.mul(0.6)).add(is(5, 13).mul(0.9)).sub(eye.mul(0.9))), V = normalize(cameraPosition.sub(positionWorld)), rim = clamp(dot(n, V)).oneMinus(), ao = open.mul(0.85).add(0.15);
     // Velvet is dark face on and glows at its edges, where the pile stands up; silk shines; skin lets a little red light through.
     const colour = c.rgb.mul(dye).mul(mix(1, rim.mul(rim).mul(1.25).add(0.74), velvet)), fuzz = c.rgb.mul(dye).add(0.012).mul(pow(rim, 3)).mul(velvet.mul(2.6).add(is(9).mul(0.9)).add(is(13).mul(0.6)));
@@ -47,10 +48,10 @@ export class People {
   }
   // All of one shape that are to be drawn, for the eye or for the shadows.
   batch(name, L, casts) {
-    const key = `${name}${L}${casts ? 's' : ''}`; let b = this.batches.get(key); if (b) return b; const from = this.shape(name, L), g = new THREE.InstancedBufferGeometry(), rows = new THREE.InstancedBufferAttribute(new Float32Array(ROOM), 1); for (const k in from.attributes) g.setAttribute(k, from.attributes[k]); g.setIndex(from.index); rows.setUsage(THREE.DynamicDrawUsage); g.setAttribute('row', rows); g.instanceCount = 0;
+    const key = `${name}${L}${casts ? 's' : ''}`; let b = this.batches.get(key); if (b) return b; const from = this.shape(name, L), g = new THREE.InstancedBufferGeometry(), rows = new THREE.InstancedBufferAttribute(new Float32Array(ROOM), 1); for (const k in from.attributes) g.setAttribute(k, from.attributes[k]); g.setIndex(from.index); g.setAttribute('row', rows); g.instanceCount = 0;
     const mesh = new THREE.Mesh(g, this.material); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false; mesh.name = name; if (casts) { mesh.castShadow = true; mesh.layers.set(MOVING); } else if (L < 3) mesh.layers.enable(2); this.group.add(mesh); b = { mesh, g, rows, n: 0 }; this.batches.set(key, b); return b;
   }
-  draw(name, L, row, casts = false) { const b = this.batch(name, L, casts); if (b.rows.array[b.n] !== row) { b.rows.array[b.n] = row; b.new = true; } b.n++; }
+  draw(name, L, row, casts = false) { this.lines.mark(row); if (!row) this.lines.mark(1); const b = this.batch(name, L, casts); if (b.rows.array[b.n] !== row) { b.rows.array[b.n] = row; b.new = true; } b.n++; }
   // Brings a person into the scene.
   add(who, { dye = null, seed = Math.random() } = {}) {
     const wide = this.builds[who].n * 3 > TURNS, row = wide ? (this.all.some((i) => i.row === 0) ? undefined : 0) : this.free.shift(); if (row === undefined) return null; const pose = new Pose(this.builds[who], this.M, seed); (dye ?? this.head.people[who].tint).forEach((q, i) => this.dyes.image.data.set([...q, 1], (row * 16 + i) * 4)); this.dyes.needsUpdate = true;
@@ -97,7 +98,7 @@ export class People {
       for (const t of it.tools) { if (d > 60) continue; this.wield(it, t); const q = t.row * S; if (it.tilt) this.tip(t.row, it.tilt); d4[q + L4] = x; d4[q + L4 + 1] = y; d4[q + L4 + 2] = z; d4[q + L4 + 3] = small; if (t.first || it.first) { was.set(d4.subarray(q, q + S), q); t.first = false; } if (seen) this.draw(t.name, Math.min(2, lv), t.row); if (d < 20) this.draw(t.name, 2, t.row, true); }
       it.first = false;
     }
-    for (const b of this.batches.values()) { b.mesh.visible = b.n > 0; b.g.instanceCount = b.n; if (b.new) { b.rows.needsUpdate = true; b.new = false; } } this.now.needsUpdate = this.before.needsUpdate = true;
+    for (const b of this.batches.values()) { b.mesh.visible = b.n > 0; b.g.instanceCount = b.n; if (b.new) { b.rows.needsUpdate = true; b.new = false; } } this.lines.send();
   }
   shift(dx, dz) { for (const it of this.all) it.pose.shift(dx, dz); const d = this.now.image.data; for (let r = 0; r < ROOM; r++) { d[(r * WIDE + TURNS) * 4] -= dx; d[(r * WIDE + TURNS) * 4 + 2] -= dz; } }
 }

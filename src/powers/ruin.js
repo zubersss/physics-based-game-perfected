@@ -5,7 +5,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
 
-const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, AT_ONCE = 48;
+const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAVY = [620, 1500, 140, 2300], BIG = 0.016, SPARE = 2.5;      // how long, in thousandths of a second, a frame may spend on taking houses apart
 const a = new Vector3(), b = new Vector3(), q = new Quaternion(), qi = new Quaternion(), rnd = (n = 1) => (Math.random() - 0.5) * 2 * n, clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // The main directions of a cloud of points: a box that lies along the piece.
@@ -68,17 +68,26 @@ export class Ruin {
       const R = h.list ? h.r + 4 : h.reach + 2; if (Math.hypot(h.lx - x, h.lz - z) > R + r) continue; const list = h.list, n = list ? list.length : places.plans[h.plan].stuff.length; if (!n) continue; let live = this.live.get(h); if (h.plan === 5 && power < 2) continue; const hits = [], turn = qi.copy(h.q).invert().clone(), p0 = new Vector3(x - h.lx, y - h.y, z - h.lz).applyQuaternion(turn);
       const I = list ? null : places.plans[h.plan]; for (let p = 0; p < n; p++) { let mx, my, mz, stuff; if (list) { ({ x: mx, y: my, z: mz } = list[p].mid); stuff = WOOD; const t = live?.things[p]; if (t) { mx = t.x - h.lx; my = t.y - h.y; mz = t.z - h.lz; } } else { if (live?.gone[p]) { const t = live.things[p]; if (!t) continue; a.set(t.x - h.lx, t.y - h.y, t.z - h.lz).applyQuaternion(turn); mx = a.x; my = a.y; mz = a.z; } else { mx = I.mid[p * 3]; my = I.mid[p * 3 + 1]; mz = I.mid[p * 3 + 2]; } stuff = I.stuff[p]; } const whole = I && !live?.gone[p] && stuff === ROCK, near = (v, k) => (whole ? Math.max(0, Math.abs(v) - I.half[p * 3 + k] * 0.8) : v), d = Math.hypot(near(mx - p0.x, 0), near(my - p0.y, 1), near(mz - p0.z, 2)); if (d > r) continue; const f = power * (1 - (d / r) ** 2 * 0.8) * (stuff === STRAW ? straw : 1), hard = list ? 0.35 + list[p].half.reduce((m, v) => m * v, 8) * (list[p].stuff === ROCK ? 9 : 1) : live?.gone[p] ? 0.3 : HARD[stuff] * (0.8 + ((p * 7919) % 97) / 240); if (f > hard) hits.push([p, d, f / hard, mx, my, mz]); }
       if (!hits.length) continue; live ??= this.open(h); if (!live) continue; hits.sort((i, j) => i[1] - j[1]);
-      hits.slice(0, most).forEach(([p, d, f, mx, my, mz], n) => { const l = Math.hypot(mx - p0.x, my - p0.y, mz - p0.z), k = Math.min(9, 1.4 * f) * out / Math.max(0.5, l) / (1 + (live.plan?.size[p] ?? 0) * 0.35); a.set((mx - p0.x) * k, (my - p0.y) * k * 0.7, (mz - p0.z) * k).applyQuaternion(h.q); const g = 0.55 + Math.random() * 0.6, go = [a.x * 0.8 + vx * g, a.y * 0.6 + vy * g + Math.random() * 1.2 * out, a.z * 0.8 + vz * g, 3 + f]; if (n < AT_ONCE || live.gone[p]) this.loosen(live, p, ...go); else if (!live.wave.some((w) => w[0] === p)) live.wave.push([p, go]); did++; });
-      if (!list) { this.burst(x, y, z, h, hits.length); live.check = 0.06; this.weigh(live); }
+      hits.slice(0, most).forEach(([p, d, f, mx, my, mz], n) => { const l = Math.hypot(mx - p0.x, my - p0.y, mz - p0.z), k = Math.min(9, 1.4 * f) * out / Math.max(0.5, l) / (1 + (live.plan?.size[p] ?? 0) * 0.35); a.set((mx - p0.x) * k, (my - p0.y) * k * 0.7, (mz - p0.z) * k).applyQuaternion(h.q); const g = 0.55 + Math.random() * 0.6, go = [a.x * 0.8 + vx * g, a.y * 0.6 + vy * g + Math.random() * 1.2 * out, a.z * 0.8 + vz * g, 3 + f]; if (live.gone[p] || n < 5 || this.time) this.loosen(live, p, ...go); else if (!live.wave.some((w) => w[0] === p)) live.wave.push([p, go]); did++; });
+      if (!list) {
+        // Dust and splinters come from where the walls and the roof gave way, not from the middle of the room.
+        const n = Math.min(4, Math.ceil(hits.length / 6)); for (let i = 0; i < n; i++) { const [, , , mx, my, mz] = hits[Math.floor((i + Math.random()) / n * hits.length)]; a.set(mx, my, mz).applyQuaternion(h.q); this.burst(h.lx + a.x, h.y + a.y, h.lz + a.z, h, hits.length / n); } live.check = 0.03;
+      }
     }
     return did;
   }
-  burst(x, y, z, h, n) { const { bits } = this.map, { sound } = this.stage, at = { x, y, z }, k = Math.min(1, n / 40); bits.toss(KIND.dust, Math.round(16 + 60 * k), { x, y, z, spread: 0.9 + k, vy: 0.8, wild: 2.2, life: 2.6 }); bits.toss(KIND.splinter, Math.round(20 + 90 * k), { x, y, z, spread: 0.8 + k, vy: 2.4, wild: 3.6, life: 4 }, true); bits.toss(KIND.straw, Math.round(12 + 70 * k), { x, y: y + 0.6, z, spread: 1 + k, vy: 2.2, wild: 2.8, life: 6 }, true); if (this.noise <= 0) { sound?.play(['wood1', 'wood2', 'hit3', 'hit4'], { at, gain: 0.6 + 0.4 * k, rate: 0.8 }); sound?.crackle('wood', 0.7 + k, at); this.noise = 0.09; } }
+  burst(x, y, z, h, n) { const { bits } = this.map, { sound } = this.stage, at = { x, y, z }, k = Math.min(1, n / 40); bits.toss(KIND.dust, Math.round(16 + 60 * k), { x, y, z, spread: 0.9 + k, vy: 0.8, wild: 2.2, life: 2.6 }); bits.toss(KIND.splinter, Math.round(24 + 110 * k), { x, y, z, spread: 0.8 + k, vy: 2.6, wild: 4, life: 14 }, true); bits.toss(KIND.chip, Math.round(10 + 60 * k), { x, y, z, spread: 0.8 + k, vy: 2.2, wild: 4.2, life: 16 }, true); if (n > 3) bits.toss(KIND.cloud, Math.round(3 + 12 * k), { x, y, z, spread: 0.9 + k, vy: 0.7, wild: 1.5, life: 3.4 }); bits.toss(KIND.straw, Math.round(12 + 70 * k), { x, y: y + 0.6, z, spread: 1 + k, vy: 2.2, wild: 2.8, life: 12 }, true); if (this.noise <= 0) { sound?.play(['wood1', 'wood2', 'hit3', 'hit4'], { at, gain: 0.6 + 0.4 * k, rate: 0.8 }); sound?.crackle('wood', 0.7 + k, at); this.noise = 0.09; } }
   // Which pieces have lost their footing.
-  weigh(r) { const { plan, gone, h } = r, far = this.reach(plan, gone), out = r.due; for (let p = 0; p < r.n; p++) if (!gone[p] && far[p] > plan.low[p] + 1.5 + ((p * 31) % 17) / 20 && !out.some((o) => o[0] === p)) out.push([p, 0.03 + Math.random() * 0.3 + (far[p] > 1e8 ? 0 : 0.15)]); if (!h.down && r.count > r.n * 0.42) { h.down = true; this.map.ground.uncover(h.lx, h.lz, 7.5); this.map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); } }
+  weigh(r) { const { plan, gone, h } = r, far = this.reach(plan, gone), out = r.due; for (let p = 0; p < r.n; p++) if (!gone[p] && far[p] > plan.low[p] + 1.5 + ((p * 31) % 17) / 20 && !out.some((o) => o[0] === p)) out.push([p, 0.03 + Math.random() * 0.3 + (far[p] > 1e8 ? 0 : 0.15)]); if (!h.down && r.count > r.n * 0.42) { h.down = true; this.collapse(h); this.map.ground.uncover(h.lx, h.lz, 7.5); this.map.late = true; } }
+  // The whole house comes down: dust rolls out from under it on every side, and it is felt.
+  collapse(h) {
+    const { bits, ground } = this.map, g = ground.height(h.lx, h.lz); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + Math.random(), c = Math.cos(a), s = Math.sin(a); bits.toss(KIND.cloud, 7, { x: h.lx + c * 2, y: g + 0.7, z: h.lz + s * 2, spread: 1.3, vx: c * 5.5, vy: 0.5, vz: s * 5.5, wild: 1.3, life: 4.2 }); }
+    bits.toss(KIND.cloud, 12, { x: h.lx, y: g + 2.4, z: h.lz, spread: 2, vy: 1.6, wild: 1.4, life: 4.6 }); bits.toss(KIND.straw, 220, { x: h.lx, y: g + 2.6, z: h.lz, spread: 2.6, vy: 2.6, wild: 3.4, life: 14 }, true);
+    this.stage.sound?.play(['slam1', 'slam2'], { at: { x: h.lx, y: g, z: h.lz }, gain: 1, rate: 0.62, reach: 40 }); this.stage.sound?.crackle('wood', 1.8, { x: h.lx, y: g + 1, z: h.lz }); this.map.powers?.shock(h.lx, g, h.lz, 0.9, 34);
+  }
   hit(t, dv) {
     const { bits } = this.map, { sound } = this.stage; const near = Math.hypot(t.x - this.stage.camera.position.x, t.z - this.stage.camera.position.z); if (near > 60) return; const k = clamp((dv - 1.2) / 6) * clamp(t.mass / 40, 0.15, 1);
-    if (this.dust < 14) { this.dust++; if (t.stuff !== ROCK) bits.toss(t.stuff === STRAW ? KIND.straw : KIND.splinter, Math.round(2 + 6 * k), { x: t.x, y: t.y, z: t.z, spread: 0.3, vy: 1.4, wild: 1.8, life: 3 }, true); bits.toss(KIND.dust, Math.round(2 + 7 * k), { x: t.x, y: t.y, z: t.z, spread: 0.45, vy: 0.3, wild: 0.9, life: 1.7 }); }
+    if (this.dust < 14) { this.dust++; if (t.stuff !== ROCK) bits.toss(t.stuff === STRAW ? KIND.straw : KIND.splinter, Math.round(2 + 6 * k), { x: t.x, y: t.y, z: t.z, spread: 0.3, vy: 1.4, wild: 1.8, life: 9 }, true); bits.toss(KIND.dust, Math.round(2 + 7 * k), { x: t.x, y: t.y, z: t.z, spread: 0.45, vy: 0.3, wild: 0.9, life: 1.7 }); }
     if (this.noise <= 0 && k > 0.03) { this.noise = 0.05 + Math.random() * 0.06; sound?.play(t.stuff === WOOD ? ['wood1', 'wood2', 'hit1', 'hit2'] : t.stuff === STRAW ? ['cloth'] : ['hit3', 'hit4', 'hit5'], { at: t, gain: 0.12 + 0.6 * k, rate: 0.75 + Math.random() * 0.5 }); }
   }
 
@@ -98,14 +107,17 @@ export class Ruin {
     if (left) return; live.home = null; live.back = false; this.bodies.stale = true; if (live.count <= 0) { this.forget(live); this.map.ground.uncover(h.lx, h.lz, 7.5, true); this.map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); }
   }
 
+  // Is there time left in this frame? The nearest pieces go first, the rest follow in the next frames.
+  get time() { const now = performance.now(); this.until ??= now + SPARE; return now < this.until; }
   update(dt) {
     this.noise -= dt; this.dust = Math.max(0, this.dust - dt * 40); const { ground, wind } = this.map;
     for (const live of [...this.live.values()]) {
-      if (live.home) { this.home(live, dt); continue; } for (const [p, go] of live.wave.splice(0, AT_ONCE)) if (!live.gone[p]) this.loosen(live, p, ...go); if (!live.plan) continue; const k = this.fields.pace(live.h.lx, live.h.lz);
+      if (live.home) { this.home(live, dt); continue; } for (let n = 0; live.wave.length && (n < 4 || this.time); n++) { const [p, go] = live.wave.shift(); if (!live.gone[p]) this.loosen(live, p, ...go); } if (!live.plan) continue; const k = this.fields.pace(live.h.lx, live.h.lz);
       for (const d of live.due) d[1] -= dt * k; const now = live.due.filter((d) => d[1] <= 0); if (now.length) { live.due = live.due.filter((d) => d[1] > 0); for (const [p] of now) if (!live.gone[p]) { this.loosen(live, p, rnd(0.4), -0.3, rnd(0.4), 1.2); if (Math.random() < 0.3 && this.dust < 10) { this.dust++; const m = this.middle(live, p, b); this.map.bits.toss(KIND.dust, 3, { x: m.x, y: m.y, z: m.z, spread: 0.4, vy: -0.2, wild: 0.5, life: 1.8 }); } } live.check = 0.13; }
       if (live.check > 0 && (live.check -= dt * k) <= 0) { live.check = -1; this.weigh(live); }
     }
     for (const t of this.bodies.things) if (t.write && t.moved) t.write(t);
+    this.until = null;
     // The small pieces: thrown, turning, one bounce, then still.
     const air = [0, 0, 0]; for (let i = this.light.length - 1; i >= 0; i--) {
       const t = this.light[i], k = this.fields.pace(t.x, t.z), h = dt * k, w = this.fields.weight(t.x, t.z, t.y), g = ground.height(t.x, t.z) + t.r; t.age += h; const cling = t.stuff === STRAW ? 1.3 : 0.12; wind.at(t.x, t.z, air, t.y - g); t.vx += (air[0] - t.vx) * cling * h * 0.6; t.vz += (air[2] - t.vz) * cling * h * 0.6; t.vy += (air[1] - t.vy) * cling * h * (air[1] > 1 ? 0.8 : 0.3) - 9.81 * w * h; t.x += t.vx * h; t.y += t.vy * h; t.z += t.vz * h;

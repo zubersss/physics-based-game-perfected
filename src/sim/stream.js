@@ -35,9 +35,10 @@ export class Stream {
       const px = s.x - ground.ox, pz = s.z - ground.oz, size = stones.size(s), o0 = at(Math.floor(px / CELL), Math.floor(pz / CELL)); if (size < 0.16 || !run[o0 * 4 + 2] || s.y + size * 0.6 < high[o0]) continue; const r = size * 0.72, reach = Math.ceil(Math.min(5, r * 4) / CELL), ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
       for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) { const X = (ci + i + 0.5) * CELL - px, Z = (cj + j + 0.5) * CELL - pz, d2 = X * X + Z * Z, d = Math.sqrt(d2), o = at(ci + i, cj + j) * 4; if (!run[o + 2]) continue; const u = run[o], v = run[o + 1]; if (d < r) { run[o + 2] = Math.min(run[o + 2], Math.max(0, (d / r - 0.55) * 2)); run[o] *= 0.2; run[o + 1] *= 0.2; run[o + 3] = 1; continue; } const q = r * r / d2, nx = X / d, nz = Z / d, un = u * nx + v * nz; run[o] = u + q * (u - 2 * un * nx); run[o + 1] = v + q * (v - 2 * un * nz); const sp = Math.hypot(u, v) || 1, lee = un / sp; run[o + 3] = Math.max(run[o + 3], Math.max(0, 1 - (d - r) / (r * (lee > 0.6 ? 2.6 : 0.9))) * (0.45 + 0.55 * Math.abs(lee))); }
     }
-    let base = 0, best = 1e9; for (let o = 0; o < N * N; o++) if (near[o] < best) { best = near[o]; base = high[o]; } if (this.wet) this.base.value = base;
-    for (let o = 0; o < N * N; o++) this.lie[o] = THREE.DataUtils.toHalfFloat(high[o] < -900 ? 0 : Math.max(-60, Math.min(60, high[o] - base))); this.stand.needsUpdate = true;
-    for (let i = 0; i < run.length; i++) this.half[i] = THREE.DataUtils.toHalfFloat(run[i]); this.flow.needsUpdate = true; if (force) this.fresh = 2;
+    // Dry land all round, as before: nothing to tell the graphics chip.
+    if (!this.wet && this.dry) return; this.dry = !this.wet; if (force) this.fresh = 2; this.stand.needsUpdate = this.flow.needsUpdate = true; this.lie.fill(0); this.half.fill(0); if (!this.wet) return;
+    let base = 0, best = 1e9; for (let o = 0; o < N * N; o++) if (near[o] < best) { best = near[o]; base = high[o]; } this.base.value = base; const { toHalfFloat } = THREE.DataUtils;
+    for (let o = 0; o < N * N; o++) if (near[o] < 1e9) { this.lie[o] = toHalfFloat(Math.max(-60, Math.min(60, high[o] - base))); for (let k = o * 4, e = k + 4; k < e; k++) this.half[k] = toHalfFloat(run[k]); }
   }
   // The same for the processor: the surface height here, or null on dry land.
   surface(x, z) { if (Math.abs(x - this.x) > 31 || Math.abs(z - this.z) > 31) return null; const o = (((Math.floor(z / CELL) % N) + N) % N) * N + (((Math.floor(x / CELL) % N) + N) % N); return this.run[o * 4 + 2] > 0.3 && this.high[o] > this.ground.height(x, z) ? this.high[o] : null; }

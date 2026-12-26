@@ -60,17 +60,17 @@ export function crowns(V) {
 }
 
 export class Batch {
-  constructor(scene, { attributes, index }, material, { layer = 0, room = 64, share = null, grow = 1, name = 'trees', casts = false }) {
+  constructor(scene, { attributes, index }, material, { layer = 0, room = 64, share = null, grow = 1, name = 'trees', casts = false, order = 0, small = false }) {
     this.room = room; this.grow = grow; this.count = 0;
     this.data = new Float32Array(room * ROW);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage);
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW);
     const g = this.geometry = new THREE.InstancedBufferGeometry();
     for (const a in attributes) g.setAttribute(a, attributes[a]);
     ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push', 'stir', 'cut'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     g.setIndex(index); g.instanceCount = 0;
     if (share !== null) g.setDrawRange(0, share * 6);
     const m = this.mesh = new THREE.Mesh(g, material);
-    m.name = name; m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = !casts; m.castShadow = casts; m.layers.set(layer); m.visible = false;
+    m.name = name; m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = !casts && !small; m.renderOrder = order; m.castShadow = casts; m.layers.set(layer); m.visible = false;
     scene.add(m);
   }
   get triangles() { const g = this.geometry; return Math.min(g.index.count, g.drawRange.count) / 3; }

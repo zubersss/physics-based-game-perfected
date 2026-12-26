@@ -1,8 +1,9 @@
 // The six powers, and how the world answers them: the wind field, the stream,
 // the loose things, the trees, the houses and whoever lives there. How he casts
 // is in cast.js, and what each power can do is in a file named after it.
-import { Vector3 } from 'three/webgpu';
+import { Vector3, Mesh } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
+import { SHADOW_LAYER } from '../world/shadows.js';
 import { Bodies } from './bodies.js';
 import { Ruin } from './ruin.js';
 import { Timber } from './timber.js';
@@ -28,6 +29,15 @@ export class Powers {
     map.splash = (x, y, z, k) => { map.bits.toss(KIND.spray, Math.round(20 + 26 * k), { x, y: y + 0.05, z, spread: 0.2 + k * 0.12, vy: 2 + k * 0.7, wild: 1.2 + k * 0.4, life: 1.1 }); stage.sound?.play('splash', { at: { x, y, z }, gain: 0.25 + k * 0.15, rate: 1.1 - k * 0.1 }); };
   }
   async open() { await this.bodies.open(); this.map.places.plans.forEach((p, k) => { if (k < 5) this.ruin.plan(k); else if (k > 5) setTimeout(() => { if (this.map.powers === this) this.ruin.plan(k); }, 2500 + k * 350); }); for (const k of ['maple', 'spread']) this.timber.shape(k); }      // how a town's houses hold together is worked out a little later
+  // Every spell and everything that can break once, out of sight: a phone needs a
+  // moment to make ready what it has never drawn, and that moment belongs to
+  // loading, not to the first blow. Returns what takes it all away again.
+  rehearse() {
+    const { show, plates, timber, map: { places } } = this, veils = ['time', 'time', 'gravity', 'whirl', 'swirl'].map((k) => show.veil(k)); for (const list of [plates.broken, plates.loops]) while (list.length < 2) list.push(list === plates.broken ? plates.build() : plates.endless());
+    const props = [], stand = (g, mat, shade = false) => { const m = new Mesh(g, mat); m.frustumCulled = false; m.position.set(0, -60, 0); if (shade) { m.castShadow = true; m.layers.set(SHADOW_LAYER); } m.receiveShadow = true; show.group.add(m); props.push(m); };
+    for (const [near, far] of timber.tears) { stand(near, timber.mat); stand(far, timber.mat, true); } for (const k of [KIND.leaf, KIND.dust, KIND.splinter, KIND.straw, KIND.spray, KIND.mist]) this.map.bits.toss(k, 1, { x: 0, y: -60, z: 0, life: 0.05 }); this.map.simulate(1 / 30); stand(places.planShape(0, 1), places.houseMat); stand(places.planShape(0, 1), places.houseMat, true);
+    return () => { for (const o of veils) if (o) { o.used = false; o.now = o.want = 0; o.mesh.visible = false; } for (const m of props) show.group.remove(m); };
+  }
   // How fast time runs at a place, and how much things weigh there.
   pace(x, z) { let k = 1; const s = this.slow; if (s) { const d = Math.hypot(x - s.x, z - s.z); if (d < s.r) k = s.k + (1 - s.k) * smooth((d - s.r * 0.9) / (s.r * 0.1)); } for (const f of this.frozen) if (f.live && Math.hypot(x - f.x, z - f.z) < f.r * 0.92) return 0; return k; }
   weight(x, z, y = null) { const g = this.light; if (!g) return 1; const d = Math.hypot(x - g.x, z - g.z); if (d > g.r) return 1; if (g.k > 1) return g.k; return y !== null && y > g.y + g.r * 0.62 ? 0.25 : g.k; }
@@ -68,7 +78,7 @@ export class Powers {
   frighten(x, z, reach, power = 1) { this.map.folk?.alarm(x, z, reach, power); this.map.animals?.alarm(x, z, reach, power); }
   trees(x, z, r, f) { for (const p of [...this.map.trees.close]) { if (p.lies || p.gone) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < r) f(p, d); } }
   // Wears a tree down until it gives.
-  hurt(p, dx, dz, n) { if (!p.picture) return false; p.hurt = (p.hurt ?? 0) + n / (p.t.kind === 'spread' ? 6 : Math.max(0.6, p.t.scale / 2.6)); if (p.hurt < 1) return false; return this.timber.snap(p, dx, dz, 1 + n); }
+  hurt(p, dx, dz, n) { if (!p.picture) return false; p.hurt = (p.hurt ?? 0) + n / (p.t.kind === 'spread' ? 6 : Math.max(0.6, p.t.scale / 2.6)); if (p.hurt < 1) return false; return this.timber.fell(p, dx, dz, 1 + n); }
   // A blow felt through the ground: the camera has weight, the phone buzzes.
   shock(x, y, z, power, reach = 30) { const p = this.me.pos, d = Math.hypot(p.x - x, p.y - y, p.z - z), k = power * clamp(1 - d / reach); if (k < 0.02) return; const l = Math.max(d, 1); this.me.jolt(k * 2.6, (p.x - x) / l * 0.6, 0.8, (p.z - z) / l * 0.6); if (k > 0.12) this.stage.sound?.shake(Math.round(12 + 70 * Math.min(1, k))); }
   blast(x, y, z, r, power, { vx = 0, vy = 0, vz = 0, out = 1, straw = 1, snap = 0 } = {}) {
@@ -212,13 +222,13 @@ export class Powers {
     if (this.frozen.length) for (const f of [...this.frozen]) { f.left -= dt; if (f.left < 7 && f.live) { f.live = false; this.stage.sound?.play(['glass1', 'glass2'], { at: f, gain: 0.4 }); for (const p of f.met) if (!p.limbo) { if (p.it) p.scare?.(me.pos.x, me.pos.z, 1); } } if (f.left <= 0) this.frozen.splice(this.frozen.indexOf(f), 1); }
     if (this.held) this.carry(dt); this.weather(dt); this.aura(dt); const ran = dt * this.flow; this.bodies.update(ran, me.pos); for (const t of this.bodies.things) if (t.moved && (t.hurled > this.t || (t.mass > 60 && Math.hypot(t.vx, t.vy, t.vz) > 6)) && !t.tree && t !== this.held?.t) this.crash(t); this.ruin.update(ran); this.timber.update(ran); this.boulders.update(ran); const fire = this.timber.blaze; if (fire) this.glare(fire.x, fire.y, fire.z, 5.5, fire.k); this.show.update(dt);
     // Shade follows what falls: the large shadow map is drawn again now and then.
-    const busy = this.bodies.things.some((t) => t.moved && !t.stone) || this.ruin.light.length > 0 || [...this.ruin.live.values()].some((r) => r.home); if (busy ? (this.beat2 = (this.beat2 ?? 0) + 1) % 4 === 0 : this.busy) { map.light.follow(this.stage.camera, true); if (!busy) map.solids.gather(this.stage.camera.position.x, this.stage.camera.position.z); } this.busy = busy;
+    const busy = this.bodies.things.some((t) => t.moved && !t.stone) || this.ruin.light.length > 0 || [...this.ruin.live.values()].some((r) => r.home); if (busy ? (this.beat2 = (this.beat2 ?? 0) + 1) % 4 === 0 : this.busy) { map.shade = true; if (!busy) map.late = true; } this.busy = busy;
   }
   shift(dx, dz) { this.bodies.shift(dx, dz); for (const t of this.ruin.light) { t.x -= dx; t.z -= dz; } for (const r of this.ruin.live.values()) for (const m of r.home ?? []) { m.from.x -= dx; m.from.z -= dz; m.to.x -= dx; m.to.z -= dz; } this.timber.shift(dx, dz); this.boulders.shift(dx, dz); this.show.shift(dx, dz); const w = this.twister, S = this.serpent, R = this.river; for (const o of new Set([this.slow, this.light, this.on, this.on?.a, this.on?.c, this.target, this.fold, this.rolled, this.bubble, this.bubble?.to, w, w?.at, w?.to, S, S?.a, S?.dive, ...(R?.p ?? []), ...this.loops, ...this.orbs, ...this.frozen])) if (o) { o.x -= dx; o.z -= dz; } for (const q of S?.p ?? []) { q[0] -= dx; q[2] -= dz; } for (const at of this.past ?? []) for (const q of at.values()) { q[0] -= dx; q[2] -= dz; } this.plates.shift(dx, dz); this.jobs = this.jobs.filter((j) => { if (j.shift) j.shift(dx, dz); return !!j.shift; }); }
   // Everything back as it was, at once.
   calmDown() {
     this.leave(); this.release(); this.letFold(false); this.leap = null; this.me.slow = 1; this.me.wideTo = 0; this.me.aloft = 0; for (const c of [...this.loops]) this.freeLoop(c); if (this.light) this.gravityEnd(this.light, true); if (this.bubble) this.pop(); if (this.serpent) { this.serpent.mesh?.give(); this.serpent.noise?.stop(0.1); this.serpent = null; } for (const c of this.orbs.splice(0)) c.noise?.stop(0.1); if (this.river) this.river.left = 0; this.flowing(0.01); if (this.twister) { this.whirlEnd(this.twister); this.twister = null; } this.unreel(); this.stopped = false; this.hurry = 0; this.flow = this.map.flow = 1; this.stage.tone.value = 1; this.past = []; this.plates.clear(); for (const j of this.jobs.splice(0)) if (j.shift) { j.f(j.life, 0.03); j.done?.(); } for (const k of ['waves', 'balls', 'streams', 'roads']) for (const w of this.show.water[k]) if (w.busy) w.give(); this.slow?.veil.end(); this.slow = this.light = null; this.frozen.length = 0; this.show.crystals.length = 0; this.stormWant = this.stormLeft = this.flash = 0; this.storm = 0.0011; this.weather(1);
-    this.timber.mend(0, 0, 1e9); for (let i = 0; i < 4; i++) this.timber.heal(9); this.boulders.mend(0, 0, 1e9); this.boulders.update(9); for (const r of [...this.ruin.live.values()]) { const { h } = r; r.home = null; this.ruin.forget(r); this.map.ground.uncover(h.lx, h.lz, 7.5, true); } this.bodies.stale = true; this.me.casting = false; this.calm = 0; this.map.solids.gather(this.me.pos.x, this.me.pos.z);
+    for (const [p] of this.timber.next.splice(0)) p.due = false; this.timber.mend(0, 0, 1e9); for (let i = 0; i < 4; i++) this.timber.heal(9); this.boulders.mend(0, 0, 1e9); this.boulders.update(9); for (const r of [...this.ruin.live.values()]) { const { h } = r; r.home = null; this.ruin.forget(r); this.map.ground.uncover(h.lx, h.lz, 7.5, true); } this.bodies.stale = true; this.me.casting = false; this.calm = 0; this.map.solids.gather(this.me.pos.x, this.me.pos.z);
   }
   close() { this.leave(); this.letFold(false); this.stage.tone.value = 1; this.bodies.close(); this.show.close(); }
 }

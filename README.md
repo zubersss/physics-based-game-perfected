@@ -68,7 +68,10 @@ After `npm run build`:
 
 | Path | What it does |
 |---|---|
-| `src/engine/stage.js` | Renderer, picture pipeline, brushwork, pacing |
+| `src/engine/stage.js` | Renderer, picture pipeline, pacing |
+| `src/engine/steady.js` | Rebuilds the full picture from smaller ones, clean in motion and in smoke |
+| `src/engine/glow.js` | The glow round bright things, in compute shaders |
+| `src/engine/rows.js` | Sends only the changed lines of a sheet to the graphics chip |
 | `src/engine/detail.js` | How much is drawn: the ladder, and what moves the game up and down it |
 | `src/world/finer.js` | Sharper surfaces, fetched while you play |
 | `src/world/valley.js` | Puts a map together |
@@ -91,6 +94,10 @@ After `npm run build`:
 There are no fixed caps on triangles, draw calls, picture size or download. One thing must hold: every frame is ready in time (30 a second, or 60 if chosen in Settings), also after 15 minutes when the phone is hot.
 
 `src/engine/detail.js` is a ladder of 18 rungs in three steps: plain, rich and richest. The game starts on the rung the phone held last time. While the graphics chip and the processor have time to spare it climbs: more points drawn, fine trees, houses and stones farther out, denser grass, sharper shadows and reflections, light shafts, more people about. When either runs short it steps down again.
+
+The picture is drawn smaller than the screen and rebuilt from one frame to the next. `src/engine/steady.js` follows every point with its own motion, starts new ones soft instead of speckled, and gives smoke, dust and shadows that change in place to all points at once. No film grain is added.
+
+Nothing is made ready in the middle of play. While the map loads, every spell, every kind of debris and a broken house are drawn once out of sight (`Powers.rehearse`, `Stage.prepare`), so the first blow does not stall. Heavy work is shared out: one tree is cut in a frame, houses come apart within a time budget, and one kind of thing is looked round for at a time.
 
 The surfaces start small, so the game starts soon. `src/world/finer.js` then fetches sheets twice as sharp (four times for loose things and the sky) while you play. No page can ask a phone how much picture memory it has, so before each sheet it writes down which one it is trying. If the phone closes the page, the next start stops before that sheet.
 

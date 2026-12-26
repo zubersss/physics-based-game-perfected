@@ -5,7 +5,7 @@
 //   shot takes: [name] [WxH] [frames] [script to run first]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 const { chromium } = createRequire('/')('playwright');
 
@@ -21,7 +21,7 @@ const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#we
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'room' || mode === 'webgl';
-const page = await browser.newPage({ viewport: mode === 'shot' || mode === 'film' || mode === 'views' ? { width: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[0], height: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[1] } : { width: +(process.env.PAGE ?? '915x412').split('x')[0], height: +(process.env.PAGE ?? '915x412').split('x')[1] }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
+const page = await browser.newPage({ viewport: ['shot', 'film', 'reel', 'views'].includes(mode) ? { width: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[0], height: +(process.argv[mode === 'views' ? 4 : 5] ?? '915x412').split('x')[1] } : { width: +(process.env.PAGE ?? '915x412').split('x')[0], height: +(process.env.PAGE ?? '915x412').split('x')[1] }, deviceScaleFactor: small ? 0.35 : +(process.env.DPR ?? 1), hasTouch: true });
 page.setDefaultTimeout(40000);
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
@@ -32,7 +32,7 @@ await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 
 await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
 await page.goto(url);
-await page.waitForFunction(() => globalThis.__magus || /could not/.test(document.getElementById('start-note')?.textContent), null, { timeout: 40_000 }).catch(() => {});
+await page.waitForFunction(() => globalThis.__magus || /could not/.test(document.getElementById('start-note')?.textContent), null, { timeout: 100_000 }).catch(() => {});
 console.log(at(), 'started:', await page.evaluate(() => globalThis.__magus ? { webgpu: __magus.stage.webgpu, gpu: __magus.stage.adapter?.info?.description, output: __magus.stage.outputSize } : document.getElementById('start-note')?.textContent));
 
 if (!await page.evaluate(() => !!globalThis.__magus)) { console.log(problems.join('\n')); await browser.close(); process.exit(1); }
@@ -43,10 +43,8 @@ const still = async (name, frames = 14, live = false) => {
   const took = await page.evaluate(async ([n, live]) => {
     const { stage, pacer, game } = __magus; pacer.stop(); if (!live) { __magus.game.send(); __magus.game.send(); }       // standing still, so nothing is on the move
     const t = performance.now();
-    stage.pipeline(); stage.cut(); const cw = stage.upscaler.currentFrameWeight, was = cw.value;
-    // Average the frames evenly: a few dozen then look like seconds of live play.
-    for (let i = 0; i < n; i++) { cw.value = Math.max(was, 1 / (i + 1)); if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } else game.valley.flicker.value = (game.valley.flicker.value + 1) % 64; stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
-    cw.value = was;
+    stage.pipeline(); stage.cut(); 
+    for (let i = 0; i < n; i++) { if (live) { globalThis.__act?.(__clock.t += 1 / 30); game.step(1 / 30, __clock.input); } else game.valley.flicker.value = (game.valley.flicker.value + 1) % 64; stage.drawFrame({ dt: live ? 1 / 30 : 0 }); await stage.gpuDone(); }
     // Screenshots cannot see a WebGPU canvas in this setup, so the finished
     // picture is read back and laid over the canvas as a plain 2D one.
     stage.drawFrame({ dt: 0, toScreen: false });
@@ -74,6 +72,24 @@ if (mode === 'shot') {
   await page.evaluate(() => { __magus.pacer.stop(); document.getElementById('start').remove(); document.getElementById('turn')?.remove(); });
   await page.evaluate(await readFile(process.argv[5], 'utf8'));
   for (const name of await page.evaluate(() => Object.keys(__views))) { console.log(name, JSON.stringify(await page.evaluate((n) => __views[n](), name))); await still(name, +(process.argv[6] ?? 8)); }
+} else if (mode === 'reel') {
+  // reel <out> <name> <WxH> <script> <frames>: like film, but every frame is
+  // drawn, one after the other and with nothing smoothed over, as on a phone.
+  // The numbered ones are kept. POINTS: million points drawn. STEP: how rich.
+  await page.evaluate(([points, step]) => { const { stage, pacer, detail, valley } = __magus; pacer.stop(); document.getElementById('start').remove(); document.getElementById('turn')?.remove(); detail.set(step); valley.update(0, true); stage.draws(points); globalThis.__clock = { t: 0, input: { x: 0, y: 0, look: { x: 0, y: 0 } } }; }, [+(process.env.POINTS ?? 1), +(process.env.STEP ?? 1)]);
+  console.log(JSON.stringify(await page.evaluate(await readFile(process.argv[6], 'utf8'))));
+  const keep = process.argv[7].split(',').map(Number), last = Math.max(...keep), t0 = Date.now();
+  for (let i = 0; i <= last; i++) {
+    const px = await page.evaluate(async ([i, keep]) => {
+      const { stage, game } = __magus, c = __clock; globalThis.__act?.(c.t += 1 / 30, i); game.step(1 / 30, c.input);
+      stage.drawFrame({ dt: 1 / 30, toScreen: !keep }); await stage.gpuDone(); if (!keep) return null;
+      const rt = stage.getOffscreen(), { width: w, height: h } = rt, px = await stage.renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h), rows = px.length / h, img = new ImageData(w, h);
+      for (let y = 0; y < h; y++) img.data.set(px.subarray(y * rows, y * rows + w * 4), (stage.webgpu ? y : h - 1 - y) * w * 4); for (let k = 3; k < img.data.length; k += 4) img.data[k] = 255;
+      const cv = Object.assign(document.createElement('canvas'), { width: w, height: h }); cv.getContext('2d').putImageData(img, 0, 0); return cv.toDataURL('image/png').split(',')[1];
+    }, [i, keep.includes(i)]);
+    if (px) await writeFile(join(out, `${process.argv[4]}_${i}.png`), Buffer.from(px, 'base64'));
+  }
+  console.log(at(), Math.round((Date.now() - t0) / (last + 1)), 'ms a frame here (software)'); if (process.env.SAY) console.log(JSON.stringify(await page.evaluate(process.env.SAY)));
 } else if (mode === 'film') {
   // film <out> <name> <WxH> <script> <times>: plays the game at 30 steps a
   // second and takes a picture at each of the given moments. The script may set

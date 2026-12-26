@@ -7,7 +7,7 @@
 // of its pieces has got to.
 import * as THREE from 'three/webgpu';
 import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
-import { surface, bump, shaped, placed, airLight, day, groundHeight } from './light.js';
+import { surface, bump, shaped, placed, airLight, day, groundHeight, finer } from './light.js';
 import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
@@ -56,7 +56,7 @@ class Street {
   constructor(group, shape, material, name, casts) { this.shape = shape; this.material = material; this.name = name; this.casts = casts; this.group = group; this.room = 0; this.count = 0; this.grow(12); }
   grow(room) {
     const old = this.data; this.room = room; this.data = new Float32Array(room * ROW); if (old) this.data.set(old); const g = new THREE.InstancedBufferGeometry(); for (const a in this.shape.attributes) g.setAttribute(a, this.shape.attributes[a]); g.setIndex(this.shape.index);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
     if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); } const m = this.mesh = new THREE.Mesh(g, this.material); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = this.casts; m.name = this.name; m.visible = false; if (this.casts) m.layers.set(SHADOW_LAYER); this.group.add(m);
   }
   add(h) { if (this.count >= this.room) this.grow(this.room * 2); const d = this.data; let o = this.count++ * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o] = h.hue; }
@@ -82,7 +82,7 @@ export function buildPlaces(stage, V, ground) {
   // `many`: whole houses in rows; else one house or one lot of things, which may be in pieces.
   const build = (props, many = false) => {
     const seed = many ? site.w : state.z, own = varying(many ? way.z : state.w), id = varying(fract(who.x.mul(0.61803).add(seed))), N = normalize(varying(many ? about(n4.xyz) : modelWorldMatrix.mul(vec4(turned, 0)).xyz)), foot = varying(many ? site.y : modelWorldMatrix.element(3).y);
-    const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(-0.5), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : is(9), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
+    const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(finer(-0.5)), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : is(9), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
     const lime = props ? float(0) : is(1), wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86).mul(props ? 1 : paint(own));
     const dye = props ? null : dyes.reduce((a, q, i) => a.add(vec3(...q).mul(select(int(own.add(0.5)).equal(int(i)), 1, 0))), vec3(0)), cloth = props ? null : is(12), weave = props ? null : mix(dye, vec3(0.80, 0.70, 0.52), step(0.5, fract(uv.x.mul(3)))).mul(dot(c.rgb, vec3(0.33, 0.45, 0.22)).mul(1.5).add(0.45));
     const ruddy = props ? is(0).mul(0.88) : float(0);                                            // the scanned barrels were painted red
@@ -121,7 +121,7 @@ export function buildPlaces(stage, V, ground) {
 
   // --- the cliffs -------------------------------------------------------------
   const stone = (() => {
-    const c = texture(tex.cliff_c, uv).depth(ly).bias(-0.6), d = texture(tex.cliff_n, uv).depth(ly), P = positionWorld, Nw = normalize(varying(modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz));
+    const c = texture(tex.cliff_c, uv).depth(ly).bias(finer(-0.6)), d = texture(tex.cliff_n, uv).depth(ly), P = positionWorld, Nw = normalize(varying(modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz));
     // Up close the scan is stretched thin; a second, finer rock fills in.
     const fine = texture(tex.rock_n, P.zy.mul(159 / 512)).depth(int(1)), moss = texture(tex.wood_c, P.xz.mul(230 / 512)).depth(int(5)), low = P.y.sub(groundHeight(P));
     const nn = normalize(bump(Nw, uv, d.xy, float(1.2)).add(vec3(0, fine.y.sub(0.5), fine.x.sub(0.5)).mul(0.5))), damp = smoothstep(0.55, 0.86, nn.y.add(fine.x.sub(0.5).mul(0.5)).add(smoothstep(1.2, 0, low).mul(0.35)));
@@ -136,7 +136,7 @@ export function buildPlaces(stage, V, ground) {
   const away = (o, x, z) => { const m = bend.moved(o.lx, o.lz); return Math.hypot(o.lx - x - bend.fx * m, o.lz - z - bend.fz * m); };
   let live = [], whole = [];
   return {
-    pieces, homes, stands, cliffs, plans, group, houseMat, propMat,
+    pieces, homes, stands, cliffs, plans, group, houseMat, propMat, planShape,
     shift() { for (const o of all) place(o); },
     // Choose detail by distance; runs every step or so.
     pick(x, z) {

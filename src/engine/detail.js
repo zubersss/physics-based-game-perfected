@@ -5,23 +5,23 @@
 
 // `reach`: how much farther fine shapes go than on the first step, for trees,
 // houses, stones and people alike. Grass and fallen leaves: how far, how many
-// at most, and up to where none are left out. `panel`: the picture has every dot the
-// screen has. Shadows: dots across the live map, and half its width in metres.
+// at most, and up to where none are left out. `dots`: how many the finished picture
+// has at most; from three million on the eye can hardly tell. Shadows: dots across the live map, and half its width in metres.
 // `rays` and `mirror`: the size of the light shafts and of what the water
 // reflects, against the picture. `crowd`: how many of a town's people are out.
 const STEPS = [
-  { reach: 1, panel: false, crowns: 0.68, grass: [78, 26000, 7], fallen: [46, 9000, 9], shade: 2048, lit: 34, near: 1024, shafts: false, rays: 0.33, mirror: 0.4, crowd: 0.65 },
-  { reach: 1.35, panel: true, crowns: 0.8, grass: [100, 46000, 9.5], fallen: [62, 16000, 12], shade: 4096, lit: 42, near: 2048, shafts: true, rays: 0.4, mirror: 0.6, crowd: 0.85 },
-  { reach: 1.8, panel: true, crowns: 1, grass: [128, 76000, 13], fallen: [84, 26000, 16], shade: 4096, lit: 50, near: 2048, shafts: true, rays: 0.5, mirror: 0.85, crowd: 1 },
+  { reach: 1, dots: 2.1e6, crowns: 0.68, grass: [78, 26000, 7], fallen: [46, 9000, 9], shade: 2048, lit: 34, near: 1024, shafts: false, rays: 0.33, mirror: 0.4, crowd: 0.65 },
+  { reach: 1.35, dots: 3.0e6, crowns: 0.8, grass: [100, 46000, 9.5], fallen: [62, 16000, 12], shade: 4096, lit: 42, near: 2048, shafts: true, rays: 0.4, mirror: 0.6, crowd: 0.85 },
+  { reach: 1.8, dots: 1e9, crowns: 1, grass: [128, 76000, 13], fallen: [84, 26000, 16], shade: 4096, lit: 50, near: 2048, shafts: true, rays: 0.5, mirror: 0.85, crowd: 1 },
 ];
-export const RICHEST = STEPS[STEPS.length - 1];
+export const RICHEST = STEPS[STEPS.length - 1], dotsAt = (step) => STEPS[step].dots;
 
 // The rungs, from plainest to richest: which step, and how many million points
 // are drawn for each picture. The picture rebuild fills in the rest.
 export const RUNGS = [
   ...[0.5, 0.62, 0.75, 0.9, 1.05, 1.25, 1.45].map((p) => [0, p]), ...[1.3, 1.5, 1.75, 2.0, 2.3].map((p) => [1, p]), ...[2.0, 2.3, 2.7, 3.2, 3.8, 4.5].map((p) => [2, p]),
 ];
-export const FIRST = 4;                                     // where a phone nothing is known about begins
+export const FIRST = 5;                                     // where a phone nothing is known about begins
 
 class Detail {
   step = 0; now = STEPS[0]; ears = new Set();

@@ -2,7 +2,7 @@
 // grows and stands on it, its water and its light.
 import * as THREE from 'three/webgpu';
 import { loadMap } from './load.js';
-import { buildLight, useGround, day, flicker, sway, lens } from './light.js';
+import { buildLight, useGround, day, flicker, sway, lens, keen } from './light.js';
 import { Ground } from './window.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
@@ -29,26 +29,43 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
-  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind), fallen = buildFallen(stage, V, land, wind), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
+  const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind, ground), fallen = buildFallen(stage, V, land, wind, ground), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
   light.casts(buildTreeShadows(stage, V, trees));
   const [ex, ez, ey] = V.layout.eye, home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
   ground.on('shift', (dx, dz) => { bend.move(dx, dz); grass.field.shift(dx, dz); fallen.field.shift(dx, dz); water.shift(dx, dz); light.shift(dx, dz); places.shift(); it.solids.shift(dx, dz); wind.shift(dx, dz); stream.shift(dx, dz); bits.shift(dx, dz); for (const f of it.onShift) f(dx, dz); });
-  ground.on('tile', (t) => { const { x, z } = stage.camera.position; if (Math.abs(t.x + 64 - x) < 150 && Math.abs(t.z + 64 - z) < 150) { grass.field.forget(); fallen.field.forget(); } });
-  let lx = 1e9, lz = 0, tick = 0, calm = 0; const air = [0, 0, 0], spot = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  ground.on('tile', (t) => { const { x, z } = stage.camera.position; if (Math.abs(t.x + 64 - x) < 200 && Math.abs(t.z + 64 - z) < 200) { grass.field.again(); fallen.field.again(); } });
+  let lx = 1e9, lz = 0, tick = 0, calm = 0, swing = 0; const looked = new THREE.Quaternion(), from = new THREE.Vector3(); const air = [0, 0, 0], spot = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  const looks = {
+    trees: (x, z) => trees.pick(x, z), places: (x, z) => places.pick(x, z), stones: (x, z) => stones.pick(x, z), solids: (x, z) => it.solids.gather(x, z), water: (x, z, all, force) => water.pick(x, z, force),
+    stream: (x, z, all) => stream.pick(x, z, stones, !!all), bits: (x, z, all) => { if (all || (tick++ & 3) === 0) bits.pick(trees.close, water.reaches); },
+  }, todo = new Set(); let leapt = false, whole = false;
   const it = {
     light, frustum: fr, land, stones, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, flicker, haze: day.haze, onShift: new Set(),
     // A place on the map, in the scene's metres, and back.
     here: (wx, wz) => ({ x: wx - ground.ox, z: wz - ground.oz }), where: (p) => ({ x: p.x + ground.ox, z: p.z + ground.oz }),
+    changed: false, shade: false,               // trees have broken; the shade is out of date
     flow: 1,                                    // how fast time runs for everything but you
     update(dt, force = false) {
       const { camera } = stage, fresh = ground.update(camera, dt), { x, z } = camera.position, moved = force || fresh || stones.stale || Math.hypot(x - lx, z - lz) > 1.5;
       flicker.value = (flicker.value + 1) % 64;
-      if (moved) { lx = x; lz = z; trees.pick(x, z); stones.pick(x, z); places.pick(x, z); water.pick(x, z, force); it.solids.gather(x, z); stream.pick(x, z, stones, force || fresh); if (force || fresh || (tick++ & 3) === 0) bits.pick(trees.close, water.reaches); }
+      // What has to be looked through again after a few steps, one thing a
+      // frame. After a leap what the eye sees comes first; trees that broke
+      // in this frame are listed at once, however many they were.
+      if (moved) { lx = x; lz = z; for (const k in looks) todo.add(k); } whole ||= fresh;
+      if (force) { for (const k in looks) looks[k](x, z, true, true); todo.clear(); whole = false; } else {
+        if (it.changed) { looks.trees(x, z); todo.delete('trees'); todo.add('solids'); }
+        if (leapt) for (const k of ['trees', 'places', 'solids']) { looks[k](x, z); todo.delete(k); } else for (const k of todo) { todo.delete(k); looks[k](x, z, whole); break; } if (!todo.size) whole = false;
+      }
+      leapt = false; it.shade ||= it.changed; it.changed = false;
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
       it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr);
       sowing.until = performance.now() + 5; grass.field.fill(camera, e.y, e.x); fallen.field.fill(camera, e.y, e.x);
-      hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved); hours.moved = false;
+      const way = 2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.dot(looked)))) + Math.hypot(x - from.x, z - from.z) * 0.06; looked.copy(camera.quaternion); from.set(x, 0, z);      // how fast the view goes by
+      swing += (Math.min(1, Math.max(0, way * (1 / 30) / Math.max(dt, 1 / 120) - 0.002) / 0.03) - swing) * (1 - Math.exp(-dt * 12)); keen.value = Math.max(-0.5, Math.min(0.5, Math.log2(stage.renderScale / 0.65))) + swing * 0.7;
+      hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;
     },
+    // What bodies bump into has changed.
+    set late(v) { if (v) todo.add('solids'); },
     // Runs the live air, grass, water and flying bits on the graphics chip.
     simulate(dt) {
       dt *= it.flow;
@@ -71,7 +88,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
     // The same between two pictures, onto ground made ready with `ground.ahead`.
     hop(wx, wz) {
       const p = it.here(wx, wz), c = stage.camera.position; c.x = p.x; c.z = p.z; ground.update(stage.camera, 0); ground.hopped = true; const { x, z } = c, far = (t) => Math.hypot((t.i + 0.5) * 128 - ground.ox - x, (t.j + 0.5) * 128 - ground.oz - z);
-      ground.arrived.sort((s, t) => far(s) - far(t)); let n = 0; while (ground.arrived.length && n++ < 5) ground.accept(ground.arrived.shift(), true); if (n) ground.box(); ground.settle(x, z, 1); lx = 1e9; grass.field.forget(); fallen.field.forget();
+      ground.arrived.sort((s, t) => far(s) - far(t)); let n = 0; while (ground.arrived.length && n++ < 5) ground.accept(ground.arrived.shift(), true); if (n) ground.box(); ground.settle(x, z, 1); lx = 1e9; leapt = true; grass.field.again(); fallen.field.again();
     },
     // Lets go of everything this map holds, so another can be loaded in its place.
     close() {
