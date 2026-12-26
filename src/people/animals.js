@@ -26,8 +26,8 @@ export class Animals {
   constructor(stage, map, D, tools) {
     Object.assign(this, D, tools); this.stage = stage; this.map = map; this.all = []; this.tick = 0; this.cells = new Map(); this.free = Array.from({ length: ROOM }, (_, i) => i); this.group = new THREE.Group(); this.group.name = 'animals'; stage.scene.add(this.group);
     this.sheet = new THREE.DataTexture(new Float32Array(COLS * ROOM * 4), COLS, ROOM, THREE.RGBAFormat, THREE.FloatType); this.sheet.needsUpdate = true; this.D = this.sheet.image.data; const mat = this.paint(), kinds = Object.keys(this.head.kinds);
-    this.herds = kinds.map((k) => ({ k, levels: [0, 1, 2].map((L) => { const g = new THREE.InstancedBufferGeometry(), set = (c, n, size, norm) => g.setAttribute(n, new THREE.BufferAttribute(this.array(`${k}_${L}.${c}`), size, norm)); set('p', 'position', 3, false); set('n', 'norm', 4, true); set('u', 'uv', 2, false); set('j', 'bone', 4, false); set('w', 'tie', 4, true); g.setIndex(new THREE.BufferAttribute(this.array(`${k}_${L}.i`), 1)); const who = new THREE.InstancedBufferAttribute(new Float32Array(MANY), 1); who.setUsage(THREE.DynamicDrawUsage); g.setAttribute('who', who); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.name = k; m.visible = false; if (L === 1) m.layers.enable(2); this.group.add(m); return m; }), shade: null }));
-    for (const h of this.herds) { const g = h.levels[1].geometry.clone(); g.setAttribute('who', new THREE.InstancedBufferAttribute(new Float32Array(MANY), 1)); g.attributes.who.setUsage(THREE.DynamicDrawUsage); const m = h.shade = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = true; m.layers.set(MOVING_LAYER); m.name = h.k; m.visible = false; this.group.add(m); }
+    this.herds = kinds.map((k) => ({ k, levels: [0, 1, 2].map((L) => { const g = new THREE.InstancedBufferGeometry(), set = (c, n, size, norm) => g.setAttribute(n, new THREE.BufferAttribute(this.array(`${k}_${L}.${c}`), size, norm)); set('p', 'position', 3, false); set('n', 'norm', 4, true); set('u', 'uv', 2, false); set('j', 'bone', 4, false); set('w', 'tie', 4, true); g.setIndex(new THREE.BufferAttribute(this.array(`${k}_${L}.i`), 1)); const who = new THREE.InstancedBufferAttribute(new Float32Array(MANY), 1); who.setUsage(THREE.StreamDrawUsage); g.setAttribute('who', who); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.name = k; m.visible = false; if (L === 1) m.layers.enable(2); this.group.add(m); return m; }), shade: null }));
+    for (const h of this.herds) { const g = h.levels[1].geometry.clone(); g.setAttribute('who', new THREE.InstancedBufferAttribute(new Float32Array(MANY), 1)); g.attributes.who.setUsage(THREE.StreamDrawUsage); const m = h.shade = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = true; m.layers.set(MOVING_LAYER); m.name = h.k; m.visible = false; this.group.add(m); }
   }
   paint() {
     const n4 = attribute('norm', 'vec4'), uv = varying(attribute('uv', 'vec2')), J = attribute('bone', 'uvec4'), W = attribute('tie', 'vec4'), row = int(attribute('who', 'float').add(0.5)), cell = (i) => textureLoad(this.sheet, ivec2(i, row)), spot = cell(0).toVar(), was = cell(1).toVar(), beat = cell(2).toVar(), beaten = cell(3).toVar(), q = cell(4).toVar(), qq = cell(5).toVar(), tint = varying(cell(6).rgb), b = [J.x, J.y, J.z, J.w], w = [W.x, W.y, W.z, W.w];
@@ -106,11 +106,25 @@ export class Animals {
   send(camera, frustum) {
     this.sheet.needsUpdate = true; const { x, y, z } = camera.position;
     for (const h of this.herds) {
-      const n = [0, 0, 0]; let ns = 0; for (const a of this.all) { if (a.kind !== h.k) continue; const d = bend.away(camera.position, a.x, a.y, a.z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, off = d / k / detail.now.reach, L = off < NEAR[0] ? 0 : off < NEAR[1] ? 1 : 2; if (off > 170) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k; if (d < 24 && ns < MANY) h.shade.geometry.attributes.who.array[ns++] = a.row; if (frustum.intersectsSphere(ball) && n[L] < MANY) h.levels[L].geometry.attributes.who.array[n[L]++] = a.row; }
-      h.levels.forEach((m, L) => { m.visible = n[L] > 0; m.geometry.instanceCount = n[L]; if (n[L]) m.geometry.attributes.who.needsUpdate = true; }); h.shade.visible = ns > 0; h.shade.geometry.instanceCount = ns; if (ns) h.shade.geometry.attributes.who.needsUpdate = true;
+      const n = [0, 0, 0]; let ns = 0, changed = 0;
+      for (const a of this.all) { if (a.kind !== h.k) continue; const d = bend.away(camera.position, a.x, a.y, a.z), k = h.k === 'stag' || h.k === 'doe' ? 1.6 : 0.8, off = d / k / detail.now.reach, L = off < NEAR[0] ? 0 : off < NEAR[1] ? 1 : 2; if (off > 170) continue; ball.center.set(a.x, a.y + 0.6 * k, a.z); ball.radius = 1.4 * k;
+        // Motion changes the sheet each frame. Only membership or order
+        // changes the row list used by a draw, including its shadow draw.
+        if (d < 24 && ns < MANY && setRow(h.shade, ns++, a.row)) changed |= 8;
+        if (frustum.intersectsSphere(ball) && n[L] < MANY && setRow(h.levels[L], n[L]++, a.row)) changed |= 1 << L;
+      }
+      h.levels.forEach((m, L) => { m.visible = n[L] > 0; m.geometry.instanceCount = n[L]; if (changed & (1 << L)) m.geometry.attributes.who.needsUpdate = true; });
+      h.shade.visible = ns > 0; h.shade.geometry.instanceCount = ns; if (changed & 8) h.shade.geometry.attributes.who.needsUpdate = true;
     }
   }
   shift(dx, dz) { for (const a of this.all) { a.x -= dx; a.z -= dz; a.hx -= dx; a.hz -= dz; if (a.tx !== undefined) { a.tx -= dx; a.tz -= dz; } a.first = true; } for (const p of new Set(this.all.flatMap((a) => [a.herd, a.perch, a.goal]).filter(Boolean))) { p.x -= dx; p.z -= dz; } }
   close() { this.sheet.dispose(); this.all = []; }
 }
+function setRow(mesh, index, row) {
+  const rows = mesh.geometry.attributes.who.array;
+  if (rows[index] === row) return false;
+  rows[index] = row;
+  return true;
+}
+
 const wind = [0, 0, 0], spot = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ'), q1 = new THREE.Quaternion(), ax = new THREE.Vector3(), ball = new THREE.Sphere();

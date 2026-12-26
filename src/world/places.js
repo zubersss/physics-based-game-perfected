@@ -13,6 +13,8 @@ import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
+const upright = new Float32Array(PER * 8);
+for (let i = 3; i < upright.length; i += 4) upright[i] = 1;    // size and quaternion w
 
 // Every plan's pieces: where their middles are. And, for the few houses that
 // are broken at any time, how far each piece has moved and how it is turned.
@@ -20,15 +22,33 @@ export class Pieces {
   constructor() {
     const sheet = (rows) => { const t = new THREE.DataTexture(new Float32Array(WIDE * rows * 4), WIDE, rows, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
     this.mids = sheet(32); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
+    this.slots = this.free.map((s) => this.data.subarray(s * upright.length, (s + 1) * upright.length));
+    this.dirty = 0; this.copied = false;
   }
   // Gives a plan's pieces their place in the table; returns where they start.
   plan(mids) { const base = this.top, d = this.mids.image.data; for (let i = 0; i < mids.length / 3; i++) d.set([mids[i * 3], mids[i * 3 + 1], mids[i * 3 + 2], 1], (base + i) * 4); this.top += mids.length / 3; this.mids.needsUpdate = true; return base; }
-  take() { const s = this.free.shift(); if (s === undefined) return -1; for (let p = 0; p < PER; p++) this.put(s, p, 0, 0, 0, 0, 0, 0, 1); this.old.set(this.data); return s; }
+  take() {
+    const s = this.free.shift(); if (s === undefined) return -1;
+    this.slots[s].set(upright); this.dirty |= 1 << s; this.moved = true;
+    this.snapshot(); return s;
+  }
   give(s) { if (s >= 0) this.free.push(s); }
   // offset in the house's own axes, turn, and size (0 hides it) of one piece
-  put(s, p, x, y, z, qx, qy, qz, qw, size = 1) { const d = this.data, o = (s * PER + p) * 8; d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = size; d[o + 4] = qx; d[o + 5] = qy; d[o + 6] = qz; d[o + 7] = qw; this.moved = true; }
-  keep() { if (this.settle > 0) this.old.set(this.data); }                       // before the pieces move
-  flush() { if (this.moved) this.settle = 2; if (this.settle > 0) { this.settle--; this.now.needsUpdate = this.before.needsUpdate = true; } this.moved = false; }   // after
+  put(s, p, x, y, z, qx, qy, qz, qw, size = 1) { const d = this.data, o = (s * PER + p) * 8; d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = size; d[o + 4] = qx; d[o + 5] = qy; d[o + 6] = qz; d[o + 7] = qw; this.dirty |= 1 << s; this.moved = true; }
+  // Every slot not written since the last snapshot already matches it. A new
+  // break mid-frame also takes a snapshot of all earlier writes in that frame.
+  snapshot() {
+    if (!this.dirty) return;
+    for (let s = 0; s < SLOTS; s++) if (this.dirty & (1 << s)) this.old.set(this.slots[s], s * upright.length);
+    this.dirty = 0; this.copied = true;
+  }
+  keep() { if (this.settle > 0) this.snapshot(); }
+  flush() {
+    if (this.moved) { this.now.needsUpdate = true; this.settle = 2; }
+    if (this.copied) this.before.needsUpdate = true;
+    if (this.settle > 0) this.settle--;
+    this.moved = this.copied = false;
+  }
 }
 
 const spin = (yaw, lean = 0) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -lean));
@@ -53,14 +73,26 @@ function join(parts) {
 
 // The houses of one plan at one distance, drawn together.
 class Street {
-  constructor(group, shape, material, name, casts) { this.shape = shape; this.material = material; this.name = name; this.casts = casts; this.group = group; this.room = 0; this.count = 0; this.grow(12); }
+  constructor(group, shape, material, name, casts) { this.shape = shape; this.material = material; this.name = name; this.casts = casts; this.group = group; this.room = 0; this.count = 0; this.rows = []; this.changed = false; this.grow(12); }
   grow(room) {
     const old = this.data; this.room = room; this.data = new Float32Array(room * ROW); if (old) this.data.set(old); const g = new THREE.InstancedBufferGeometry(); for (const a in this.shape.attributes) g.setAttribute(a, this.shape.attributes[a]); g.setIndex(this.shape.index);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.StreamDrawUsage); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
     if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); } const m = this.mesh = new THREE.Mesh(g, this.material); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = this.casts; m.name = this.name; m.visible = false; if (this.casts) m.layers.set(SHADOW_LAYER); this.group.add(m);
   }
-  add(h) { if (this.count >= this.room) this.grow(this.room * 2); const d = this.data; let o = this.count++ * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o] = h.hue; }
-  done() { this.mesh.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0; if (this.count) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.count * ROW); this.buffer.needsUpdate = true; } this.count = 0; }
+  add(h) {
+    if (this.count >= this.room) this.grow(this.room * 2);
+    // Whole houses only move when the scene's origin shifts.
+    const i = this.count++; if (this.rows[i] === h) return;
+    this.rows[i] = h; this.changed = true;
+    const d = this.data; let o = i * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o] = h.hue;
+  }
+  done() {
+    this.mesh.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0;
+    // Shadow lists can change several times before being drawn. Send the
+    // entire visible prefix on a change, and forget any rows past its end.
+    if (this.changed) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.count * ROW); this.buffer.needsUpdate = true; this.changed = false; }
+    this.rows.length = this.count; this.count = 0;
+  }
 }
 
 export function buildPlaces(stage, V, ground) {
@@ -137,7 +169,7 @@ export function buildPlaces(stage, V, ground) {
   let live = [], whole = [];
   return {
     pieces, homes, stands, cliffs, plans, group, houseMat, propMat,
-    shift() { for (const o of all) place(o); },
+    shift() { for (const o of all) place(o); for (const s of streets.values()) s.rows.length = 0; },
     // Choose detail by distance; runs every step or so.
     pick(x, z) {
       live = []; whole = []; const more = detail.now.reach;

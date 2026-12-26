@@ -1,7 +1,7 @@
 // The streams as moving water: which way it runs, how it parts round stones,
 // and waves that spread, bounce off the banks and carry foam along with them.
 import * as THREE from 'three/webgpu';
-import { Loop, texture, uniform, uniformArray, vec2, vec4, float, dot, exp, max, mix, smoothstep, length, clamp, sin, fract } from 'three/tsl';
+import { If, Loop, texture, uniform, uniformArray, vec2, vec4, float, dot, exp, max, mix, smoothstep, length, clamp, sin, fract } from 'three/tsl';
 import { Field } from './field.js';
 import { groundHeight } from '../world/light.js';
 
@@ -49,20 +49,27 @@ export class Stream {
     const { time, rain } = this.wind, size = this.waves.cell, C2 = 1.55;
     // Each cell keeps its height, how fast that rises, foam, and whether it is water.
     this.waves.rule(({ P, old, oldAt, inside }) => {
-      // Slowed time slows the stream; frost stops it.
-      const dt = this.wind.dt.mul(this.wind.slowAt(P)).mul(smoothstep(0.5, 0.15, this.wind.marks.at(P).y)).toVar();
-      const f = this.flowAt(P).toVar(), level = this.levelAt(P), deep = level.sub(groundHeight(vec4(P.x, 0, P.y, 1))), water = smoothstep(0.35, 0.6, f.z).mul(smoothstep(-0.02, 0.03, deep)).toVar();
-      const here = old().toVar(), wall = (n) => mix(here.x, n.x, n.w.greaterThan(0.5).select(1, 0)), sum = wall(old(-1, 0)).add(wall(old(1, 0))).add(wall(old(0, -1))).add(wall(old(0, 1))), came = oldAt(P.sub(f.xy.mul(dt)));
-      const h = mix(here.x, came.x, 0.9).toVar(), v = mix(here.y, came.y, 0.9).toVar(), foam = came.z.toVar(), quick = length(f.xy);
-      v.addAssign(sum.sub(here.x.mul(4)).mul(C2 / (size * size)).mul(dt));
-      // The bed and the stones keep running water restless; wind ruffles it; rain pocks it.
-      const n = fract(sin(dot(P.mul(8).floor(), vec2(12.9898, 78.233)).add(time.mul(13).floor())).mul(43758.5453)), wave = sin(P.x.mul(5.1).add(time.mul(3.1)).add(sin(P.y.mul(3.7).sub(time.mul(2.3))).mul(1.6))).mul(sin(P.y.mul(4.6).sub(time.mul(2.7)).add(sin(P.x.mul(2.9).add(time)).mul(1.8))));
-      v.addAssign(n.sub(0.5).mul(quick.mul(0.55).add(f.w.mul(1.5))).mul(dt).mul(7)); v.addAssign(wave.mul(f.w.mul(1.1).add(0.05).add(length(this.wind.roam(P)).mul(0.03))).mul(dt)); v.subAssign(n.greaterThan(float(1).sub(rain.mul(0.012))).select(0.55, 0));
-      // Whoever wades drags a wake.
-      Loop({ start: 0, end: this.wind.nBody, type: 'int' }, ({ i }) => { const b = this.wind.b0.node.element(i), m = this.wind.b1.node.element(i), d = P.sub(b.xz), w = exp(dot(d, d).div(b.w.mul(b.w).mul(0.35)).negate()).mul(smoothstep(0.1, -0.15, b.y.sub(level))), go = length(m.xy); v.addAssign(dot(d.div(max(length(d), 0.05)), m.xy).mul(0.9).sub(m.z.mul(-0.6)).mul(w).mul(dt).mul(9)); foam.addAssign(w.mul(go).mul(dt).mul(1.1)); });
-      Loop({ start: 0, end: this.nDrop, type: 'int' }, ({ i }) => { const a = this.d0.node.element(i), d = P.sub(a.xy).div(a.z), q = dot(d, d), w = exp(q.negate()); v.addAssign(a.w.mul(w).mul(q.mul(1.4).oneMinus())); foam.addAssign(this.d1.node.element(i).x.mul(w)); });
-      v.mulAssign(exp(dt.mul(-0.9))); h.addAssign(v.mul(dt)); h.mulAssign(exp(dt.mul(-0.55))); foam.addAssign(f.w.mul(0.75).add(smoothstep(0.35, 0.9, v.abs()).mul(1.2)).mul(quick.mul(0.8).add(0.2)).mul(dt)); foam.mulAssign(exp(dt.mul(-0.75)));
-      return vec4(clamp(h, -1.2, 1.2).mul(water), clamp(v, -6, 6).mul(water), clamp(foam, 0, 1).mul(water), water).mul(vec4(inside, inside, inside, 1));
+      // Outside the channel smoothstep(0.35, 0.6, f.z) is zero. Write
+      // that same zero to all four components, including on a newly dry
+      // bank, without sampling neighbours or looping over impacts there.
+      const f = this.flowAt(P).toVar(), result = vec4(0).toVar();
+      If(f.z.greaterThan(0.35), () => {
+        // Slowed time slows the stream; frost stops it.
+        const dt = this.wind.dt.mul(this.wind.slowAt(P)).mul(smoothstep(0.5, 0.15, this.wind.marks.at(P).y)).toVar();
+        const level = this.levelAt(P), deep = level.sub(groundHeight(vec4(P.x, 0, P.y, 1))), water = smoothstep(0.35, 0.6, f.z).mul(smoothstep(-0.02, 0.03, deep)).toVar();
+        const here = old().toVar(), wall = (n) => mix(here.x, n.x, n.w.greaterThan(0.5).select(1, 0)), sum = wall(old(-1, 0)).add(wall(old(1, 0))).add(wall(old(0, -1))).add(wall(old(0, 1))), came = oldAt(P.sub(f.xy.mul(dt)));
+        const h = mix(here.x, came.x, 0.9).toVar(), v = mix(here.y, came.y, 0.9).toVar(), foam = came.z.toVar(), quick = length(f.xy);
+        v.addAssign(sum.sub(here.x.mul(4)).mul(C2 / (size * size)).mul(dt));
+        // The bed and the stones keep running water restless; wind ruffles it; rain pocks it.
+        const n = fract(sin(dot(P.mul(8).floor(), vec2(12.9898, 78.233)).add(time.mul(13).floor())).mul(43758.5453)), wave = sin(P.x.mul(5.1).add(time.mul(3.1)).add(sin(P.y.mul(3.7).sub(time.mul(2.3))).mul(1.6))).mul(sin(P.y.mul(4.6).sub(time.mul(2.7)).add(sin(P.x.mul(2.9).add(time)).mul(1.8))));
+        v.addAssign(n.sub(0.5).mul(quick.mul(0.55).add(f.w.mul(1.5))).mul(dt).mul(7)); v.addAssign(wave.mul(f.w.mul(1.1).add(0.05).add(length(this.wind.roam(P)).mul(0.03))).mul(dt)); v.subAssign(n.greaterThan(float(1).sub(rain.mul(0.012))).select(0.55, 0));
+        // Whoever wades drags a wake.
+        Loop({ start: 0, end: this.wind.nBody, type: 'int' }, ({ i }) => { const b = this.wind.b0.node.element(i), m = this.wind.b1.node.element(i), d = P.sub(b.xz), w = exp(dot(d, d).div(b.w.mul(b.w).mul(0.35)).negate()).mul(smoothstep(0.1, -0.15, b.y.sub(level))), go = length(m.xy); v.addAssign(dot(d.div(max(length(d), 0.05)), m.xy).mul(0.9).sub(m.z.mul(-0.6)).mul(w).mul(dt).mul(9)); foam.addAssign(w.mul(go).mul(dt).mul(1.1)); });
+        Loop({ start: 0, end: this.nDrop, type: 'int' }, ({ i }) => { const a = this.d0.node.element(i), d = P.sub(a.xy).div(a.z), q = dot(d, d), w = exp(q.negate()); v.addAssign(a.w.mul(w).mul(q.mul(1.4).oneMinus())); foam.addAssign(this.d1.node.element(i).x.mul(w)); });
+        v.mulAssign(exp(dt.mul(-0.9))); h.addAssign(v.mul(dt)); h.mulAssign(exp(dt.mul(-0.55))); foam.addAssign(f.w.mul(0.75).add(smoothstep(0.35, 0.9, v.abs()).mul(1.2)).mul(quick.mul(0.8).add(0.2)).mul(dt)); foam.mulAssign(exp(dt.mul(-0.75)));
+        result.assign(vec4(clamp(h, -1.2, 1.2).mul(water), clamp(v, -6, 6).mul(water), clamp(foam, 0, 1).mul(water), water).mul(vec4(inside, inside, inside, 1)));
+      });
+      return result;
     });
   }
   levelAt(P) { return texture(this.stand, P.div(SIZE)).level(0).r.add(this.base); }

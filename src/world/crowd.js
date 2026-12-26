@@ -63,7 +63,7 @@ export class Batch {
   constructor(scene, { attributes, index }, material, { layer = 0, room = 64, share = null, grow = 1, name = 'trees', casts = false }) {
     this.room = room; this.grow = grow; this.count = 0;
     this.data = new Float32Array(room * ROW);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.DynamicDrawUsage);
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); this.buffer.setUsage(THREE.StreamDrawUsage);
     const g = this.geometry = new THREE.InstancedBufferGeometry();
     for (const a in attributes) g.setAttribute(a, attributes[a]);
     ['row0', 'row1', 'row2', 'leafy', 'hue', 'live', 'push', 'stir', 'cut'].forEach((a, i) => g.setAttribute(a, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));

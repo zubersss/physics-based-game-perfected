@@ -15,8 +15,10 @@ export class Scatter {
   constructor({ tile = 4, reach, most, stride = 8, scaleAt = 4, full = 7, fall = 1.25, swell = 0.36, height, make, seed = 11, rows = 1, room }) {
     Object.assign(this, { tile, reach, most, stride, scaleAt, full, fall, swell, height, make, seed, ci: 0, cj: 0 });
     this.data = new Float32Array((room ?? most) * stride);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.DynamicDrawUsage);
-    this.tiles = new Map(); this.last = [1e9, 0, 9, 9];
+    // DynamicDrawUsage makes three resend the full allocation even on frames
+    // that reuse this list. fill() marks the entire live prefix on every change.
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride); this.buffer.setUsage(THREE.StreamDrawUsage);
+    this.tiles = new Map(); this.last = [1e9, 0, 9, 9]; this.seen = [];
     this.geometry = new THREE.InstancedBufferGeometry();
     const pos = [], idx = [];
     for (let k = 0; k <= rows; k++) { pos.push(-0.5, k / rows, k, 0.5, k / rows, k); if (k) idx.push(k * 2 - 2, k * 2 - 1, k * 2 + 1, k * 2 - 2, k * 2 + 1, k * 2); }
@@ -40,24 +42,34 @@ export class Scatter {
   fill(camera, yaw, pitch) {
     const { x, z } = camera.position, L = this.last, { tile, stride, reach } = this;
     if (Math.hypot(x - L[0], z - L[1]) < 0.8 && Math.abs(yaw - L[2]) < 0.06 && Math.abs(pitch - L[3]) < 0.08 && this.stamp === bend.stamp) return;
-    this.last = [x, z, yaw, pitch]; this.stamp = bend.stamp;
+    L[0] = x; L[1] = z; L[2] = yaw; L[3] = pitch; this.stamp = bend.stamp;
     wide.copy(camera, false); wide.clearViewOffset(); wide.fov = camera.fov + 9; wide.updateProjectionMatrix(); wide.updateMatrixWorld();
     fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
     // Round the eye, and with the land folded also round the place it draws near.
-    const R = Math.ceil(reach / tile), seen = [], round = (dx, dz) => {
+    let count = 0;
+    const R = Math.ceil(reach / tile), seen = this.seen, round = (dx, dz) => {
       const X = x + dx, Z = z + dz, ci = Math.floor(X / tile), cj = Math.floor(Z / tile), all = dx || dz ? bend.all : 0; for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
         const cx = (i + 0.5) * tile, cz = (j + 0.5) * tile, d = Math.hypot(cx - X, cz - Z); if (d > reach || (bend.focus && bend.moved(cx, cz) !== all)) continue;
         ball.center.set(cx - dx, this.height(cx, cz) - (all ? bend.fall : 0), cz - dz); ball.radius = tile * (all ? 2 : 0.9);
-        if (d < tile * 1.3 || fr.intersectsSphere(ball)) seen.push([d, i, j]);
+        if (d < tile * 1.3 || fr.intersectsSphere(ball)) {
+          const item = seen[count++] ??= {};
+          item.d = d; item.i = i; item.j = j;
+        }
       }
     };
-    round(0, 0); if (bend.focus) round(bend.fx * bend.all, bend.fz * bend.all); seen.sort((a, b) => a[0] - b[0]);
+    round(0, 0); if (bend.focus) round(bend.fx * bend.all, bend.fz * bend.all);
+    seen.length = count; seen.sort((a, b) => a.d - b.d);
     // New squares are sown a few milliseconds' worth at a time, the nearest first;
     // all that grows shares those milliseconds.
     let n = 0; const until = Math.max(sowing.until, performance.now() + 1); this.late = false;
-    for (const [d, i, j] of seen) {
-      if (!this.tiles.has((i + this.ci) * 65536 + j + this.cj) && performance.now() > until) { this.late = true; continue; }
-      const t = this.square(i, j), near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;
+    for (const { d, i, j } of seen) {
+      let t = this.tiles.get((i + this.ci) * 65536 + j + this.cj);
+      if (!t) {
+        if (performance.now() > until) { this.late = true; continue; }
+        t = this.square(i, j);
+      }
+      if (n >= this.most || !t.length) continue;
+      const near = Math.max(0, d - tile * 0.5), share = near < this.full ? 1 : (this.full / near) ** this.fall, m = Math.min(this.most - n, Math.round(t.length / stride * share)); if (m <= 0) continue;
       this.data.set(t.subarray(0, m * stride), n * stride); const x0 = i * tile, z0 = j * tile, D = this.data; for (let k = n * stride, e = k + m * stride; k < e; k += stride) { D[k] += x0; D[k + 2] += z0; }
       const grow = share ** -this.swell; if (grow > 1.02) for (let k = 0; k < m; k++) this.data[(n + k) * stride + this.scaleAt] *= grow;
       n += m;

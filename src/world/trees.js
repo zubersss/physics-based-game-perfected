@@ -92,7 +92,7 @@ export function buildTrees(stage, V, ground, wind) {
   // Past the fine ground the same woods go on in wider and wider squares, one
   // larger picture for each.
   const WOODS = [{ cell: 11.5, from: 186, to: 430 }, { cell: 23, from: 415, to: 960 }, { cell: 50, from: 930, to: 2300 }, { cell: 112, from: 2230, to: 5200 }], ROOM = 13000, COLS = 8;
-  const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.DynamicDrawUsage);
+  const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry(); buffer.setUsage(THREE.StreamDrawUsage);
   fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); fg.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
   const blocks = new Map(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera(), last = [1e9, 0, 9, 9];
   // One square block of far woods: rows measured from its own corner.

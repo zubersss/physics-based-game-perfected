@@ -76,6 +76,23 @@ export class Atlas {
 // How far a place is from a building's walls.
 const boxFar = (x, z, h, plans) => { const c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.x, dz = z - h.z, a = dx * c - dz * s, b = dx * s + dz * c; let d = 1e9; for (const [mu, mv, hu, hv] of plans[h.plan].solid) { const u = Math.max(Math.abs(a - mu) - hu, 0), v = Math.max(Math.abs(b - mv) - hv, 0); d = Math.min(d, u * u + v * v); } return Math.sqrt(d); };
 
+// Only the wear and paving pass needs these lists. Noise is a signed byte
+// divided by 40, so wear ends within 1.25 + 0.25 * 3.2 m of a wall and
+// 1 + (0.22 + 0.12) * 3.2 m of a street. Keep 3 m beyond the full extent
+// of each, in the original order, and always test the square and hearth.
+const BLOCK = 16, ACROSS = RES / BLOCK;
+function wearBlocks(x0, z0, greens, houses, plans) {
+  const radii = houses.map((h) => Math.max(...plans[h.plan].solid.map(([u, v, a, b]) => Math.hypot(Math.abs(u) + a, Math.abs(v) + b))));
+  const blocks = [], size = BLOCK * STEP;
+  for (let j = 0; j < ACROSS; j++) for (let i = 0; i < ACROSS; i++) {
+    const x = x0 + i * size, z = z0 + j * size;
+    const overlaps = (a, b, c, d, r) => a - r <= x + size + 3 && c + r >= x - 3 && b - r <= z + size + 3 && d + r >= z - 3;
+    const local = greens.map((g) => g.streets ? { ...g, streets: g.streets.filter(([a, b, c, d, r]) => overlaps(Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d), r)) } : g);
+    blocks.push({ greens: local, houses: houses.filter((h, k) => overlaps(h.x, h.z, h.x, h.z, radii[k])) });
+  }
+  return blocks;
+}
+
 export class TileMaker {
   constructor(atlas) { this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; this.R = { d: 0, paved: 0 }; this.far = (x, z, h) => boxFar(x, z, h, atlas.info.houses); }
   towns(x0, z0, pad) { return this.atlas.hamlets.filter((g) => { const r = pad + (g.kind ? g.r : 0); return g.x > x0 - r && g.x < x0 + TILE + r && g.z > z0 - r && g.z < z0 + TILE + r; }); }
@@ -117,6 +134,7 @@ export class TileMaker {
   make(i, j) {
     const A = this.atlas, x0 = i * TILE, z0 = j * TILE, P = RES + 2, H = new Float32Array(P * P), E = new Float32Array(RES * RES), ground = new Uint8Array(RES * RES * 4), slope = new Uint8Array(RES * RES * 4), W = this.W, Y = this.Y;
     const houses = this.near(A.houses, x0, z0, 6), greens = this.towns(x0, z0, 60).filter((g) => !g.home), home = Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, near9 = [];
+    const wear = greens.length ? wearBlocks(x0, z0, greens, houses, A.info.houses) : null;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const t of this.trees(i + a, j + b)) if (t.x > x0 - 30 && t.x < x0 + TILE + 30 && t.z > z0 - 30 && t.z < z0 + TILE + 30) near9.push(t);
     const canopy = this.canopy(near9, x0, z0, RES, STEP, 0);
     for (let v = -1; v <= RES; v++) for (let u = -1; u <= RES; u++) {
@@ -136,11 +154,12 @@ export class TileMaker {
         const crag = A.cover(x, z, 3), n4 = A.noise(x, z, 5, 2);
         worn = smooth(1.35, 0.35, way + 0.30 * A.noise(x, z, 1.6, 4) + 0.25 * n4) * smooth(-0.4, 0.8, e);
         if (village > 0) {
-          for (const g of greens) {
+          const block = wear[Math.floor(v / BLOCK) * ACROSS + Math.floor(u / BLOCK)];
+          for (const g of block.greens) {
             if (g.fire) worn = Math.max(worn, smooth(7, 3, Math.hypot(g.fire[0] - x, g.fire[1] - z) + 0.8 * A.noise(x, z, 3, 4)) * 0.8);
             if (g.streets) { const R = A.street(g, x, z, this.R), rag = R.d + 0.22 * A.noise(x, z, 1.4, 5) + 0.12 * n4; worn = Math.max(worn, smooth(1.0, -0.2, rag)); if (R.paved > 0) laid = Math.max(laid, smooth(0.3, -0.15, rag) * smooth(1.05, 1.3, R.paved + 0.3 + 0.20 * A.noise(x, z, 6, 8))); }
           }
-          for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, this.far(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3)));
+          for (const b of block.houses) worn = Math.max(worn, smooth(1.25, 0.35, this.far(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3)));
         }
         litter = clamp(shade * 1.12 + 0.30 * A.noise(x, z, 5, 6) + 0.14 * A.noise(x, z, 1.5, 7) - 0.24) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
         meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
@@ -231,7 +250,7 @@ export class TileMaker {
     }
     for (let v = 0; v < AIR; v++) for (let u = 0; u < AIR; u++) {
       TileMaker.terms(f, (v * 4 + 2 + f.pad) * f.n + u * 4 + 2 + f.pad, t); const x = x0 + u * 4 + 2, z = z0 + v * 4 + 2, own = home ? smooth(HOME, HOME - 15, Math.max(Math.abs(x), Math.abs(z))) * kept(x, z) : 0;
-      for (let s = 0; s < 2; s++) for (let h = 0; h < 5; h++) { const w = fit.air.subarray((s * 5 + h) * 32), o = ((h * AIR + v) * AIR + u) * 4, p = (((s * 5 + h) * 64 + clamp(Math.floor((z + HOME) / 4), 0, 63)) * 64 + clamp(Math.floor((x + HOME) / 4), 0, 63)) * 4; for (let k = 0; k < 4; k++) { const g = own < 1 ? work(w, k) : 0; air[s][o + k] = own > 0 ? mix(g, A.home.air[p + k], own) : g; } }
+      for (let s = 0; s < 2; s++) for (let h = 0; h < 5; h++) { const band = s * 5 + h, o = ((h * AIR + v) * AIR + u) * 4, p = ((band * 64 + clamp(Math.floor((z + HOME) / 4), 0, 63)) * 64 + clamp(Math.floor((x + HOME) / 4), 0, 63)) * 4; for (let k = 0; k < 4; k++) { const g = own < 1 ? work(fit.air, band * 4 + k) : 0; air[s][o + k] = own > 0 ? mix(g, A.home.air[p + k], own) : g; } }
     }
     return { glow, up: air[0], down: air[1] };
   }

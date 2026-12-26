@@ -6,6 +6,7 @@ import { attribute, texture, int, float, vec3, vec4, varying, normalize, dot, sm
 import { surface, bump, airLight } from '../world/light.js';
 import { SHADOW_LAYER } from '../world/shadows.js';
 import { KIND } from '../sim/bits.js';
+import { nearDistance } from './ways.js';
 
 const { Vector3, Quaternion, Matrix4 } = THREE, a = new Vector3(), b = new Vector3(), q = new Quaternion(), one = new Vector3(1, 1, 1), up = new Vector3(0, 1, 0), clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v)), rnd = (n = 1) => (Math.random() - 0.5) * 2 * n;
 
@@ -68,7 +69,7 @@ export class Timber {
 
   // --- fire -------------------------------------------------------------------
   light(p) { if (p.hidden || p.fire > 0) return; p.fire = 0.01; p.ember = 0; this.fires.add(p); }
-  douse(x, z, r) { for (const p of [...this.map.trees.all()]) if (Math.hypot(p.x - x, p.z - z) < r + 1.5) { p.wet = 1; if (this.fires.delete(p)) { this.map.bits.toss(KIND.mist, 14, { x: p.ball.center.x, y: p.ball.center.y, z: p.ball.center.z, spread: 1.4, vy: 1.4, wild: 0.6, life: 2.6 }); this.stage.sound?.play(['gust2'], { at: p, gain: 0.35, rate: 1.9 }); } } }
+  douse(x, z, r) { for (const p of this.map.trees.all()) if (nearDistance(p.x - x, p.z - z, r + 1.5) < r + 1.5) { p.wet = 1; if (this.fires.delete(p)) { this.map.bits.toss(KIND.mist, 14, { x: p.ball.center.x, y: p.ball.center.y, z: p.ball.center.z, spread: 1.4, vy: 1.4, wild: 0.6, life: 2.6 }); this.stage.sound?.play(['gust2'], { at: p, gain: 0.35, rate: 1.9 }); } } }
   burn(dt) {
     const { bits, wind } = this.map; let near = 60, at = null; for (const p of [...this.fires]) {
       const k = this.fields.pace(p.x, p.z); p.fire += dt * k * (wind.rain.value > 0.3 ? 0.03 : 0.085); const c = p.ball.center, R = p.ball.radius, hot = clamp(p.fire * 5) * clamp((1.15 - p.fire) * 3), d = Math.hypot(c.x - this.stage.camera.position.x, c.z - this.stage.camera.position.z); if (d < 70) for (let n = 0; n < 2; n++) if (Math.random() < dt * k * 24 * hot) { const s = this.bough(p); if (!s) continue; bits.toss(KIND.flame, 4, { x: s.x, y: s.y + 0.08, z: s.z, spread: 0.16, vy: 1.1, wild: 0.35, life: 0.65 }); if (Math.random() < 0.4) bits.toss(KIND.smoke, 2, { x: s.x, y: s.y + 0.9, z: s.z, spread: 0.5, vy: 1.6, wild: 0.4, life: 3.4 }); if (Math.random() < 0.3) bits.toss(KIND.spark, 5, { x: s.x, y: s.y, z: s.z, spread: 0.3, vy: 2.4, wild: 1.6, life: 1.6 }); }
@@ -80,7 +81,7 @@ export class Timber {
   bough(p) { const P = this.map.V.array(`${p.t.kind}0.p`), c = p.cut; for (let i = 0; i < 6; i++) { const j = Math.floor(Math.random() * P.length / 9) * 9, x = P[j], y = P[j + 1], z = P[j + 2]; if (c && (c[0] <= -55 ? (x * c[2] + z * c[3] - c[1]) * (c[0] > -65 ? 1 : -1) < 0 : y < c[0] || y > c[1])) continue; return a.set(x, y, z).applyMatrix4(p.matrix); } return null; }
   // Time runs backward: logs rise, halves close, leaves and bark come back.
   mend(x, z, r) {
-    let did = 0; for (const p of this.map.trees.plants) { if (Math.hypot(p.x - x, p.z - z) > r + 2 || p.mending || (!p.gone && !p.fire && !(p.bare > 0))) continue; did++; p.mending = 1; this.fires.delete(p); for (const o of [p.log, ...(p.halves ?? [])]) if (o) { this.fires.delete(o); const i = this.falling.indexOf(o); if (i >= 0) this.falling.splice(i, 1); if (o.body) { this.bodies.remove(o.body); } } const log = p.log; if (log) { log.from = log.body ? { x: log.body.x, y: log.body.y, z: log.body.z, q: log.body.q.clone() } : null; log.goal = { at: log.G.clone().applyMatrix4(p.matrix), q: new Quaternion().setFromRotationMatrix(new Matrix4().extractRotation(p.matrix)) }; } this.mending.push({ p, t: -0.25 * Math.random(), fire: p.fire }); }
+    let did = 0; for (const p of this.map.trees.plants) { if (p.mending || (!p.gone && !p.fire && !(p.bare > 0)) || nearDistance(p.x - x, p.z - z, r + 2) > r + 2) continue; did++; p.mending = 1; this.fires.delete(p); for (const o of [p.log, ...(p.halves ?? [])]) if (o) { this.fires.delete(o); const i = this.falling.indexOf(o); if (i >= 0) this.falling.splice(i, 1); if (o.body) { this.bodies.remove(o.body); } } const log = p.log; if (log) { log.from = log.body ? { x: log.body.x, y: log.body.y, z: log.body.z, q: log.body.q.clone() } : null; log.goal = { at: log.G.clone().applyMatrix4(p.matrix), q: new Quaternion().setFromRotationMatrix(new Matrix4().extractRotation(p.matrix)) }; } this.mending.push({ p, t: -0.25 * Math.random(), fire: p.fire }); }
     return did;
   }
   heal(dt) {

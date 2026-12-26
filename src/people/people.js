@@ -46,8 +46,10 @@ export class People {
     const stand = (m, t) => { const s = textureLoad(t, ivec2(TURNS, row)).toVar(); return at(m).mul(s.w.add(1)).add(s.xyz); }; m.positionNode = shaped(stand(now, this.now), stand(lines(this.before), this.before)); m.stays = () => atHim(textureLoad(this.now, ivec2(TURNS, row))); return m;
   }
   // All of one shape that are to be drawn, for the eye or for the shadows.
+  // StreamDrawUsage honours needsUpdate. DynamicDrawUsage in the common
+  // renderer uploads even when the same people occupy the same rows.
   batch(name, L, casts) {
-    const key = `${name}${L}${casts ? 's' : ''}`; let b = this.batches.get(key); if (b) return b; const from = this.shape(name, L), g = new THREE.InstancedBufferGeometry(), rows = new THREE.InstancedBufferAttribute(new Float32Array(ROOM), 1); for (const k in from.attributes) g.setAttribute(k, from.attributes[k]); g.setIndex(from.index); rows.setUsage(THREE.DynamicDrawUsage); g.setAttribute('row', rows); g.instanceCount = 0;
+    const key = `${name}${L}${casts ? 's' : ''}`; let b = this.batches.get(key); if (b) return b; const from = this.shape(name, L), g = new THREE.InstancedBufferGeometry(), rows = new THREE.InstancedBufferAttribute(new Float32Array(ROOM), 1); for (const k in from.attributes) g.setAttribute(k, from.attributes[k]); g.setIndex(from.index); rows.setUsage(THREE.StreamDrawUsage); g.setAttribute('row', rows); g.instanceCount = 0;
     const mesh = new THREE.Mesh(g, this.material); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false; mesh.name = name; if (casts) { mesh.castShadow = true; mesh.layers.set(MOVING); } else if (L < 3) mesh.layers.enable(2); this.group.add(mesh); b = { mesh, g, rows, n: 0 }; this.batches.set(key, b); return b;
   }
   draw(name, L, row, casts = false) { const b = this.batch(name, L, casts); if (b.rows.array[b.n] !== row) { b.rows.array[b.n] = row; b.new = true; } b.n++; }

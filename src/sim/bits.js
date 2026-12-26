@@ -19,7 +19,7 @@ export class Bits {
   }
   // One pool: what each bit is and where, a list of handfuls thrown this frame, and the rule all follow.
   pool(n, first, solid) {
-    const P = instancedArray(n, 'vec4'), W = instancedArray(n, 'vec4'), t = [four(TOSSES), four(TOSSES), four(TOSSES)], nToss = uniform(0, 'int'), { wind, stream } = this, { time } = wind, pool = { n, first, next: first, P, W, t, nToss, queue: [], quiet: 0, lasts: 0 };
+    const P = instancedArray(n, 'vec4'), W = instancedArray(n, 'vec4'), t = [four(TOSSES), four(TOSSES), four(TOSSES)], nToss = uniform(0, 'int'), { wind, stream } = this, { time } = wind, pool = { n, first, next: first, used: first, P, W, t, nToss, queue: [], quiet: 0, lasts: 0 };
     const rnd = (k) => hash(instanceIndex.add(this.frame.mul(7919)).add(k * 31337));
     pool.rule = Fn(() => {
       // P: place, and seconds left to live. W: speed, and kind * 16 + picture.
@@ -73,9 +73,13 @@ export class Bits {
   update(dt) {
     this.frame.value = (this.frame.value + 1) % 65521; const run = [];
     for (const q of [this.solid, this.soft]) {
-      let n = 0; while (n < TOSSES && q.queue.length) { const [kind, count, x, y, z, spread, vx, vy, vz, wild, life] = q.queue.shift(); if (q.next + count > q.n) q.next = q.first; q.t[0].list[n].set(x, y, z, spread); q.t[1].list[n].set(vx, vy, vz, wild); q.t[2].list[n++].set(q.next, count, kind, life); q.next += count; q.lasts = Math.max(q.lasts, life * 1.4 + 0.2); } q.nToss.value = n; q.lasts -= dt;
+      let n = 0; while (n < TOSSES && q.queue.length) { const [kind, count, x, y, z, spread, vx, vy, vz, wild, life] = q.queue.shift(); if (q.next + count > q.n) q.next = q.first; q.t[0].list[n].set(x, y, z, spread); q.t[1].list[n].set(vx, vy, vz, wild); q.t[2].list[n++].set(q.next, count, kind, life); q.next += count; q.used = Math.max(q.used, Math.ceil(q.next)); q.lasts = Math.max(q.lasts, life * 1.4 + 0.2); } q.nToss.value = n; q.lasts -= dt;
       if (q === this.solid || q.lasts > 0) run.push(q.rule);
     }
+    // Slots past the furthest toss have never held a particle. Keep the
+    // high-water marks on wraparound, since old particles can still be alive.
+    this.meshes[0].geometry.instanceCount = this.solid.used;
+    this.meshes[1].geometry.instanceCount = this.soft.used;
     this.meshes[1].visible = this.soft.lasts > 0; return run;
   }
   quad() { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; }
@@ -87,7 +91,7 @@ export class Bits {
     const [X, Y] = pose(this.wind.time), uv = varying(vec2(cell.mod(4).add(0.5).add(q.x.mul(0.98)), floor(cell.div(4)).add(1).sub(q.y.mul(0.98).add(0.01))).div(4)), pic = texture(V.tex.fallen_c, uv).bias(-0.4), solid = varying(select(leaf, 0, 1)), plain = varying(select(kind.equal(1), mix(vec3(0.46, 0.28, 0.13), vec3(0.62, 0.43, 0.24), me), select(kind.equal(2), vec3(0.52, 0.38, 0.18).mul(me.mul(0.5).add(0.7)), vec3(0.34, 0.31, 0.28))));
     const c = mix(pic.rgb.mul(varying(me.mul(0.7).add(0.9))), plain, solid), n = normalize(varying(cross(Y, X))), m = surface({ colour: vec4(c, max(pic.a, solid)), normal: n.mul(select(n.y.lessThan(0), -1, 1)), wrap: 0.35, through: c.mul(1.1), air: airLight(P.xyz.add(vec3(0, 0.1, 0))), farShade: true, small: true, dry: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
     m.positionNode = placed(at(this.wind.time), at(this.wind.was, true));
-    const g = this.quad(); g.instanceCount = SOLID; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'flying bits'; stage.scene.add(mesh); return mesh;
+    const g = this.quad(); g.instanceCount = this.solid.used; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'flying bits'; stage.scene.add(mesh); return mesh;
   }
   puffs(stage) {
     const P = this.soft.P.toAttribute(), W = this.soft.W.toAttribute(), q = positionGeometry.xy.sub(vec2(0, 0.5)), me = hash(instanceIndex.add(77)), kind = floor(W.w.div(16)), is = (k) => select(kind.equal(k), 1, 0), left = P.w, speed = length(W.xyz);
@@ -101,7 +105,7 @@ export class Bits {
       const r = length(vec2(v.x.mul(select(k.equal(6), v.y.add(0.5).mul(1.9).add(0.75), 1)), v.y)).mul(2), wisp = sin(v.x.mul(9).add(seed)).mul(sin(v.y.mul(8).add(seed.mul(1.7)))).mul(0.22), soft = smoothstep(1, 0.15, r.add(select(k.equal(0).or(k.equal(2)).or(k.equal(3)).or(k.equal(6)), wisp, 0))), a = soft.mul(strength).toVar(), air = hazeNode(), spark = select(k.equal(4).or(k.greaterThan(5.5)), 1, 0), hot = select(k.equal(7), vec3(2.4, 1.9, 1.0), select(k.equal(6), mix(vec3(1.7, 0.22, 0.02), vec3(2.7, 0.95, 0.12), smoothstep(0.6, 0.1, r.add(v.y.mul(0.5)))), vec3(9, 3.6, 0.9)));
       const c = mix(mix(hue.mul(glow).mul(tone), air.rgb, air.a), hot, spark); return vec4(c.mul(a), a.mul(spark.mul(select(k.equal(6), 0.12, 0.7)).oneMinus()));
     })();
-    m.positionNode = placed(at); const g = this.quad(); g.instanceCount = SOFT; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 8; mesh.name = 'spray and dust'; mesh.visible = false; stage.scene.add(mesh); return mesh;
+    m.positionNode = placed(at); const g = this.quad(); g.instanceCount = this.soft.used; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 8; mesh.name = 'spray and dust'; mesh.visible = false; stage.scene.add(mesh); return mesh;
   }
   // The scene's zero point has moved: every bit goes with it, on the chip.
   shift(dx, dz) { (this.moves ??= [this.solid, this.soft].map((q) => { const by = uniform(new THREE.Vector2()); const f = Fn(() => { const p = q.P.element(instanceIndex); p.assign(vec4(p.x.sub(by.x), p.y, p.z.sub(by.y), p.w)); })().compute(q.n); f.by = by; return f; })).forEach((f) => { f.by.value.set(dx, dz); this.stage.renderer.compute(f); }); for (const q of [this.solid, this.soft]) for (const t of q.queue) { t[2] -= dx; t[4] -= dz; } }

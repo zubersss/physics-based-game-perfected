@@ -16,7 +16,7 @@ import { wind } from './wind.js';
 import { storm } from './storm.js';
 import { time } from './time.js';
 import { water } from './water.js';
-import { rnd, clamp, smooth } from './ways.js';
+import { rnd, clamp, smooth, nearDistance } from './ways.js';
 
 export const POWERS = [['wind', 'Wind'], ['storm', 'Storm'], ['time', 'Time'], ['space', 'Space'], ['gravity', 'Gravity'], ['water', 'Water']].map(([id, name]) => ({ id, name }));
 const dir = new Vector3(), at = new Vector3(), hand = new Vector3(), idle = { x: 0, z: 0, r: 0 };
@@ -29,8 +29,8 @@ export class Powers {
   }
   async open() { await this.bodies.open(); this.map.places.plans.forEach((p, k) => { if (k < 5) this.ruin.plan(k); else if (k > 5) setTimeout(() => { if (this.map.powers === this) this.ruin.plan(k); }, 2500 + k * 350); }); for (const k of ['maple', 'spread']) this.timber.shape(k); }      // how a town's houses hold together is worked out a little later
   // How fast time runs at a place, and how much things weigh there.
-  pace(x, z) { let k = 1; const s = this.slow; if (s) { const d = Math.hypot(x - s.x, z - s.z); if (d < s.r) k = s.k + (1 - s.k) * smooth((d - s.r * 0.9) / (s.r * 0.1)); } for (const f of this.frozen) if (f.live && Math.hypot(x - f.x, z - f.z) < f.r * 0.92) return 0; return k; }
-  weight(x, z, y = null) { const g = this.light; if (!g) return 1; const d = Math.hypot(x - g.x, z - g.z); if (d > g.r) return 1; if (g.k > 1) return g.k; return y !== null && y > g.y + g.r * 0.62 ? 0.25 : g.k; }
+  pace(x, z) { let k = 1; const s = this.slow; if (s) { const d = nearDistance(x - s.x, z - s.z, s.r); if (d < s.r) k = s.k + (1 - s.k) * smooth((d - s.r * 0.9) / (s.r * 0.1)); } for (const f of this.frozen) if (f.live && nearDistance(x - f.x, z - f.z, f.r) < f.r * 0.92) return 0; return k; }
+  weight(x, z, y = null) { const g = this.light; if (!g) return 1; const d = nearDistance(x - g.x, z - g.z, g.r); if (d > g.r) return 1; if (g.k > 1) return g.k; return y !== null && y > g.y + g.r * 0.62 ? 0.25 : g.k; }
   choose(id) { if (this.on || this.finger) this.leave(); if (this.chosen !== id) this.release(); this.chosen = id; this.target = null; }
 
   // --- where the thumb points ---------------------------------------------------
@@ -38,7 +38,7 @@ export class Powers {
   // The first house a line runs into, no nearer than `past` and no farther than `near`.
   wall(o, d, far, past = 0, near = 1e9, whole = false) {
     let what = null; for (const h of this.map.places.homes) {
-      if (h.plan === 5 || h.down || (whole && h.broken) || Math.hypot(h.lx - o.x, h.lz - o.z) > far + 8) continue; const C = h.cos, N = h.sin, px = o.x - h.lx, pz = o.z - h.lz, O = [px * C - pz * N, o.y - h.y, px * N + pz * C], D = [d.x * C - d.z * N, d.y, d.x * N + d.z * C];
+      if (h.plan === 5 || h.down || (whole && h.broken) || nearDistance(h.lx - o.x, h.lz - o.z, far + 8) > far + 8) continue; const C = h.cos, N = h.sin, px = o.x - h.lx, pz = o.z - h.lz, O = [px * C - pz * N, o.y - h.y, px * N + pz * C], D = [d.x * C - d.z * N, d.y, d.x * N + d.z * C];
       for (const [mu, mv, hu, hv] of h.I.solid) { const B = [[mu - hu, mu + hu], [-0.5, h.tall], [mv - hv, mv + hv]]; let a = 0, b = far; for (let k = 0; k < 3; k++) { const i = 1 / (Math.abs(D[k]) < 1e-6 ? 1e-6 : D[k]), u = (B[k][0] - O[k]) * i, w = (B[k][1] - O[k]) * i; a = Math.max(a, Math.min(u, w)); b = Math.min(b, Math.max(u, w)); } if (a < b && a > past && a < near) { near = a; what = { of: h, kind: 'house', x: o.x + d.x * a, y: o.y + d.y * a, z: o.z + d.z * a }; } }
     }
     return what && { near, what };
@@ -51,7 +51,14 @@ export class Powers {
   aim(sx, sy, far = 95) {
     const { camera } = this.stage, d = this.ray(sx, sy).clone(), o = camera.position, { land, solids, folk, animals, trees } = this.map; let hit = null, t = 0.6; const past = this.me.pos.distanceTo(o) * 0.8;
     // Whoever and whatever is on the line, before the ground is.
-    let near = 1e9, what = null; const ball = (x, y, z, r, of, kind) => { const u = (x - o.x) * d.x + (y - o.y) * d.y + (z - o.z) * d.z; if (u < 1 || u > far || u > near) return; if (Math.hypot(o.x + d.x * u - x, o.y + d.y * u - y, o.z + d.z * u - z) < r) { near = u; what = { of, kind, x, y, z }; } };
+    let near = 1e9, what = null;
+    const ball = (x, y, z, r, of, kind) => {
+      const u = (x - o.x) * d.x + (y - o.y) * d.y + (z - o.z) * d.z;
+      if (u < 1 || u > far || u > near) return;
+      const dx = o.x + d.x * u - x, dy = o.y + d.y * u - y, dz = o.z + d.z * u - z;
+      if (Math.abs(dx) > r || Math.abs(dy) > r || Math.abs(dz) > r) return;
+      if (Math.hypot(dx, dy, dz) < r) { near = u; what = { of, kind, x, y, z }; }
+    };
     for (const p of folk?.all ?? []) if (!p.limbo) ball(p.x, p.y + 0.95, p.z, 0.75, p, 'person'); for (const a of animals?.all ?? []) if (!a.limbo) ball(a.x, a.y + 0.45, a.z, a.kind === 'stag' || a.kind === 'doe' ? 0.9 : 0.4, a, 'animal'); for (const b of this.bodies.things) if (b !== this.held?.t) ball(b.x, b.y, b.z, Math.max(0.35, b.size * 1.15), b, 'body');
     for (const p of trees.close) if (!p.gone && p.picture) { const s = p.t.scale; ball(p.x, p.y + 0.9 * s, p.z, p.t.kind === 'spread' ? 1.4 * s : 0.34 * s, p, 'tree'); ball(p.ball.center.x, p.y + (p.t.kind === 'spread' ? 9 : 2.9) * s, p.ball.center.z, (p.t.kind === 'spread' ? 6 : 1.1) * s, p, 'tree'); }
     const wall = this.wall(o, d, far, past, near); if (wall) { near = wall.near; what = wall.what; }
@@ -61,12 +68,14 @@ export class Powers {
   // The water's surface here, if there is any.
   wet(x, z) { const s = this.map.stream.surface(x, z); if (s !== null) return s; const h = this.map.land.level(x, z); return h > this.map.land.height(x, z) ? h : null; }
   // Ice bears a man's weight.
-  footing(x, z) { for (const f of this.frozen) if (f.r > 0.8 && Math.hypot(x - f.x, z - f.z) < f.r) { const s = this.wet(x, z); if (s !== null) return s + 0.02; } return null; }
+  footing(x, z) { for (const f of this.frozen) if (f.r > 0.8 && nearDistance(x - f.x, z - f.z, f.r) < f.r) { const s = this.wet(x, z); if (s !== null) return s + 0.02; } return null; }
 
   // --- what a blow does to everything ----------------------------------------------
-  living(x, z, r, f, y = null) { const { folk, animals } = this.map; for (const p of folk?.all ?? []) { if (p.limbo) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < r && (y === null || Math.abs(p.y + 0.9 - y) < r)) f(p, d, (vx, vy, vz) => p.shove(vx, vy, vz)); } for (const a of [...(animals?.all ?? [])]) { if (a.limbo) continue; const d = Math.hypot(a.x - x, a.z - z); if (d < r && (y === null || Math.abs(a.y + 0.4 - y) < r)) f(a, d, (vx, vy, vz) => animals.shove(a, vx, Math.max(vy, 0.9), vz)); } }
+  living(x, z, r, f, y = null) { const { folk, animals } = this.map; for (const p of folk?.all ?? []) { if (p.limbo) continue; const d = nearDistance(p.x - x, p.z - z, r); if (d < r && (y === null || Math.abs(p.y + 0.9 - y) < r)) f(p, d, (vx, vy, vz) => p.shove(vx, vy, vz)); } for (const a of [...(animals?.all ?? [])]) { if (a.limbo) continue; const d = nearDistance(a.x - x, a.z - z, r); if (d < r && (y === null || Math.abs(a.y + 0.4 - y) < r)) f(a, d, (vx, vy, vz) => animals.shove(a, vx, Math.max(vy, 0.9), vz)); } }
   frighten(x, z, reach, power = 1) { this.map.folk?.alarm(x, z, reach, power); this.map.animals?.alarm(x, z, reach, power); }
-  trees(x, z, r, f) { for (const p of [...this.map.trees.close]) { if (p.lies || p.gone) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < r) f(p, d); } }
+  // A falling tree can trigger a new pick, which replaces the close list.
+  // Iteration keeps the original array and therefore the original hit order.
+  trees(x, z, r, f) { for (const p of this.map.trees.close) { if (p.lies || p.gone) continue; const d = nearDistance(p.x - x, p.z - z, r); if (d < r) f(p, d); } }
   // Wears a tree down until it gives.
   hurt(p, dx, dz, n) { if (!p.picture) return false; p.hurt = (p.hurt ?? 0) + n / (p.t.kind === 'spread' ? 6 : Math.max(0.6, p.t.scale / 2.6)); if (p.hurt < 1) return false; return this.timber.snap(p, dx, dz, 1 + n); }
   // A blow felt through the ground: the camera has weight, the phone buzzes.
@@ -79,7 +88,13 @@ export class Powers {
   // Something heavy and fast has run into a house, a tree or a person.
   crash(t, log = null) {
     if ((t.dent ?? 0) > this.t) return; const v = Math.hypot(t.vx, t.vy, t.vz), force = v * Math.sqrt(t.mass) / 95; if (v < 3 || force < 0.35) return; const spots = log ? [log.ball.center, at.copy(log.ball.center).lerp(log.root, 0.5)] : [t];
-    for (const s of spots) for (const h of this.map.places.homes) { if (h.plan === 5 || h.down || Math.hypot(h.lx - s.x, h.lz - s.z) > h.reach + 3 || s.y > h.y + h.tall + 0.8) continue; const c = Math.cos(h.yaw), n = Math.sin(h.yaw), dx = s.x + t.vx * 0.04 - h.lx, dz = s.z + t.vz * 0.04 - h.lz, u = dx * c - dz * n, w = dx * n + dz * c, R = log ? 1.6 : t.size * 0.8; if (h.I.solid.every(([a, b, hu, hv]) => Math.abs(u - a) > hu + R || Math.abs(w - b) > hv + R)) continue; const did = this.ruin.strike(s.x + t.vx * 0.045, s.y, s.z + t.vz * 0.045, log ? 2.4 : 1.1 + t.size * 1.3, clamp(force * (t.hurled > this.t ? 2.6 : 1.6), 0.8, 6), { vx: t.vx * 0.45, vy: t.vy * 0.2, vz: t.vz * 0.45, out: 0.5 }); if (did) { t.dent = this.t + 0.12; this.shock(s.x, s.y, s.z, 0.5, 26); if (!log) this.bodies.steer(t, t.vx * 0.6, t.vy * 0.6, t.vz * 0.6, 1); this.frighten(s.x, s.z, 22, 1); } }
+    for (const s of spots) for (const h of this.map.places.homes) {
+      if (h.plan === 5 || h.down || s.y > h.y + h.tall + 0.8 || nearDistance(h.lx - s.x, h.lz - s.z, h.reach + 3) > h.reach + 3) continue;
+      const c = h.cos, n = h.sin, dx = s.x + t.vx * 0.04 - h.lx, dz = s.z + t.vz * 0.04 - h.lz, u = dx * c - dz * n, w = dx * n + dz * c, R = log ? 1.6 : t.size * 0.8;
+      if (h.I.solid.every(([a, b, hu, hv]) => Math.abs(u - a) > hu + R || Math.abs(w - b) > hv + R)) continue;
+      const did = this.ruin.strike(s.x + t.vx * 0.045, s.y, s.z + t.vz * 0.045, log ? 2.4 : 1.1 + t.size * 1.3, clamp(force * (t.hurled > this.t ? 2.6 : 1.6), 0.8, 6), { vx: t.vx * 0.45, vy: t.vy * 0.2, vz: t.vz * 0.45, out: 0.5 });
+      if (did) { t.dent = this.t + 0.12; this.shock(s.x, s.y, s.z, 0.5, 26); if (!log) this.bodies.steer(t, t.vx * 0.6, t.vy * 0.6, t.vz * 0.6, 1); this.frighten(s.x, s.z, 22, 1); }
+    }
     if (!log && v > 6) this.trees(t.x, t.z, 1.2 + t.size, (p) => { if (p.picture && t.y < p.y + 3 * p.t.scale) { t.dent = this.t + 0.2; this.hurt(p, t.vx, t.vz, force); p.vx += t.vx * 0.4; p.vz += t.vz * 0.4; } });
     if (v > 4) this.living(t.x, t.z, 0.6 + t.size, (p, d, shove) => { if (Math.abs(p.y + 0.8 - t.y) < 1.4 + t.size && (p.struck ?? 0) < this.t) { p.struck = this.t + 0.5; shove(t.vx * 0.5, 2.4, t.vz * 0.5); } });
   }
@@ -102,7 +117,7 @@ export class Powers {
     this.during(life, (age, dt) => {
       const d = 1.6 + age * pace, px = path.x + fx * d, pz = path.z + fz * d, g = map.land.height(px, pz), py = Math.max(g + 0.9, base + 1 + rise * d); if (Math.random() < dt * 40) { const s = rnd(1.8); map.bits.toss(KIND.leaf, 14, { x: px - fz * s, y: g + 0.2, z: pz + fx * s, spread: 0.9, vx: fx * 9, vy: 2.6, vz: fz * 9, wild: 2.4, life: 9 }, true); map.bits.toss(KIND.dust, 4, { x: px - fz * s, y: g + 0.2, z: pz + fx * s, spread: 0.7, vx: fx * 7, vy: 0.8, vz: fz * 7, wild: 1.2, life: 1.5 }); }
       for (const t of this.bodies.things) if (!met.has(t) && t !== this.held?.t && Math.hypot(t.x - px, t.y - py, t.z - pz) < 3 * broad) { met.add(t); const k = Math.min(1.5, 9 / Math.sqrt(t.mass + 6)) * force, go = back ? Math.min(1, (far - d) / 12) : 1; this.bodies.kick(t, fx * 13 * k * go, 3.4 * k, fz * 13 * k * go, 7); }
-      this.living(px, pz, 2.6 * broad, (p, q, shove) => { if (met.has(p)) return; met.add(p); const go = force * (back ? Math.min(1, (far - d) / 14) : 1); shove(fx * 7.5 * go, 3.6 * Math.sqrt(force), fz * 7.5 * go); }, py); this.trees(px, pz, 3.4 * broad, (p) => { if (met.has(p)) return; met.add(p); p.vx += fx * 13 * force; p.vz += fz * 13 * force; const was = p.bare; if (p.picture) { p.bare = Math.min(0.9, p.bare + 0.16); this.timber.shed(p, 90, was); } this.hurt(p, fx, fz, 0.42 * force); }); const near = map.places.homes.find((h) => !met.has(h) && Math.hypot(h.lx - px, h.lz - pz) < 5.2) ?? null; if (near || (this.beat = !this.beat)) { const n = this.ruin.strike(px, near ? near.y + 2.9 : py, pz, (near ? 3.4 : 2.4) * broad, 1.15 * force, { vx: fx * 8, vy: 3.4, vz: fz * 8, out: 0.35, straw: 1.5, most: 90 }); if (near && n) met.add(near); }
+      this.living(px, pz, 2.6 * broad, (p, q, shove) => { if (met.has(p)) return; met.add(p); const go = force * (back ? Math.min(1, (far - d) / 14) : 1); shove(fx * 7.5 * go, 3.6 * Math.sqrt(force), fz * 7.5 * go); }, py); this.trees(px, pz, 3.4 * broad, (p) => { if (met.has(p)) return; met.add(p); p.vx += fx * 13 * force; p.vz += fz * 13 * force; const was = p.bare; if (p.picture) { p.bare = Math.min(0.9, p.bare + 0.16); this.timber.shed(p, 90, was); } this.hurt(p, fx, fz, 0.42 * force); }); const near = map.places.homes.find((h) => !met.has(h) && nearDistance(h.lx - px, h.lz - pz, 5.2) < 5.2) ?? null; if (near || (this.beat = !this.beat)) { const n = this.ruin.strike(px, near ? near.y + 2.9 : py, pz, (near ? 3.4 : 2.4) * broad, 1.15 * force, { vx: fx * 8, vy: 3.4, vz: fz * 8, out: 0.35, straw: 1.5, most: 90 }); if (near && n) met.add(near); }
     }, null, (ox, oz) => { path.x -= ox; path.z -= oz; });
   }
   whirlStart(o, a, kind = 'whirl') { const { map, stage } = this; o.x = a.x; o.z = a.z; o.y = a.sky ? 0 : a.ground; if (a.sky) { o.x = this.me.pos.x + a.d.x * 14; o.z = this.me.pos.z + a.d.z * 14; } o.y = map.land.height(o.x, o.z); o.gust = map.wind.gust({ x: o.x, z: o.z, r: 2.6, swirl: 7, lift: 6, out: -3, life: 1e9, fade: 0.8 }); o.at = { x: o.x, y: o.y, z: o.z }; o.noise = stage.sound?.play('rumble', { at: o.at, gain: 0.5, rate: 1.4, reach: 22 }); stage.sound?.play(['gust1', 'gust3'], { at: o.at, gain: 0.8 }); this.frighten(o.x, o.z, 26, 1); o.veil = this.show.veil(kind === 'spout' ? 'swirl' : kind); o.veil?.set(o.x, o.y, o.z, 2.4); for (let i = 0; i < 12; i++) this.twist(o); }
