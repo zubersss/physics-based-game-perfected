@@ -81,7 +81,7 @@ export const airLight = (P) => {
 // That map only knows round patches half a metre fine. Leaves let the sun
 // through in flecks, so its soft edges are broken up into them.
 let flecks = null;
-const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.171)).depth(1).a.mul(0.62).add(texture(flecks, q.mul(0.043).add(0.37)).depth(1).a.mul(0.38)); return smoothstep(0.34, 0.66, b.add(k.sub(0.5).mul(0.55))); };
+const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.117)).depth(1).a; return smoothstep(0.34, 0.66, b.add(k.sub(0.5).mul(0.55))); };
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
   const t = texture(air.slope, onWindow(positionWorld)), b = (corner ? t.level(0) : t).b, s = mix(1, corner ? b : leafy(b), smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
@@ -122,7 +122,7 @@ const reads = (depth, shadow, at, z, webgpu) => {
 let onChip = false;                                    // set in buildLight: whether this is WebGPU
 const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
   const c = shadowCoord.add(wander(shadow, drift.xy)).toVar(), lit = float(1).toVar();
-  If(within(c), () => { const e = edge(shadow); lit.assign(TAPS.reduce((sum, [x, y]) => sum.add(reads(depthTexture, shadow, c.xy.add(vec2(x, y).mul(e)), c.z, onChip)), float(0)).mul(0.25)); });
+  If(within(c), () => { const e = edge(shadow); const taps = BLOCKY && onChip ? [TAPS[0], TAPS[2]] : TAPS; lit.assign(taps.reduce((sum, [x, y]) => sum.add(reads(depthTexture, shadow, c.xy.add(vec2(x, y).mul(e)), c.z, onChip)), float(0)).div(taps.length)); });      // two blended looks are as soft as four plain ones
   return lit;
 });
 // What is smaller than a hand takes a single look, and works out where to look

@@ -58,7 +58,7 @@ export function groundSkin(V, ground, P) {
     const off = length(P.sub(cameraPosition)).toVar(), main = select(t.greaterThan(0.5), ib, ia).toVar(), wide1 = texture(ground_c, uv.mul(0.143)).depth(main).toVar(), wide2 = texture(ground_c, uv.mul(0.0247).add(0.31)).depth(main).toVar();
     const w1 = smoothstep(9, 46, off).mul(0.62).toVar(), w2 = smoothstep(55, 190, off).mul(0.55).toVar();
     for (const [X, i] of [[A, ia], [B, ib]]) { X.assign(vec4(mix(mix(X.rgb, wide1.rgb, w1.mul(select(i.equal(main), 1, 0.4))), wide2.rgb, w2.mul(select(i.equal(main), 1, 0.4))), X.a)); }
-    const n = mix(texture(ground_n, uv).depth(ia), texture(ground_n, uv).depth(ib), t).toVar();
+    const n = texture(ground_n, uv).depth(main).toVar();
     const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), select(i.equal(int(4)), vec3(1.02, 0.90, 0.76), mix(vec3(0.72, 0.64, 0.56), vec3(1.02, 0.94, 0.88), crag))));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar(), green = a.mul(select(ia.equal(int(0)), 1, 0)).add(b.mul(select(ib.equal(int(0)), 1, 0))).clamp(0, 1), tufts = wide1.a.mul(0.55).add(wide2.a.mul(0.45));
     const gold = smoothstep(0.05, 0.75, sin(P.x.mul(0.6504).add(sin(P.z.mul(0.2454)).mul(1.3))).mul(sin(P.z.mul(0.5031).add(sin(P.x.mul(0.1841)).mul(1.6))))).mul(g.b.mul(0.8).add(0.3));
@@ -68,7 +68,7 @@ export function groundSkin(V, ground, P) {
     const red = lie.b, woods = mix(mix(vec3(0.30, 0.185, 0.055), vec3(0.27, 0.12, 0.04), smoothstep(0.35, 0.6, red)), vec3(0.20, 0.07, 0.035), smoothstep(0.6, 0.85, red)).mul(0.62);
     const afar = mix(mix(mix(vec3(0.10, 0.125, 0.032), vec3(0.23, 0.21, 0.055), lie.g), woods, smoothstep(0.25, 0.8, lie.r).mul(0.62)), vec3(0.27, 0.24, 0.215), crag);
     pick.n.assign(mix(vec4(0.5, 0.5, 0.8, 1), n, near)); pick.wet.assign(wet.mul(near));
-    return vec4(mix(afar.mul(wide2.a.mul(0.9).add(texture(ground_c, P.xz.mul(0.0021)).depth(int(0)).a.mul(0.7)).add(0.22)), c, near), 1);
+    return vec4(mix(afar.mul(wide2.a.mul(1.5).add(0.25)), c, near), 1);
   });
   const c = colour(), nn = pick.n.xy.mul(2).sub(1).mul(0.9); return { colour: c, normal: normalize(base.add(vec3(nn.x, 0, nn.y.negate()))), base, wet: pick.wet, rough: pick.n.z.mul(0.55).add(0.1) };
 }

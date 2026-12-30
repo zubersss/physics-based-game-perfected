@@ -66,7 +66,7 @@ export const wind = {
   // It goes where he looks while he holds it, and wanders by itself afterwards.
   windTwister(o, a0) {
     let w = this.twister; if (!w) { const a = this.onGround(a0, 16), f = this.toward(a), d = clamp(f.l, 6, 22), at = { sky: false, x: this.me.pos.x + f.x * d, z: this.me.pos.z + f.z * d }; at.ground = this.map.land.height(at.x, at.z); w = this.twister = { bend: 1, t: 0.4, pace: 13, left: 1e9, way: Math.atan2(f.x, f.z) }; this.whirlStart(w, at); this.stage.sound?.shake([14, 20, 26]); }
-    w.pace = 13; o.step = () => { w.to = this.within(this.look(), 24); w.left = 14; }; o.step(); o.done = () => { w.to = null; w.pace = 4.5; w.way = Math.atan2(w.x - this.me.pos.x, w.z - this.me.pos.z); };
+    w.pace = 13; o.step = () => { w.to = this.within(this.look(), 24); w.left = 11; }; o.step(); o.done = () => { w.to = null; w.pace = 4.5; w.way = Math.atan2(w.x - this.me.pos.x, w.z - this.me.pos.z); };
   },
   twisting(dt) { const w = this.twister; if (!w) return; w.t += dt; w.left -= dt; if (w.left <= 0 || !this.map.ground.has(w.x, w.z)) { this.twister = null; this.whirlEnd(w); return; } if (!w.to) { w.way += (Math.sin(this.t * 0.7) * 0.5 + Math.sin(this.t * 1.9 + 2) * 0.4) * dt; const x = w.x - this.me.pos.x, z = w.z - this.me.pos.z; if (Math.hypot(x, z) > 45) w.way += clamp(Math.sin(Math.atan2(-x, -z) - w.way), -1, 1) * dt * 1.5; } const to = w.to ?? { x: w.x + Math.sin(w.way) * 6, z: w.z + Math.cos(w.way) * 6 }; this.whirl(w, { sky: false, x: to.x, z: to.z }, dt); this.drink(w, dt); },
   // --- aloft ----------------------------------------------------------------------------------
