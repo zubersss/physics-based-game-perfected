@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, shadow as shadowOf, lightShadowMatrix, If,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, floor, step, shadow as shadowOf, lightShadowMatrix, If,
 } from 'three/tsl';
 import { bent } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
@@ -106,9 +106,19 @@ const breadth = kept((s) => s.camera.right), edge = kept((s) => (s.mapSize.x > 1
 const wander = (shadow, by) => vec3(by.div(breadth(shadow).mul(2)), 0);
 const within = (c) => max(abs(c.x.sub(0.5)), abs(c.y.sub(0.5))).lessThan(0.499).and(c.z.lessThanEqual(1));
 const TAPS = [[0.38, 0.92], [-0.92, 0.38], [-0.38, -0.92], [0.92, -0.38]];
+// On Android three.js does not let the chip blend what a shadow map says, and
+// every edge comes out as a staircase of the map's own dots. So there the four
+// dots round a place are fetched at once and blended here.
+const BLOCKY = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent), wideness = kept((s) => s.mapSize.x);
+const reads = (depth, shadow, at, z, webgpu) => {
+  if (!BLOCKY || !webgpu) return texture(depth, at).compare(z);
+  const n = wideness(shadow), p = at.mul(n).sub(0.5).toVar(), f = fract(p), s = step(z, texture(depth, floor(p).add(1).div(n)).gather(0)).toVar();
+  return mix(mix(s.w, s.z, f.x), mix(s.x, s.y, f.x), f.y);
+};
+let onChip = false;                                    // set in buildLight: whether this is WebGPU
 const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
   const c = shadowCoord.add(wander(shadow, drift.xy)).toVar(), lit = float(1).toVar();
-  If(within(c), () => { const e = edge(shadow); lit.assign(TAPS.reduce((sum, [x, y]) => sum.add(texture(depthTexture, c.xy.add(vec2(x, y).mul(e))).compare(c.z)), float(0)).mul(0.25)); });
+  If(within(c), () => { const e = edge(shadow); lit.assign(TAPS.reduce((sum, [x, y]) => sum.add(reads(depthTexture, shadow, c.xy.add(vec2(x, y).mul(e)), c.z, onChip)), float(0)).mul(0.25)); });
   return lit;
 });
 // What is smaller than a hand takes a single look, and works out where to look
@@ -116,7 +126,10 @@ const softShadow = Fn(({ depthTexture, shadowCoord, shadow }) => {
 const live = (light) => { const none = new THREE.DepthTexture(1, 1); none.compareFunction = THREE.LessEqualCompare; none.minFilter = none.magFilter = THREE.LinearFilter; const t = texture(none); Object.defineProperty(t, 'value', { get: () => light.shadow.map?.depthTexture ?? none, set() {} }); return t; };
 const suns = { sun: null, small: null };
 const placeIn = ({ light }) => lightShadowMatrix(light).mul(vec4(positionWorld.add(vec3(0, light.shadow.normalBias, 0)), 1)).xyz.mul(vec3(1, -1, 1)).add(vec3(0, 1, light.shadow.bias)).add(wander(light.shadow, drifting()));
-const glance = ({ map }, c) => Fn(() => { const lit = float(1).toVar(); If(within(c), () => { lit.assign(map.sample(c.xy).compare(c.z)); }); return lit; })();
+const glance = ({ map, light }, c) => Fn(() => { const lit = float(1).toVar(); If(within(c), () => {
+  if (!BLOCKY) lit.assign(map.sample(c.xy).compare(c.z));
+  else { const n = wideness(light.shadow), p = c.xy.mul(n).sub(0.5).toVar(), f = fract(p), s = step(c.z, map.sample(floor(p).add(1).div(n)).gather(0)).toVar(); lit.assign(mix(mix(s.w, s.z, f.x), mix(s.x, s.y, f.x), f.y)); }
+}); return lit; })();
 
 // Everything far away melts into the same violet air the painting has.
 export const hazeColour = (dir) => {
@@ -207,7 +220,7 @@ export const shaped = (now, before = null) => Fn(() => { const p = vec3(now).toV
 export const flip = (n) => n.mul(faceDirection);
 
 export function buildLight(stage, sheet) {
-  let gather = null; drift = varying(vec3(drifting(), hillShade()));      // gather: fills the shadow box, see shadows.js
+  let gather = null; onChip = stage.webgpu; drift = varying(vec3(drifting(), hillShade()));      // gather: fills the shadow box, see shadows.js
   const { scene } = stage;
   scene.backgroundNode = Fn(() => {
     const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
