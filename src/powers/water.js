@@ -26,7 +26,7 @@ export const water = {
     o.step = (dt, a) => { S.a = a; S.led = this.t; }; o.done = () => { if (this.serpent === S && !S.over) { S.dive = this.onGround(this.look(true), 24); S.diving = 0; this.act({ clip: 'pour', hand: 'B', rate: 1.5, lead: 0.16 }); } };
   },
   winding(dt) {
-    const S = this.serpent; if (!S) return; const { map } = this; S.t += dt; S.r += ((S.dive ? 0.78 : S.who ? 0.36 : 0.46 + Math.min(0.2, S.t * 0.08)) - S.r) * Math.min(1, dt * 4); let tx, ty, tz, v = 15;
+    const S = this.serpent; if (!S) return; const { map } = this; S.t += dt; S.r += ((S.dive ? 0.95 : S.who ? 0.42 : 0.56 + Math.min(0.24, S.t * 0.10)) - S.r) * Math.min(1, dt * 4); let tx, ty, tz, v = 15;
     if (S.dive) { S.diving += dt; ({ x: tx, z: tz } = S.dive); ty = S.dive.what ? S.dive.y : this.floor(tx, tz); v = 27; } else {
       // Near what he looks at it winds round it; under the open sky it plays about before him.
       const a = this.onGround(S.a ?? this.look(), 17), R = a.what?.kind === 'house' ? 5.5 : a.what?.kind === 'tree' ? 1.9 : this.living1(a) ? 1.9 : 3.3, g = this.floor(a.x, a.z), lift = (S.a?.sky ? 4 + S.a.d.y * 16 : a.what?.kind === 'house' ? 3.4 : 1.25) + Math.sin(S.t * 1.7) * 0.8, dx = S.x - a.x, dz = S.z - a.z, d = Math.hypot(dx, dz) || 1, turn = Math.atan2(dx, dz) + (d < R * 2.4 ? 1.15 : 0.35), who = this.living1(a); if (who !== S.who) { S.who = who; S.round = 0; S.spot = who && [who.x, who.z]; } if (who) { S.round += dt; a.x = S.spot[0]; a.z = S.spot[1]; } tx = a.x + Math.sin(turn) * R; tz = a.z + Math.cos(turn) * R; ty = g + Math.max(0.6, who ? 1.7 + Math.sin(S.t * 1.9) * 1.35 : lift);
