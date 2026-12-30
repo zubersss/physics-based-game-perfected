@@ -5,7 +5,7 @@
 // the glass, so the whole world moves as one piece. Shadows, light and all
 // that the powers reckon with keep to the land as it really lies.
 import { NodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu';
-import { Fn, If, uniform, vec2, vec3, vec4, dot, sin, cos, clamp, max, min, length, select, sub, positionLocal, positionPrevious, modelWorldMatrix, modelViewMatrix, cameraViewMatrix, velocity, varying } from 'three/tsl';
+import { Fn, If, uniform, vec2, vec3, vec4, dot, sin, cos, clamp, max, min, length, select, sub, positionLocal, positionPrevious, modelWorldMatrix, modelViewMatrix, cameraViewMatrix, velocity, varying, smoothstep } from 'three/tsl';
 
 const FLAT = 9, CURVE = 1 / 95;                  // metres that stay level past the seam; how tightly the rest rolls up
 // a: his place (x, ground, z) and whether anything is bent. b: which way, how
@@ -14,12 +14,16 @@ const FLAT = 9, CURVE = 1 / 95;                  // metres that stay level past 
 // goes, and how far round the rest has curled.
 const four = () => uniform(new Vector4()), sheet = () => ({ a: four(), b: four(), c: four() }), now = sheet(), was = sheet(), aim = { way: uniform(new Vector2()), rim: uniform(new Vector4(0, 0, 1e9, 0)) };
 
-const through = (u, p, stays = null) => Fn(() => {
+// Trees and houses are not cloth: in the crease each keeps its shape and goes
+// where the ground under its foot goes. `foot` says where that is.
+const through = (u, p, stays = null, foot = null) => Fn(() => {
   const P = vec3(p).toVar();
   If(u.a.w.greaterThan(0.5), () => {
-    const d = P.xz.sub(u.a.xz).toVar(), s = dot(d, u.b.xy).toVar(), past = s.sub(u.b.z).toVar();
-    If(stays ? past.greaterThan(0).and(stays.not()) : past.greaterThan(0), () => {
-      const long = u.b.w.add(u.c.x).max(1e-3), k = clamp(past.div(long)), over = max(past.sub(long), 0).toVar(), rise = max(over.sub(FLAT), 0), turn = min(rise.mul(CURVE), u.c.w).toVar(), on = max(rise.sub(u.c.w.div(CURVE)), 0), S = sin(turn).toVar(), C = cos(turn).toVar();
+    const d = P.xz.sub(u.a.xz).toVar(), s = dot(d, u.b.xy).toVar(), past = s.sub(u.b.z).toVar(), stood = foot ? dot(foot.xz.sub(u.a.xz), u.b.xy).sub(u.b.z).toVar() : past;
+    If(stays ? stood.greaterThan(0).and(stays.not()) : stood.greaterThan(0), () => {
+      // What stands in the crease is swallowed by it as it shuts.
+      if (foot) { const all = u.b.w.add(u.c.x).max(1e-3), deep = clamp(stood.div(all)), shut = smoothstep(0.15, 0.85, u.c.x.div(all)).mul(smoothstep(0, 0.10, min(deep, deep.oneMinus()))), keep = shut.oneMinus().toVar(); P.assign(foot.add(P.sub(foot).mul(keep))); d.assign(P.xz.sub(u.a.xz)); s.assign(dot(d, u.b.xy)); past.assign(s.sub(u.b.z)); }
+      const long = u.b.w.add(u.c.x).max(1e-3).toVar(), k = clamp(stood.div(long)), within = stood.lessThan(long), over = (foot ? select(within, past.sub(stood), past.sub(long)) : max(past.sub(long), 0)).toVar(), rise = max(over.sub(FLAT), 0), turn = min(rise.mul(CURVE), u.c.w).toVar(), on = max(rise.sub(u.c.w.div(CURVE)), 0), S = sin(turn).toVar(), C = cos(turn).toVar();
       const h = P.y.sub(u.c.y.mul(k)).sub(u.c.z.mul(sin(k.mul(Math.PI)))).sub(u.a.y).toVar(), run = min(over, FLAT).add(S.div(CURVE)).add(on.mul(C)), up = C.oneMinus().div(CURVE).add(on.mul(S));
       P.xz.addAssign(u.b.xy.mul(u.b.z.add(u.b.w.mul(k)).add(run).sub(h.mul(S)).sub(s))); P.y.assign(u.a.y.add(up).add(h.mul(C)));
     });
@@ -27,8 +31,8 @@ const through = (u, p, stays = null) => Fn(() => {
   return P;
 })();
 // Where the eye finds a place, now and a frame ago.
-export const bent = (P, stays) => through(now, P, stays);
-const bentBefore = (P, stays) => through(was, P, stays);
+export const bent = (P, stays, foot) => through(now, P, stays, foot);
+const bentBefore = (P, stays, foot) => through(was, P, stays, foot);
 // Whether something stands where he does: he himself is never bent.
 export const atHim = (at) => length(at.xz.sub(now.a.xz)).lessThan(0.5);
 // The ground is laid out from the eye, so it asks the other way round: which
@@ -40,13 +44,13 @@ export const closed = (xz) => { const past = dot(xz.sub(aim.rim.xy), aim.way).gr
 // Every material puts its corners on the glass through the bend.
 NodeMaterial.prototype.setupPositionView = function (builder) {
   if (builder.camera.isOrthographicCamera) return modelViewMatrix.mul(positionLocal).xyz;
-  return cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, this.stays?.()), 1)).xyz;
+  return cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, this.stays?.(), this.foot?.()), 1)).xyz;
 };
 // How far each point has moved since the last picture. Worked out at the corners
 // and only passed on between them: a point of grass costs a third less so.
 velocity.constructor.prototype.setup = function (builder) {
-  const stays = builder.material?.stays?.();
-  const here = varying(this.currentProjectionMatrix.mul(cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, stays), 1)))), before = varying(this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(bentBefore(this.previousModelWorldMatrix.mul(vec4(positionPrevious, 1)).xyz, stays), 1))));
+  const stays = builder.material?.stays?.(), foot = builder.material?.foot?.();
+  const here = varying(this.currentProjectionMatrix.mul(cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, stays, foot), 1)))), before = varying(this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(bentBefore(this.previousModelWorldMatrix.mul(vec4(positionPrevious, 1)).xyz, stays, foot), 1))));
   return sub(here.xy.div(here.w), before.xy.div(before.w));
 };
 
