@@ -55,7 +55,7 @@ export class Magus {
     this.tip ??= { l: 0, lV: 0, p: 0, pV: 0 }; spring(this.tip, 'l', 'lV', clamp(-side * 0.012, -0.17, 0.17), 0.11, dt); spring(this.tip, 'p', 'pV', clamp(fwd * 0.011, -0.13, 0.12) + up * (vel.x * sf + vel.z * cf) / SOAR * 0.55, up ? 0.22 : 0.10, dt); pose.lean = this.tip.l; pose.pitch = this.tip.p;
     const wring = casting ? clamp(turn(spell - this.face), -1.35, 1.35) : 0; this.wring ??= { a: 0, v: 0 }; spring(this.wring, 'a', 'v', wring, 0.07, dt); pose.twist = this.wring.a;
     const lx = clamp(turn(this.yaw + Math.PI - this.face - pose.twist), -1.2, 1.2), ly = clamp(-this.pitch, -0.6, 0.6); pose.look[0] += (lx * (going > 0.3 && !this.casting ? 0.35 : 0.9) - pose.look[0]) * ease(dt, 7); pose.look[1] += (ly * 0.8 - pose.look[1]) * ease(dt, 7);
-    map.wind.at(pos.x, pos.z, this.wind, 1.2); if (up) this.wind[1] += 6 * up; map.wind.body(pos.x, pos.y, pos.z, 0.42, vel.x, vel.z);
+    map.wind.at(pos.x, pos.z, this.wind, 1.2); if (up) this.wind[1] = Math.min(this.wind[1], 2.5) + 1.4 * up; map.wind.body(pos.x, pos.y, pos.z, 0.42, vel.x, vel.z);
     pose.update(dt, up > 0.05 ? this.air : this.ground, this.wind); this.place(dt);
     if (pose.fell) { const w = map.stream.surface(pos.x, pos.z), at = { x: pos.x, y: pos.y, z: pos.z }, deep = w !== null && w > pos.y + 0.05; this.stage.sound?.step(deep ? 'water' : map.land.crag(pos.x, pos.z) > 0.3 ? 'stone' : map.land.litter(pos.x, pos.z) > 0.25 ? 'leaves' : 'grass', Math.min(1, going / 5), at); if (deep) map.bits.toss(KIND.spray, Math.round(5 + going * 6), { x: pos.x, y: w + 0.03, z: pos.z, spread: 0.18, vx: vel.x * 0.4, vy: 0.9 + going * 0.35, vz: vel.z * 0.4, wild: 0.7, life: 0.7 }); pose.fell = 0; }
   }

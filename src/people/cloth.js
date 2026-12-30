@@ -19,6 +19,7 @@ export class Loose {
     // Neighbours hold together sideways; pleats give when a stride needs room.
     for (const [k, give] of [['skirt', 1.32], ['cloak', 1.35]]) (group[k] ?? []).forEach((a, i, all) => { const b = all[i + 1] ?? (a.loop ? all[0] : null); if (b) for (let r = 1; r < a.n; r++) this.link(a.first + r, b.first + r, 0.55, give); });
     const mid = B.joint[at.neck]; for (const n of this.nodes) if (n.kind === 'cloak') { const a = Math.atan2(n.r[0] - mid[0], mid[2] - n.r[2]) * TURN; n.fx = Math.sin(a); n.fz = -Math.cos(a); }
+    for (const k of ['cloak', 'skirt']) { const L = this.nodes.filter((n) => n.kind === k), top = Math.max(...L.map((n) => n.r[1])); for (const n of L) if (!n.hold) n.rise = 0.02 + (top - n.r[1]) * (k === 'cloak' ? 0.58 : 0.34); }
     this.ring = group.skirt?.[0].loop ? group.skirt : null; this.cloak = this.nodes.filter((n) => n.kind === 'cloak' && !n.hold); this.hem = new Float64Array(this.ring ? this.ring.length * 4 : 0); this.way = new Float64Array(this.ring ? this.ring.length * 2 : 0);
     // Points down the inside of each leg: joint, joint, how far between, how thick.
     this.legs = ['L', 'R'].flatMap((s) => [['thigh', 'shin', 0.35, 0.105], ['thigh', 'shin', 0.7, 0.095], ['thigh', 'shin', 1, 0.085], ['shin', 'foot', 0.33, 0.085], ['shin', 'foot', 0.67, 0.075], ['shin', 'foot', 1, 0.075]].map(([a, b, t, r]) => ({ a: at[a + s] * 3, b: at[b + s] * 3, t, r: r * (B.leg / 0.856) ** 0.7, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0 })));
@@ -45,6 +46,8 @@ export class Loose {
         const tx = n.sx + (n.tx - n.sx) * t, ty = n.sy + (n.ty - n.sy) * t, tz = n.sz + (n.tz - n.sz) * t; n.ox = n.x; n.oy = n.y; n.oz = n.z; if (n.hold) { n.x = tx; n.y = ty; n.z = tz; if (n.tie) for (const b of this.arms) this.behind(n, p, b, PAD); continue; }
         const ax = wind[0] - n.vx, ay = wind[1] - n.vy, az = wind[2] - n.vz, fast = Math.hypot(ax, ay, az), k = n.air * Math.min(fast, 9) * (1 + 0.32 * Math.sin(pose.time * 6.1 + n.r[0] * 9 + n.row * 1.3) * Math.min(1, fast / 5)), keep = Math.exp(-n.calm * D);
         n.vx += (ax * k + (tx - n.x) * n.pull) * D; n.vy += (ay * k - 9.8 + (ty - n.y) * n.pull) * D; n.vz += (az * k + (tz - n.z) * n.pull) * D; n.vx = bx + (n.vx - bx) * keep; n.vy = by + (n.vy - by) * keep; n.vz = bz + (n.vz - bz) * keep; n.x += n.vx * D; n.y += n.vy * D; n.z += n.vz * D;
+        // Wind from below fills a cloak and a robe; it never turns them inside out over his head.
+        if (n.rise && n.y > ty + n.rise) { n.y = ty + n.rise; if (n.vy > by) n.vy = by; }
       }
       for (let k = 0; k < 4; k++) {
         for (const { a, b, min, max } of links) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, L = Math.sqrt(x * x + y * y + z * z) || 1e-6, want = L > max ? max : L < min ? min : 0; if (!want) continue; const e = (L - want) / L, wa = a.hold ? 0 : b.hold ? 1 : 0.5, wb = b.hold ? 0 : a.hold ? 1 : 0.5; a.x += x * e * wa; a.y += y * e * wa; a.z += z * e * wa; b.x -= x * e * wb; b.y -= y * e * wb; b.z -= z * e * wb; }
