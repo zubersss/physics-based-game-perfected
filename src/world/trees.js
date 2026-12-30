@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, texture, userData, positionWorld, positionGeometry, vec2, vec3, vec4, float, int, normalize, cross, dot, mix, smoothstep, clamp, max, varying, modelWorldMatrix, step, select, floor, cameraPosition, atan, sin, cos, abs, fract, uniform, positionLocal, uniformArray, length,
 } from 'three/tsl';
-import { surface, bump, flip, day, placed, airLight, lens, finer } from './light.js';
+import { surface, bump, flip, day, placed, airLight, lens, finer, groundHeight, inReach, hazeNode } from './light.js';
 import { bend, closed } from './bend.js';
 import { detail } from '../engine/detail.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
@@ -159,6 +159,13 @@ export function buildTrees(stage, V, ground, wind) {
   const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(lifted(fq.y).mul(Aw));
   farMat.positionNode = placed(stands(wind.time), stands(wind.was)); farMat.foot = () => A.xyz;
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.renderOrder = 5; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
+  // Past the baked shade each of them still darkens the ground it stands on,
+  // to the side the sun leaves it. One soft ragged patch each.
+  const lean2 = day.toSun.xz.negate().div(day.toSun.y.max(0.3)).mul(0.42), flatQ = vec2(fq.x.mul(2), fq.y.mul(2).sub(1)), under = A.xz.add(lean2.mul(Aw)).add(flatQ.mul(Aw.mul(0.46))), spread2 = varying(vec4(flatQ, A.x.mul(0.37).add(A.z.mul(0.61)), inReach(vec3(under.x, 0, under.y)).oneMinus().mul(smoothstep(1500, 700, away0)).mul(1)));
+  const shadeMat = new THREE.NodeMaterial(); shadeMat.transparent = true; shadeMat.depthWrite = false; shadeMat.lights = false; shadeMat.fog = false; shadeMat.side = THREE.DoubleSide; shadeMat.premultipliedAlpha = true; shadeMat.blending = THREE.CustomBlending; shadeMat.blendSrc = THREE.OneFactor; shadeMat.blendDst = THREE.OneMinusSrcAlphaFactor; shadeMat.colorNode = vec4(0, 0, 0, 1);
+  shadeMat.outputNode = Fn(() => { const p = spread2.xy, r = length(p), rag = sin(p.x.mul(5.3).add(spread2.z)).mul(sin(p.y.mul(6.1).sub(spread2.z.mul(1.7)))).mul(0.20).add(sin(p.x.mul(13).add(p.y.mul(9)).add(spread2.z)).mul(0.07)); return vec4(0, 0, 0, smoothstep(0.95, 0.35, r.add(rag)).mul(0.58).mul(spread2.w).mul(varying(hazeNode().a).oneMinus())); })();
+  shadeMat.positionNode = placed(vec3(under.x, groundHeight(vec3(under.x, 0, under.y)).add(Aw.mul(0.03)).add(0.15), under.y)); shadeMat.polygonOffset = true; shadeMat.polygonOffsetFactor = -2; shadeMat.polygonOffsetUnits = -8;
+  const shades = new THREE.Mesh(fg, shadeMat); shades.frustumCulled = false; shades.matrixAutoUpdate = false; shades.renderOrder = 1; shades.name = 'far shade'; stage.scene.add(shades);
 
   return {
     pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; }, extra, all: () => (extra.length ? [...plants, ...extra] : plants),

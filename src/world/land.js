@@ -55,7 +55,8 @@ export function groundSkin(V, ground, P) {
     const ha = A.a.mul(0.45).add(a), hb = B.a.mul(0.45).add(b), t = clamp(hb.sub(ha).div(0.2).mul(0.5).add(0.5)).toVar();
     // A few steps off, the scans blur into one flat tone. The same ground, read
     // seven times as large and again forty times, keeps its grain at any distance.
-    const off = length(P.sub(cameraPosition)).toVar(), main = select(t.greaterThan(0.5), ib, ia).toVar(), wide1 = texture(ground_c, uv.mul(0.143)).depth(main).toVar(), wide2 = texture(ground_c, uv.mul(0.0247).add(0.31)).depth(main).toVar();
+    // These are laid on at a slant, so that a cliff does not smear them.
+    const off = length(P.sub(cameraPosition)).toVar(), main = select(t.greaterThan(0.5), ib, ia).toVar(), slant = P.xz.add(vec2(0.71, 0.53).mul(P.y)).mul(213 / 512), wide1 = texture(ground_c, slant.mul(0.143)).depth(main).toVar(), wide2 = texture(ground_c, slant.mul(0.0247).add(0.31)).depth(main).toVar();
     const w1 = smoothstep(9, 46, off).mul(0.62).toVar(), w2 = smoothstep(55, 190, off).mul(0.55).toVar();
     for (const [X, i] of [[A, ia], [B, ib]]) { X.assign(vec4(mix(mix(X.rgb, wide1.rgb, w1.mul(select(i.equal(main), 1, 0.4))), wide2.rgb, w2.mul(select(i.equal(main), 1, 0.4))), X.a)); }
     const n = texture(ground_n, uv).depth(main).toVar();
@@ -66,7 +67,7 @@ export function groundSkin(V, ground, P) {
     c.mulAssign(wet.mul(0.5).oneMinus());
     // Farther off: meadow, the floor of the woods, or bare rock.
     const red = lie.b, woods = mix(mix(vec3(0.30, 0.185, 0.055), vec3(0.27, 0.12, 0.04), smoothstep(0.35, 0.6, red)), vec3(0.20, 0.07, 0.035), smoothstep(0.6, 0.85, red)).mul(0.62);
-    const afar = mix(mix(mix(vec3(0.10, 0.125, 0.032), vec3(0.23, 0.21, 0.055), lie.g), woods, smoothstep(0.25, 0.8, lie.r).mul(0.62)), vec3(0.27, 0.24, 0.215), crag);
+    const afar = mix(mix(mix(vec3(0.075, 0.120, 0.028), vec3(0.185, 0.205, 0.050), lie.g), woods, smoothstep(0.25, 0.8, lie.r).mul(0.48)), vec3(0.27, 0.24, 0.215), crag);
     pick.n.assign(mix(vec4(0.5, 0.5, 0.8, 1), n, near)); pick.wet.assign(wet.mul(near));
     return vec4(mix(afar.mul(wide2.a.mul(1.5).add(0.25)), c, near), 1);
   });
