@@ -3,7 +3,7 @@
 // bones are now and were a frame ago, and the dyes they wear.
 import { Rows } from '../engine/rows.js';
 import * as THREE from 'three/webgpu';
-import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, select } from 'three/tsl';
+import { attribute, texture, textureLoad, ivec2, int, vec3, vec4, normalize, varying, dot, mix, clamp, pow, positionWorld, positionGeometry, cameraPosition, select, smoothstep } from 'three/tsl';
 import { KTX2Loader } from '../engine/ktx2.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING, finer } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
@@ -37,7 +37,8 @@ export class People {
     const lines = (t) => { const j = [J.x, J.y, J.z, J.w].map((v) => int(v).mul(3)), w = [W.x, W.y, W.z, W.w]; return [0, 1, 2].map((r) => j.reduce((a, b, i) => { const v = textureLoad(t, ivec2(b.add(r).mod(TURNS), row.add(b.add(r).div(TURNS)))).mul(w[i]); return a ? a.add(v) : v; }, null).toVar()); };
     // Which side of the cloth is seen is told by its smooth shape, not by each
     // triangle, or the edge of a fold shows every one of them.
-    const at = (m) => vec3(...m.map((r) => dot(r, vec4(positionGeometry, 1)))), now = lines(this.now), n0 = normalize(varying(vec3(...now.map((r) => dot(r.xyz, n4.xyz))))), N = n0.mul(select(dot(n0, cameraPosition.sub(positionWorld)).lessThan(0), -1, 1)), dye = varying(textureLoad(this.dyes, ivec2(int(kind.y), row)).rgb), open = varying(n4.w);
+    const over = select(kind.y.floor().equal(8), smoothstep(0.88, 0.60, positionGeometry.y).mul(0.034).add(smoothstep(1, 0.9, positionGeometry.y).mul(0.006)), 0), shaped_ = positionGeometry.add(n4.xyz.mul(over));      // an apron hangs clear of the skirt beneath it
+    const at = (m) => vec3(...m.map((r) => dot(r, vec4(shaped_, 1)))), now = lines(this.now), n0 = normalize(varying(vec3(...now.map((r) => dot(r.xyz, n4.xyz))))), N = n0.mul(select(dot(n0, cameraPosition.sub(positionWorld)).lessThan(0), -1, 1)), dye = varying(textureLoad(this.dyes, ivec2(int(kind.y), row)).rgb), open = varying(n4.w);
     const c = texture(this.c, uv).depth(s).bias(finer(-0.4)), d = texture(this.n, uv).depth(s), is = (a, b = a) => select(sheet.greaterThan(a - 0.5).and(sheet.lessThan(b + 0.5)), 1, 0), skin = is(0, 3), hair = is(4), eye = is(5).mul(select(uv.y.lessThan(0.5), 1, 0)), velvet = is(6), silk = is(7).add(is(11, 12));
     const n = bump(N, uv, d.xy, skin.mul(0.55).add(hair.mul(0.6)).add(is(5, 13).mul(0.9)).sub(eye.mul(0.9))), V = normalize(cameraPosition.sub(positionWorld)), rim = clamp(dot(n, V)).oneMinus(), ao = open.mul(0.85).add(0.15);
     // Velvet is dark face on and glows at its edges, where the pile stands up; silk shines; skin lets a little red light through.
