@@ -5,7 +5,7 @@
 // the glass, so the whole world moves as one piece. Shadows, light and all
 // that the powers reckon with keep to the land as it really lies.
 import { NodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu';
-import { Fn, If, uniform, vec2, vec3, vec4, dot, sin, cos, clamp, max, min, length, select, sub, positionLocal, positionPrevious, modelWorldMatrix, modelViewMatrix, cameraViewMatrix, velocity } from 'three/tsl';
+import { Fn, If, uniform, vec2, vec3, vec4, dot, sin, cos, clamp, max, min, length, select, sub, positionLocal, positionPrevious, modelWorldMatrix, modelViewMatrix, cameraViewMatrix, velocity, varying } from 'three/tsl';
 
 const FLAT = 9, CURVE = 1 / 95;                  // metres that stay level past the seam; how tightly the rest rolls up
 // a: his place (x, ground, z) and whether anything is bent. b: which way, how
@@ -42,9 +42,11 @@ NodeMaterial.prototype.setupPositionView = function (builder) {
   if (builder.camera.isOrthographicCamera) return modelViewMatrix.mul(positionLocal).xyz;
   return cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, this.stays?.()), 1)).xyz;
 };
+// How far each point has moved since the last picture. Worked out at the corners
+// and only passed on between them: a point of grass costs a third less so.
 velocity.constructor.prototype.setup = function (builder) {
   const stays = builder.material?.stays?.();
-  const here = this.currentProjectionMatrix.mul(cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, stays), 1))), before = this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(bentBefore(this.previousModelWorldMatrix.mul(vec4(positionPrevious, 1)).xyz, stays), 1)));
+  const here = varying(this.currentProjectionMatrix.mul(cameraViewMatrix.mul(vec4(bent(modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz, stays), 1)))), before = varying(this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(vec4(bentBefore(this.previousModelWorldMatrix.mul(vec4(positionPrevious, 1)).xyz, stays), 1))));
   return sub(here.xy.div(here.w), before.xy.div(before.w));
 };
 

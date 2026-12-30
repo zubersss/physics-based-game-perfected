@@ -161,18 +161,19 @@ export class Stage {
       rgb = rgb.add(vec3(1.0, 0.72, 0.42).mul(rays.getTextureNode().r).mul(0.55));
     }
 
-    let bright = null;
-    if (this.glow) rgb = rgb.add(this.glow.at(uv()).mul(0.12));
+    let bright = null, halo = null;                             // the shine round what is bright: at night it is laid on last, so lamps keep their gold
+    if (this.glow) { halo = this.glow.at(uv()).mul(0.12).toVar(); rgb = rgb.add(halo.mul(this.moonlit.oneMinus())); }
     else { bright = bloom(vec4(unfold(upscaled.getTextureNode().rgb), 1), 0.12, 0.65, 1.0); bright.setResolutionScale?.(0.25); rgb = rgb.add(bright.rgb); }
 
     // Film finish: cool shadows, warm lights, a curve that keeps strong autumn
     // colour strong (the stock ones bleach it), soft corner falloff.
-    rgb = rgb.mul(this.exposure); if (this.eye) rgb = rgb.mul(this.eye.at(uv(), this.exposure));
+    const open = this.eye ? this.exposure.mul(this.eye.at(uv(), this.exposure)).toVar() : this.exposure; rgb = rgb.mul(open);
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb).toVar();
     // By moonlight colour goes, but not by candlelight: what a window or a fire lights stays warm.
     const candle = smoothstep(1.5, 3.2, rgb.r.div(rgb.b.max(1e-3))).mul(smoothstep(0.06, 0.30, l));
     rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86).mul(candle.mul(0.85).oneMinus()));
+    if (halo) rgb = rgb.add(halo.mul(open).mul(this.moonlit).mul(vec3(1.7, 1.0, 0.45)));
     rgb = mix(vec3(l).mul(this.wash), rgb, this.tone).max(0);           // the colour drains when time stands still
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
     // Painters never use black. The deepest shade is lifted and turns a little
