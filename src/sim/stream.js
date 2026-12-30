@@ -63,6 +63,7 @@ export class Stream {
       Loop({ start: 0, end: this.wind.nBody, type: 'int' }, ({ i }) => { const b = this.wind.b0.node.element(i), m = this.wind.b1.node.element(i), d = P.sub(b.xz), w = exp(dot(d, d).div(b.w.mul(b.w).mul(0.35)).negate()).mul(smoothstep(0.1, -0.15, b.y.sub(level))), go = length(m.xy); v.addAssign(dot(d.div(max(length(d), 0.05)), m.xy).mul(0.9).sub(m.z.mul(-0.6)).mul(w).mul(dt).mul(9)); foam.addAssign(w.mul(go).mul(dt).mul(1.1)); });
       Loop({ start: 0, end: this.nDrop, type: 'int' }, ({ i }) => { const a = this.d0.node.element(i), d = P.sub(a.xy).div(a.z), q = dot(d, d), w = exp(q.negate()); v.addAssign(a.w.mul(w).mul(q.mul(1.4).oneMinus())); foam.addAssign(this.d1.node.element(i).x.mul(w)); });
       v.mulAssign(exp(dt.mul(-0.9))); h.addAssign(v.mul(dt)); h.mulAssign(exp(dt.mul(-0.55))); foam.addAssign(f.w.mul(0.75).add(smoothstep(0.35, 0.9, v.abs()).mul(1.2)).mul(quick.mul(0.8).add(0.2)).mul(dt)); foam.mulAssign(exp(dt.mul(-0.75)));
+      const beside = sum.mul(0.25); h.assign(clamp(h, beside.sub(0.09), beside.add(0.07)));      // water never stands in a point
       return vec4(clamp(h, -1.2, 1.2).mul(water), clamp(v, -6, 6).mul(water), clamp(foam, 0, 1).mul(water), water).mul(vec4(inside, inside, inside, 1));
     });
   }

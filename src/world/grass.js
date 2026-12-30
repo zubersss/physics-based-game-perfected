@@ -32,7 +32,7 @@ export function buildGrass(stage, V, land, wind, ground) {
   // Each card is cut close around its plant (measured from the pictures), so
   // little time goes on drawing empty air.
   const cut = uniformArray(TRIM.flatMap(([top, ...rows]) => rows.map(([l, r], i) => new THREE.Vector4(l, r, 0.12 + (top - 0.12) * i / 3, 0))), 'vec4');
-  const [A, K] = field.read(), c = cos(A.w), s = sin(A.w), cell = K.y, shrunk = lens.loops.reduce((k, l) => { const d = length(A.xz.sub(l.xy)).div(l.z.max(0.01)); return k.mul(select(d.lessThan(1), d.mul(d).oneMinus().mul(0.55), 1)); }, float(1)), size = K.x.mul(shrunk);
+  const [A, K] = field.read(), c = cos(A.w), s = sin(A.w), cell = K.y, shrunk = lens.loops.reduce((k, l) => { const d = length(A.xz.sub(l.xy)).div(l.z.max(0.01)); return k.mul(select(d.lessThan(1), d.mul(d).oneMinus().mul(0.55), 1)); }, float(1)), size = K.x.mul(shrunk).mul(smoothstep(0.45, 1.25, length(A.xz.sub(lens.eye.xz))));      // what the eye would stand in lies down
   const edge = cut.element(int(cell).mul(4).add(int(positionGeometry.z))), q = vec2(select(positionGeometry.x.lessThan(0), edge.x, edge.y), edge.z);
   const uv = varying(vec2(cell.mod(2).add(0.5).add(q.x.mul(0.99)).div(2), floor(cell.div(2)).add(1).sub(q.y.mul(0.985).add(0.008)).div(4))), high = varying(q.y);
   const pic = texture(V.tex.plants_c, uv).bias(finer(-0.7));

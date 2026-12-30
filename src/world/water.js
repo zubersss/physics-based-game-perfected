@@ -50,7 +50,7 @@ export function buildWater(stage, V, ground, wind, stream) {
       const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = day.skyLight.mul(vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
       const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());
       // White water where it falls.
-      const churn = c1.z.mul(0.55).add(c2.z.mul(0.45)), foam = max(smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85), smoothstep(churn.mul(0.9).add(0.02), churn.mul(0.9).add(0.42), wave.z.mul(live)).mul(0.8));
+      const churn = c1.z.mul(0.55).add(c2.z.mul(0.45)), foam = max(smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85), smoothstep(churn.mul(1.15).add(0.02), churn.mul(1.15).add(0.46), wave.z.mul(live)).mul(0.86));
       // The sun breaks into sparks on the ripples that happen to face it.
       const spark = normalize(vec3(tilt.x.mul(1.9), 1, tilt.y.mul(1.9))), glint = pow(clamp(dot(Vd.negate().reflect(spark), day.toSun)), 90).mul(churnless(c2.z)).mul(1.1).mul(ice.oneMinus());
       const lit = day.skyLight.mul(0.55).add(day.sun.mul(0.10));
@@ -59,7 +59,7 @@ export function buildWater(stage, V, ground, wind, stream) {
       // Far water lies over coarse ground that cannot hide its edge, so the bank is
       // drawn in here: ragged, and wet mud where it thins out.
       const rag = texture(V.tex.ripples, P.xz.mul(0.037)).z.mul(1.5).add(texture(V.tex.ripples, P.xz.mul(0.0093)).z.mul(2.2)), inside = span.y.sub(abs(span.x)).sub(rag.mul(0.9)).sub(0.4), shore = mix(smoothstep(0.05, -0.03, bed), smoothstep(0, 0.7, inside), raised), wet = shore.mul(mix(1, smoothstep(0.2, 1.7, inside).mul(0.45).add(0.55), raised));
-      return vec4(mix(mix(mix(shine.mul(fresnel).add(body).mul(wet).add(day.sun.mul(glint)), lit, foam), sheet, ice), air.rgb.mul(cover), air.a).mul(shore), cover.mul(shore));
+      return vec4(mix(mix(mix(shine.mul(fresnel).add(body).mul(wet).add(day.sun.mul(glint)), lit.mul(churn.mul(churn).mul(1.2).add(0.55)), foam), sheet, ice), air.rgb.mul(cover), air.a).mul(shore), cover.mul(shore));
     })();
     // Past the fine ground the coarse one stands a little higher, so the far
     // water is raised to stay in sight.
