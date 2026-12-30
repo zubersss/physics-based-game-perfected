@@ -62,11 +62,11 @@ export function groundSkin(V, ground, P) {
     const tint = (i) => select(i.equal(int(0)), mix(vec3(0.46, 0.68, 0.60), vec3(1.0, 1.03, 0.84), smoothstep(0.25, 0.8, g.b)), select(i.equal(int(1)), vec3(1.05, 0.80, 0.56), select(i.equal(int(4)), vec3(1.02, 0.90, 0.76), mix(vec3(0.72, 0.64, 0.56), vec3(1.02, 0.94, 0.88), crag))));
     const c = mix(A.rgb.mul(tint(ia)), B.rgb.mul(tint(ib)), t).toVar(), green = a.mul(select(ia.equal(int(0)), 1, 0)).add(b.mul(select(ib.equal(int(0)), 1, 0))).clamp(0, 1), tufts = wide1.a.mul(0.55).add(wide2.a.mul(0.45));
     const gold = smoothstep(0.05, 0.75, sin(P.x.mul(0.6504).add(sin(P.z.mul(0.2454)).mul(1.3))).mul(sin(P.z.mul(0.5031).add(sin(P.x.mul(0.1841)).mul(1.6))))).mul(g.b.mul(0.8).add(0.3));
-    c.assign(mix(c, c.mul(mix(vec3(0.62, 0.74, 0.55), mix(vec3(1.35, 1.42, 1.05), vec3(2.3, 1.75, 0.85), gold.mul(0.75)), smoothstep(0.30, 0.72, tufts))), green.mul(smoothstep(12, 60, off)))); const wet = smoothstep(0.06, -0.10, edge).toVar();
+    c.assign(mix(c, c.mul(mix(vec3(1.15, 0.80, 0.50), mix(vec3(2.25, 1.52, 0.95), vec3(3.3, 1.95, 0.85), gold.mul(0.8)), smoothstep(0.30, 0.72, tufts))), green.mul(smoothstep(12, 60, off)))); const wet = smoothstep(0.06, -0.10, edge).toVar();
     c.mulAssign(wet.mul(0.5).oneMinus());
     // Farther off: meadow, the floor of the woods, or bare rock.
     const red = lie.b, woods = mix(mix(vec3(0.30, 0.185, 0.055), vec3(0.27, 0.12, 0.04), smoothstep(0.35, 0.6, red)), vec3(0.20, 0.07, 0.035), smoothstep(0.6, 0.85, red)).mul(0.62);
-    const afar = mix(mix(mix(vec3(0.12, 0.17, 0.04), vec3(0.24, 0.25, 0.06), lie.g), woods, smoothstep(0.25, 0.7, lie.r)), vec3(0.27, 0.24, 0.215), crag);
+    const afar = mix(mix(mix(vec3(0.10, 0.125, 0.032), vec3(0.23, 0.21, 0.055), lie.g), woods, smoothstep(0.25, 0.8, lie.r).mul(0.62)), vec3(0.27, 0.24, 0.215), crag);
     pick.n.assign(mix(vec4(0.5, 0.5, 0.8, 1), n, near)); pick.wet.assign(wet.mul(near));
     return vec4(mix(afar.mul(wide2.a.mul(0.9).add(texture(ground_c, P.xz.mul(0.0021)).depth(int(0)).a.mul(0.7)).add(0.22)), c, near), 1);
   });

@@ -13,6 +13,10 @@ const NEARBY = 46, far = uniform(NEARBY), STEPS = { maple: [13, 34, 44], spread:
 // gold, orange, red, green
 const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
+// Trees that share a slope turn together: here a stand still bright gold, there
+// one gone to copper, and no two in it quite alike. Brightness, then greenness.
+const grove = (x, z, u, v) => { const n = 0.5 + 0.5 * Math.sin(x * 0.0231 + 1.7 * Math.sin(z * 0.0127)) * Math.sin(z * 0.0193 + 1.4 * Math.sin(x * 0.0151) + 2.1), k = n * 0.55 + v * 0.45; return [0.70 + u * 0.26 + k * 0.12, 0.72 + k * 0.32]; };
+
 const puff = [0, 0, 0], fr = new THREE.Frustum(), pv = new THREE.Matrix4();
 
 export function buildTrees(stage, V, ground, wind) {
@@ -79,7 +83,7 @@ export function buildTrees(stage, V, ground, wind) {
     const x = t.x - ground.ox, z = t.z - ground.oz, lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
-    const base = TINT[t.a], b = 0.86 + r(1.3) * 0.3, g = 0.92 + r(2.1) * 0.16, tint = new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);
+    const base = TINT[t.a], [b, g] = grove(t.x, t.z, r(1.3), r(2.1)), tint = new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);
     const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
     return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
@@ -102,7 +106,7 @@ export function buildTrees(stage, V, ground, wind) {
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
       const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || Math.max(Math.abs(t.x), Math.abs(t.z)) < 124) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
       const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * Math.max(1, w.cell / 11.5) ** 0.92, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
-      rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, 0.80 + v * 0.35, 0.92 + (v * 7 % 1) * 0.16);
+      rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...grove(t.x, t.z, v, v * 7 % 1));
     }
     blocks.set(key, b = { rows: new Float32Array(rows), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
     return b;
@@ -151,7 +155,7 @@ export function buildTrees(stage, V, ground, wind) {
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
   const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(260, 1800, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.45));   // colour thins with distance
-  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
+  const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.62).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(lifted(fq.y).mul(Aw));
   farMat.positionNode = placed(stands(wind.time), stands(wind.was));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.renderOrder = 5; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);

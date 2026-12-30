@@ -81,7 +81,7 @@ export const airLight = (P) => {
 // That map only knows round patches half a metre fine. Leaves let the sun
 // through in flecks, so its soft edges are broken up into them.
 let flecks = null;
-const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.171)).depth(1).a.mul(0.62).add(texture(flecks, q.mul(0.043).add(0.37)).depth(1).a.mul(0.38)); return smoothstep(0.30, 0.62, b.add(k.sub(0.5).mul(0.62))).mul(0.80).add(0.20); };
+const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.171)).depth(1).a.mul(0.62).add(texture(flecks, q.mul(0.043).add(0.37)).depth(1).a.mul(0.38)); return smoothstep(0.34, 0.66, b.add(k.sub(0.5).mul(0.55))); };
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
   const t = texture(air.slope, onWindow(positionWorld)), b = (corner ? t.level(0) : t).b, s = mix(1, corner ? b : leafy(b), smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));

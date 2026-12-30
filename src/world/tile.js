@@ -240,12 +240,21 @@ export class TileMaker {
   // has to pass. Worked out afresh as the sun moves.
   shade(i, j, sun, trees = null, houses = null) {
     const x0 = i * TILE, z0 = j * TILE, A = this.atlas, out = new Float32Array(RES * RES).fill(1), y = Math.max(sun[1], 0.2), l = Math.hypot(sun[0], sun[2]), ux = sun[0] / l, uz = sun[2] / l, cot = l / y, size = A.info;
-    const cast = (x, z, up, rx, ry, dense) => {
+    const cast = (x, z, up, rx, ry, dense, edge = 0.35) => {
       const cx = x - ux * cot * up, cz = z - uz * cot * up, L = Math.sqrt(rx * rx + ry * cot * ry * cot), r = Math.max(L, rx), a = Math.max(0, Math.ceil((cx - r - x0) / STEP - 0.5)), b = Math.min(RES - 1, Math.floor((cx + r - x0) / STEP - 0.5)), c = Math.max(0, Math.ceil((cz - r - z0) / STEP - 0.5)), d = Math.min(RES - 1, Math.floor((cz + r - z0) / STEP - 0.5));
-      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u + 0.5) * STEP - cx, dz = z0 + (v + 0.5) * STEP - cz, p = (dx * ux + dz * uz) / L, q = (dx * uz - dz * ux) / rx, g = p * p + q * q; if (g < 1) out[v * RES + u] *= 1 - dense * smooth(1, 0.35, g); }
+      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u + 0.5) * STEP - cx, dz = z0 + (v + 0.5) * STEP - cz, p = (dx * ux + dz * uz) / L, q = (dx * uz - dz * ux) / rx, g = p * p + q * q; if (g < 1) out[v * RES + u] *= 1 - dense * smooth(1, edge, g); }
     };
     if (!trees) { trees = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) trees.push(...this.trees(i + a, j + b)); }
-    for (const t of trees) { const I = size[t.kind], s = t.scale, shrub = t.kind.startsWith('shrub'); cast(t.x, t.z, I.height * s * (shrub ? 0.5 : 0.62), I.reach * s * 0.86, I.height * s * (shrub ? 0.42 : 0.36), shrub ? 0.6 : 0.74); }
+    // A crown is a heap of leafy clumps with gaps between them, not one ball, and
+    // from afar it is that ragged outline on the grass that makes a tree stand there.
+    for (const t of trees) {
+      const I = size[t.kind], s = t.scale, R = I.reach * s, T = I.height * s;
+      if (t.kind.startsWith('shrub')) { cast(t.x, t.z, T * 0.5, R * 0.86, T * 0.42, 0.7, 0.6); continue; }
+      if (Math.max(Math.abs(t.x - x0 - TILE / 2), Math.abs(t.z - z0 - TILE / 2)) > TILE / 2 + R + T * cot + 2) continue;
+      cast(t.x, t.z, T * 0.66, R * 0.46, T * 0.24, 0.62, 0.55); const m = 7, r0 = Math.abs(Math.sin(t.x * 12.9 + t.z * 78.2)) * 6.283;
+      for (let k = 0; k < m; k++) { const a = r0 + k * 6.283 / m, v = Math.abs(Math.sin(r0 * 31.7 + k * 4.71)), w = 0.60 + v * 0.20; cast(t.x + Math.cos(a) * R * w, t.z + Math.sin(a) * R * w, T * (0.50 + ((k * 3) % m) / m * 0.34), R * (0.27 + v * 0.13), T * 0.13, 0.66, 0.62); }
+      for (let k = 0; k < 3; k++) cast(t.x, t.z, T * (0.06 + k * 0.13), 0.34 + s * 0.12, T * 0.09, 0.5, 0.5);
+    }
     for (const h of houses ?? this.near(A.houses, x0, z0, 46)) {
       if (h.plan === BRIDGE) continue; if (h.plan < BRIDGE) { cast(h.x, h.z, 1.9, 4.1, 2.6, 0.95); continue; }
       const { solid, size: [, , tall] } = A.info.houses[h.plan], c = Math.cos(h.yaw), s = Math.sin(h.yaw); if (tall < 3) continue;
