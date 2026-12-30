@@ -142,15 +142,17 @@ export function buildTrees(stage, V, ground, wind) {
   const span = bands.element(int(band)), wake = smoothstep(span.x, span.x.mul(1.05), away0).mul(smoothstep(span.y, span.y.mul(0.955), away0)), mirrored = step(0.05, length(cameraPosition.sub(eye)));
   const own = mix(step(far, away0), step(13, away0), mirrored).mul(smoothstep(span.y, span.y.mul(0.955), away0)), Aw = A.w.mul(select(band.lessThan(0.5), own, wake));
   const cell = kindOf.mul(16).add(leaf4.mul(4)).add(view).add(0.5), cx = floor(cell.mod(8)), cy = floor(cell.div(8));
+  // Seen from above a picture leans back to face the eye, about the middle of its crown.
+  const steep = clamp(to.y.div(length(to)).max(0).mul(0.92).sub(0.06), 0, 0.86).toVar(), lean = vec3(dir.x.negate().mul(steep), steep.mul(steep).oneMinus().sqrt(), dir.y.negate().mul(steep)), lifted = (y) => vec3(0, 0.5, 0).add(lean.mul(y.sub(0.5)));
   const right = vec3(dir.y, 0, dir.x.negate()), fq = positionGeometry.xy;
   const fuv = varying(vec2(cx.add(fq.x.mul(0.98)).add(0.5).div(8), cy.add(1).sub(fq.y.mul(0.98).add(0.005)).div(4)));
   const pic = texture(far_c, fuv).bias(finer(-0.8)), pn = texture(far_n, fuv).bias(finer(-0.8)), nxz = pn.xy.mul(2).sub(1), yaw = varying(K.y);
   const nx = nxz.x, nz = nxz.y.negate(), c0 = cos(yaw), s0 = sin(yaw);
   const fn = normalize(vec3(nx.mul(c0).add(nz.mul(s0)), float(1).sub(nxz.dot(nxz)).max(0.02).sqrt(), nz.mul(c0).sub(nx.mul(s0))));
-  const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(110, 700, away0));
-  const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.55));   // colour thins with distance
+  const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(260, 1800, away0));
+  const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.45));   // colour thins with distance
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.8).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(vec3(0, fq.y.mul(Aw), 0));
+  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(lifted(fq.y).mul(Aw));
   farMat.positionNode = placed(stands(wind.time), stands(wind.was));
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.renderOrder = 5; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
 

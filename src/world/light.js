@@ -59,7 +59,7 @@ const five = () => uniformArray(Array.from({ length: 5 }, () => new THREE.Vector
 export const tables = { ground: five(), air: five() };
 const air = {};
 let sheetOfSky = null;
-export function useGround(maps, sky = null) { Object.assign(air, maps); sheetOfSky = sky; }
+export function useGround(maps, sky = null, ground = null) { Object.assign(air, maps); sheetOfSky = sky; flecks = ground; }
 // What the weather and the powers have left on things hereabouts: wet, frost,
 // swept bare, scorched. See sim/wind.js.
 let marks = null;
@@ -78,9 +78,13 @@ export const airLight = (P) => {
 };
 // Past the edge of the live shadow a map of where the sun gets through takes
 // over, and hills shade whatever lies behind them.
+// That map only knows round patches half a metre fine. Leaves let the sun
+// through in flecks, so its soft edges are broken up into them.
+let flecks = null;
+const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.171)).depth(1).a.mul(0.62).add(texture(flecks, q.mul(0.043).add(0.37)).depth(1).a.mul(0.38)); return smoothstep(0.30, 0.62, b.add(k.sub(0.5).mul(0.62))).mul(0.80).add(0.20); };
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
-  const t = texture(air.slope, onWindow(positionWorld)), s = mix(1, (corner ? t.level(0) : t).b, smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
+  const t = texture(air.slope, onWindow(positionWorld)), b = (corner ? t.level(0) : t).b, s = mix(1, corner ? b : leafy(b), smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
   return s;
 };
 // Worked out at the corners and passed on together, for a phone passes on no
@@ -136,11 +140,12 @@ export const hazeColour = (dir) => {
   const toward = max(dot(normalize(vec3(dir.x, 0, dir.z)), normalize(vec3(day.toSun.x, 0, day.toSun.z))), 0);
   return day.hazeNear.mul(mix(vec3(1), vec3(1.5, 1.3, 1.0), toward.mul(toward)));
 };
+const CLEAR = 0.36;                                // the air of a clear autumn day: things two hundred metres off keep their colour
 export const hazeNode = Fn(() => {
   const spot = bent(positionWorld).toVar(), ray = spot.sub(cameraPosition), far = ray.length(), dir = ray.div(far);
   // The haze pools in the valleys and thins with height, so ridges stand clear.
   const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = spot.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
-  const thick = float(1).sub(exp(max(far.sub(20), 0).mul(day.haze).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
+  const thick = float(1).sub(exp(max(far.sub(45), 0).mul(day.haze).mul(CLEAR).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
   return vec4(hazeColour(dir), thick.mul(0.93));
 });
 

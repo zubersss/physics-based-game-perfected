@@ -26,7 +26,7 @@ fr.intersectsSphere = function (ball) { if (!bend.on) return THREE.Frustum.proto
 
 export async function buildValley(stage, dir = 'maps/autumn/') {
   const V = await loadMap(stage, dir), before = new Set(stage.scene.children);
-  const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky);
+  const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky, V.tex.ground_c);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
   const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind, ground), fallen = buildFallen(stage, V, land, wind, ground), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
