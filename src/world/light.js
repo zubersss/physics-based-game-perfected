@@ -1,7 +1,7 @@
 // The time of day: sun, sky, haze, and how surfaces answer to them.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
+  Fn, length, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
   diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, floor, step, shadow as shadowOf, lightShadowMatrix, If,
 } from 'three/tsl';
 import { bent } from './bend.js';
@@ -81,7 +81,8 @@ export const airLight = (P) => {
 // That map only knows round patches half a metre fine. Leaves let the sun
 // through in flecks, so its soft edges are broken up into them.
 let flecks = null;
-const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.117)).depth(1).a; return smoothstep(0.34, 0.66, b.add(k.sub(0.5).mul(0.55))); };
+// It says for itself how fine to look: on a wall the chip would take a dozen samples.
+const leafy = (b) => { if (!flecks) return b; const q = positionWorld.xz, k = texture(flecks, q.mul(0.117)).depth(1).level(log2(length(positionWorld.sub(cameraPosition)).mul(0.13)).add(0.6).max(0)).a; return smoothstep(0.34, 0.66, b.add(k.sub(0.5).mul(0.55))); };
 const farShade = (corner = false) => {
   const L = day.toSun, r = normalize(cross(vec3(0, 1, 0), L)), u = cross(L, r), d = positionWorld.sub(lightCentre), m = max(abs(dot(d, r)), abs(dot(d, u)));
   const t = texture(air.slope, onWindow(positionWorld)), b = (corner ? t.level(0) : t).b, s = mix(1, corner ? b : leafy(b), smoothstep(lit.mul(0.86), lit.mul(0.98), m).mul(inReach(positionWorld)));
@@ -194,9 +195,16 @@ export function surface(o, props = {}) {
   if (marks && !o.dry) {
     // Small things read their marks at the corners. Wet darkens and shines;
     // frost settles on what faces up; scorch blackens.
-    const at = o.foot ?? positionWorld, k = o.small || o.foot ? varying(marksAt(at)) : marksAt(at).toVar(), up = o.normal.y.mul(0.5).add(0.5), wet = k.x.mul(o.drinks ?? 1), ice = smoothstep(0.08, 0.7, k.y.mul(up.mul(0.75).add(0.4)));
+    const at = o.foot ?? positionWorld, k = o.small || o.foot ? varying(marksAt(at)) : marksAt(at).toVar(), up = o.normal.y.mul(0.5).add(0.5), wet = k.x.mul(o.drinks ?? 1), ice = smoothstep(0.08, 0.7, k.y.mul(up.mul(0.75).add(0.4))).mul(o.warm ?? 1);
     const c = o.colour.rgb.mul(wet.mul(0.42).oneMinus()).mul(k.w.mul(0.86).oneMinus()), grain = fract(at.x.mul(7.31).add(at.z.mul(5.17)).add(at.y.mul(3.3))).mul(0.2).add(0.72);
-    o.colour = vec4(mix(c, vec3(0.80, 0.93, 1.06).mul(o.small ? 0.85 : grain), ice.mul(0.88)), o.colour.a);
+    // Frost grows over a thing in ferns and plates: first along fine ridges, then
+    // everywhere, blue where it is glassy, white where it stands up in needles.
+    const frosted = () => Fn(() => { const all = vec3(c).toVar(); If(ice.greaterThan(0.004), () => {
+      const q = vec2(at.x.add(at.y.mul(0.6)), at.z.sub(at.y.mul(0.5))), warp = vec2(sin(q.y.mul(3.1).add(sin(q.x.mul(2.3)))), sin(q.x.mul(2.7).sub(sin(q.y.mul(3.7))))).mul(0.35), u = q.add(warp), ridge = (k, s) => abs(sin(u.x.mul(k).add(sin(u.y.mul(k * 1.3).add(s)).mul(1.7))).add(sin(u.y.mul(k * 0.9).sub(sin(u.x.mul(k * 1.1).add(s)).mul(1.9))))).mul(0.5).oneMinus();
+      const fern = pow(ridge(6.1, 0), 3).mul(0.55).add(pow(ridge(17, 2), 4).mul(0.45)).toVar(), cover = smoothstep(fern.mul(-0.55).add(0.50), fern.mul(-0.55).add(0.80), ice.add(0.05)), glassy = vec3(0.070, 0.160, 0.230), white = vec3(0.36, 0.43, 0.50), glint = step(0.972, fract(sin(dot(floor(at.xz.mul(46)), vec2(12.9, 78.2))).mul(43758.5))).mul(0.5);
+      all.assign(mix(c, mix(glassy, white, clamp(fern.mul(1.25).add(0.22))).mul(grain).add(glint.mul(0.6)), cover.mul(0.92)));
+    }); return all; })();
+    o.colour = vec4(o.small ? mix(c, vec3(0.27, 0.34, 0.41), ice.mul(0.88)) : frosted(), o.colour.a);
     if (!o.small) { o.gloss = max(o.gloss ?? float(0), max(wet.mul(0.75), ice.mul(0.5))); o.rough = mix(o.rough ?? float(0.5), float(0.2), wet.mul(0.8)); o.sky ??= sheetOfSky; }
   }
   m.lights = true;

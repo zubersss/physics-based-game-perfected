@@ -74,7 +74,7 @@ export const water = {
   },
   // --- frost, as it was --------------------------------------------------------------------------------
   // A bubble he looks at freezes through and falls.
-  waterFreeze(o, a) { const b = this.bubble; if (b && Math.hypot(a.x - b.x, a.z - b.z) < 2.6) { this.freezeBall(b); return; } this.frostStart(o, a); o.step = (dt, q) => this.frost(o, q, dt); },
+  waterFreeze(o, a) { const b = this.bubble; if (b && Math.hypot(a.x - b.x, a.z - b.z) < 2.6) { this.freezeBall(b); return; } const reach = (q) => (q.sky ? q : this.within(q, 28)); this.frostStart(o, reach(a)); o.step = (dt, q) => this.frost(o, reach(q), dt); },      // never so far off that he cannot see it grow
   freezeBall(b) {
     const { map, show, stage } = this, c = { x: b.x, y: b.y, z: b.z, r: b.r }, p = { x: c.x, z: c.z }, y0 = c.y, g = this.floor(c.x, c.z), time = Math.sqrt(2 * Math.max(0.2, y0 - g) / 13); this.bubble = null; if (b.of?.body) b.of.lift = 1; if (b.ball) { b.ball.thin.value = 0.8; b.ball.give(); } stage.sound?.play(['glass1', 'glass2'], { at: c, gain: 0.9, rate: 0.7 }); stage.sound?.crackle('ice', 1.2, c); stage.sound?.shake([12, 12, 12, 12, 30]); show.shine(0, c.x, c.y, c.z, 7, [2.2, 4.4, 6.4], 0.5); map.bits.toss(KIND.snow, 120, { x: c.x, y: c.y, z: c.z, spread: c.r, vy: 0.6, wild: 2.2, life: 2.6 });
     for (let i = 0; i < 20; i++) { const u = Math.random() * TAU, d = c.r * Math.sqrt(Math.random()); show.streak({ x: p.x + Math.sin(u) * d, y: y0 + rnd(c.r), z: p.z + Math.cos(u) * d, by: g - y0, r0: 0.02, r1: 0.05, turns: 0.1, wide: 0.07, hue: i % 2 ? [2.2, 3.2, 3.8] : [0.6, 0.9, 1.05], glow: i % 2, life: time * 1.2 + 0.05 }); }
