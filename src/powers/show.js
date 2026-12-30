@@ -56,7 +56,7 @@ export class Show {
   veil(kind) {
     let o = this.veils.find((q) => q.kind === kind && !q.used); if (!o) {
       if (this.veils.filter((q) => q.kind === kind).length >= 5) return null;
-      const at = uniform(new THREE.Vector4()), power = uniform(0), turn = uniform(0), { time } = this, sky = this.map.V.tex.sky; let mesh;
+      const at = uniform(new THREE.Vector4()), power = uniform(0), turn = uniform(0), hot = uniform(0), cold = uniform(0), { time } = this, sky = this.map.V.tex.sky; let mesh;
       if (kind === 'rift') {
         // A window that opens onto another sky, its edge torn and burning.
         const face = uniform(new THREE.Vector3(1, 0, 0)), q = positionGeometry.xy, a = varying(q), P = at.xyz.add(face.mul(q.x.mul(at.w).mul(0.72))).add(vec3(0, q.y.mul(at.w), 0));
@@ -75,7 +75,10 @@ export class Show {
           const f = atan(a.z, a.x), up = a.y, turnBy = f.add(time.mul(float(4.4).div(up.add(0.45)))).add(up.mul(5)), ring = (k, tall, rush) => noise(vec3(cos(turnBy).mul(k), up.mul(tall).sub(time.mul(rush)), sin(turnBy).mul(k)));
           const cloud = ring(1.5, 7, 2.6).mul(0.8).add(ring(3.1, 21, 4).mul(0.55)).add(ring(5.3, 47, 5).mul(0.30)), see = normalize(cameraPosition.sub(wp)), round = abs(dot(normalize(vec3(a.x, 0, a.z)), normalize(vec3(see.x, 0, see.z))));
           const k = smoothstep(-0.52, 0.40, cloud).mul(smoothstep(0.02, 0.62, round)).mul(smoothstep(0, 0.05, up)).mul(smoothstep(1, 0.55, up.add(cloud.mul(0.16)))).mul(mix(0.92, 0.66, up)).mul(power).toVar(), air = hazeNode();
-          const c = mix(vec3(0.11, 0.075, 0.045), vec3(0.40, 0.31, 0.21), smoothstep(-0.3, 0.75, cloud)).mul(daylight()); return vec4(mix(c, air.rgb, air.a).mul(k), k);
+          const c = mix(vec3(0.11, 0.075, 0.045), vec3(0.40, 0.31, 0.21), smoothstep(-0.3, 0.75, cloud)).mul(daylight()).toVar();
+          // Carrying snow it is white; carrying fire it glows from inside, hottest at the foot.
+          c.assign(mix(c, mix(vec3(0.42, 0.52, 0.62), vec3(0.95, 1.0, 1.05), smoothstep(-0.3, 0.7, cloud)).mul(daylight()), cold)); const heat = clamp(cloud.mul(0.9).add(0.75).sub(up.mul(0.75))).toVar();
+          c.assign(mix(c, mix(vec3(0.05, 0.03, 0.025).mul(daylight()), vec3(2.7, 0.52, 0.04), heat.mul(heat)).add(vec3(2.6, 1.5, 0.35).mul(pow(heat, 6))), hot)); return vec4(mix(c, air.rgb, air.a.mul(hot.mul(0.7).oneMinus())).mul(k), k);
         })(); mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 40, 16, true), glass(out, P));
       } else if (kind === 'spout' || kind === 'swirl') {
         // Water that stands up: a jet that falls back over its own edge, or a
@@ -96,9 +99,9 @@ export class Show {
           const ray = pow(noise(vec3(nn.x.mul(5), nn.y.mul(1.2).sub(time.mul(0.9)), nn.z.mul(5))).mul(0.5).add(0.5), 5), c = vec3(0.62, 0.44, 1.15).mul(rim.mul(1.1).add(ray.mul(0.5)).add(touch.mul(0.5)).add(0.02)); return vec4(c.mul(power).mul(low.max(touch)), rim.mul(0.3).mul(power));
         })(); mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 28), glass(out, P)); mesh.material.side = THREE.FrontSide;
       }
-      this.put(mesh, kind, 11); o = { kind, mesh, at, power, turn, now: 0, want: 0 }; this.veils.push(o);
+      this.put(mesh, kind, 11); o = { kind, mesh, at, power, turn, hot, cold, now: 0, want: 0 }; this.veils.push(o);
     }
-    o.used = true; o.now = 0; o.want = 1; o.mesh.visible = true; o.set = (x, y, z, r) => { o.at.value.set(x, y, z, r); return o; }; o.end = () => { o.want = 0; }; return o;
+    o.used = true; o.now = 0; o.want = 1; o.hot.value = o.cold.value = 0; o.mesh.visible = true; o.set = (x, y, z, r) => { o.at.value.set(x, y, z, r); return o; }; o.end = () => { o.want = 0; }; return o;
   }
 
   // --- water that has been thrown -------------------------------------------------

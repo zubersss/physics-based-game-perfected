@@ -1,7 +1,7 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, interleavedGradientNoise, screenCoordinate, screenSize, vec2, Fn, min, max, exp } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, interleavedGradientNoise, screenCoordinate, screenSize, vec2, Fn, If, dot, length, min, max, exp } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { detail, dotsAt, Governor, RUNGS, FIRST } from './detail.js';
@@ -25,6 +25,15 @@ const CRISP = uniform(0.92);
 const finish = (picture) => Fn(() => {
   const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).toVar(), c = here.rgb.max(0).toVar(), side = (x, y) => picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0).toVar();
   const n = side(0, -1), s = side(0, 1), e = side(1, 0), w = side(-1, 0), lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
+  // What moves shows its edges in steps for the few pictures it takes to know
+  // them. Until then such a point borrows from the two on either side of it
+  // along the edge, which irons the steps out and leaves the edge where it is.
+  const bright = vec3(0.3, 0.5, 0.2), unsure = smoothstep(8, 2, here.a), slant = vec2(dot(e.sub(w), bright), dot(s.sub(n), bright)).toVar(), steep = length(slant).toVar();
+  If(unsure.mul(steep).greaterThan(0.015), () => {
+    const along = vec2(slant.y.negate(), slant.x).div(steep).toVar(), look = (t) => picture.sample(at.add(along.mul(t).mul(px))).rgb.max(0);
+    const near2 = look(0.9).add(look(-0.9)).mul(0.5), far2 = look(2.1).add(look(-2.1)).mul(0.5);
+    c.assign(mix(c, c.mul(0.34).add(near2.mul(0.40)).add(far2.mul(0.26)), unsure.mul(smoothstep(0.015, 0.07, steep))));
+  });
   const most = min(min(lo, c).div(max(hi, 1e-4).mul(4)), max(hi, c).oneMinus().max(0).div(max(lo.oneMinus(), 1e-3).mul(4))).toVar(), lobe = min(min(most.r, min(most.g, most.b)), 0.1875).mul(CRISP).mul(smoothstep(0, 7, here.a).mul(0.75).add(0.25)).toVar();
   return unfold(c.sub(n.add(s).add(e).add(w).mul(lobe)).div(float(1).sub(lobe.mul(4))).clamp(0, 0.985));
 })();
@@ -161,7 +170,9 @@ export class Stage {
     rgb = rgb.mul(this.exposure); if (this.eye) rgb = rgb.mul(this.eye.at(uv(), this.exposure));
     rgb = rgb.div(0.36).max(1e-4).pow(1.06).mul(0.36);            // contrast around middle grey
     const l = luminance(rgb).toVar();
-    rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86));
+    // By moonlight colour goes, but not by candlelight: what a window or a fire lights stays warm.
+    const candle = smoothstep(1.5, 3.2, rgb.r.div(rgb.b.max(1e-3))).mul(smoothstep(0.06, 0.30, l));
+    rgb = mix(rgb, vec3(l).mul(vec3(0.60, 0.88, 1.30)), this.moonlit.mul(smoothstep(1.3, 0.3, l)).mul(0.86).mul(candle.mul(0.85).oneMinus()));
     rgb = mix(vec3(l).mul(this.wash), rgb, this.tone).max(0);           // the colour drains when time stands still
     rgb = mix(rgb.mul(vec3(0.93, 0.99, 1.08)), rgb.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.04, 1.4, l));
     // Painters never use black. The deepest shade is lifted and turns a little

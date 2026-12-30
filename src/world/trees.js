@@ -39,7 +39,7 @@ export function buildTrees(stage, V, ground, wind) {
   const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(pack2.w)).depth(six).x;
   const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
   const woodColour = mix(barkPaint(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
-  const charred = pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.55, 0.8, run.add(rel.x.mul(0.4))));
+  const charred = pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.62, 0.95, run.mul(0.75).add(rel.x.mul(0.62)).add(sin(up.mul(5).sub(wind.time.mul(3)).add(run.mul(9))).mul(0.10))));
   const woodMat = surface({ colour: vec4(woodColour.mul(mix(vec3(1), vec3(0.10, 0.085, 0.08), smoothstep(0.1, 0.6, charred))).mul(damp.mul(0.38).oneMinus()), 1), glow: vec3(5, 1.3, 0.2).mul(ember), gloss: damp.mul(0.5), rough: float(0.35), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
   const stood = inWorld(woodShape()).toVar(); woodMat.positionNode = placed(swayed(stood), swayed(stood, false));
 

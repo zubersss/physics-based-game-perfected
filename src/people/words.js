@@ -12,6 +12,7 @@ const SAY = {
   magus: ['The green one! Look!', 'Good day, Magus.', 'Will you make it rain, Magus?', 'My gran says you are older than the oak.', 'Mind the thatch this time, if you please.', 'Bless you for the wind on washing day.', 'Do the leaves! Do the leaves!'],
   awe: ['Did you see that?', 'Oh…', 'By the old oak!', 'Stand back, all of you!', 'He did that with his hands!'],
   fright: ['Run!', 'Get inside!', 'Mercy!', 'Take the children!', 'Not the house!'],
+  fire: ['Fire! Bring water!', 'To the well! Quick!', 'The thatch is burning!', 'Buckets! Buckets!'], saved: ['It’s out! It’s out!', 'That was the last of it.', 'We saved the roof!'],
   after: ['Is everyone whole?', 'I thought the sky was coming down.', 'My knees are still shaking.', 'Somebody should have words with him.', 'Never seen the like.'],
   loss: ['Forty years that stood.', 'My mother was born in that room.', 'Everything we had…'],
   mend: ['It’s… it’s back. All of it!', 'As if it had never happened!', 'Bless you, Magus!'],
