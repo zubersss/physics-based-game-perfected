@@ -34,7 +34,9 @@ export const turned = (v) => normalize(vec3(dot(row.r0.xyz, v), dot(row.r1.xyz, 
 // of the break (z, w). Split down its length (x below -50): only one side is
 // left of an upright plane, `y` metres out along (z, w).
 const parted = () => { const c = row.cut, side = select(c.x.lessThan(-65), -1, 1); return { c, side, split: c.x.lessThan(-50), out: (p) => dot(p.xz, c.zw).sub(c.y).mul(side) }; };
-const broken = (p) => { const { c, side, split, out } = parted(), d = out(p), flat = p.xz.sub(c.zw.mul(side).mul(d)), high = p.y.greaterThan(1.75); return select(split, select(d.lessThan(0), select(high, vec3(c.z.mul(c.y), 1.75, c.w.mul(c.y)), vec3(flat.x, p.y, flat.y)), p), select(p.y.lessThan(c.x), vec3(c.z, c.x, c.w), select(p.y.greaterThan(c.y), vec3(c.z, c.y, c.w), p))); };
+export const broken = (p) => { const { c, side, split, out } = parted(), d = out(p), flat = p.xz.sub(c.zw.mul(side).mul(d)), high = p.y.greaterThan(1.75); return select(split, select(d.lessThan(0), select(high, vec3(c.z.mul(c.y), 1.75, c.w.mul(c.y)), vec3(flat.x, p.y, flat.y)), p), select(p.y.lessThan(c.x), vec3(c.z, c.x, c.w), select(p.y.greaterThan(c.y), vec3(c.z, c.y, c.w), p))); };
+// Whether a place of a tree is on what is left of it.
+export const standing = (p) => { const { c, split, out } = parted(); return select(split, step(0, out(p)), step(c.x, p.y).mul(step(p.y, c.y))); };
 // How much of a leaf card is there: none on the lost part, fewer as leaves fall or burn.
 export const leafLeft = (at, chance) => { const { c, split, out } = parted(), there = select(split, step(0, out(at)), step(c.x, at.y).mul(step(at.y, c.y))); return there.mul(step(row.live.z.add(smoothstep(0.75, 1.1, row.stir.w)), chance.mul(0.98).add(0.01))); };
 export const woodShape = () => broken(positionGeometry.add(attribute('norm', 'vec4').xyz.mul(row.leafy.w.mul(smoothstep(3.4, 0.6, positionGeometry.y)))));

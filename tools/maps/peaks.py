@@ -3,7 +3,7 @@ import os
 import numpy as np
 from plan import PLAN, UNIT, SIZE, N, CELL, ROOT, wx, wz, line
 from ground import noise, fbm, ridged, blur, smooth, take, along, tread, tiers, openness, way as footpath
-import split_crown as crown, portrait
+import split_crown as crown, portrait, firs
 
 FINE = 1.5625; EDGE = SIZE / 2; GRID = dict(edge=EDGE, n=int(SIZE / FINE) + 1, cell=FINE)
 PICTURE = os.path.join(ROOT, 'assets/kingdom/03_Split_Crown.jpg')
@@ -87,7 +87,7 @@ def climb(job):
     for l in legs[:1] if quick and name == 'split_crown' else [] if quick else legs:
         way = l if isinstance(l, list) else footpath(H, FINE, l[0], l[1], 0.36, 3, None if name != 'split_crown' else ledge * 40); H, near, Y = tread(H, FINE, way, 1.5, 4.5, 0.5); p['rock'] *= smooth(1.6, 4.0, near); trails.append(np.stack([Y[::3, 0] * FINE + x0, Y[::3, 1] * FINE + z0], 1)); told.append(f'way of {len(Y)} m from {Y[0, 2]:.0f} to {Y[-1, 2]:.0f} m, steepest {np.abs(np.diff(Y[:, 2])).max():.2f}')
     p['H'] = H; p['open'] = openness(H[::2, ::2], FINE * 2)
-    if name == 'split_crown': p['seen'] = portrait.seen(H[::2, ::2], x0, z0, FINE * 2, eye := (mark['view'][0], float(H.max()) - 54.9, mark['view'][1])); p['portrait'] = portrait.lens(eye)
+    if name == 'split_crown': p['seen'] = portrait.seen(H[::2, ::2], x0, z0, FINE * 2, eye := (mark['view'][0], float(H.max()) - 54.9, mark['view'][1])); p['portrait'] = portrait.lens(eye); p['firs'] = firs.pictured(H, x0, z0, FINE, p['portrait'])
     return p, trails, mark, told
 
 

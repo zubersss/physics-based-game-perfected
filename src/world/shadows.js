@@ -23,6 +23,7 @@ export function buildTreeShadows(stage, V, trees) {
     const bare = (L) => { const { attributes: { position, norm }, index } = V.shape(`${k}${L}`); return new Batch(stage.scene, { attributes: { position, norm }, index }, wood, common); };
     kinds[k] = { wood: [bare(1), bare(2), bare(3)], leaves: [1, 3].map((L) => new Batch(stage.scene, crown[k], leaves, { ...common, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L] })) };
   }
+  if (trees.woodland) Object.assign(kinds, trees.woodland.shadows(Batch, common));
   const all = Object.values(kinds).flatMap((k) => [...k.wood, ...k.leaves]);
 
   // Gathers the trees whose shadow can fall inside the lit box.
@@ -33,7 +34,7 @@ export function buildTreeShadows(stage, V, trees) {
       const { t, ball } = p; d.copy(ball.center).sub(centre);
       if (Math.abs(d.dot(r)) > reach + ball.radius || Math.abs(d.dot(u)) > reach + ball.radius) continue;
       const k = kinds[t.kind], far = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), L = far < STEPS[0] ? 0 : far < STEPS[1] ? 1 : 2;
-      k.wood[L].add(p); k.leaves[L >> 1].add(p);
+      k.wood[L].add(p); if (t.tone === undefined || p.bare < 1) k.leaves[L >> 1].add(p);
     }
     for (const b of all) b.done();
   };

@@ -37,7 +37,7 @@ export class Winter {
   constructor(stage, V, skies) {
     this.stage = stage; this.V = V; this.skies = skies; const { at, turn: T, home, up } = V.layout.inset, [a] = skies, three = (v) => uniform(new THREE.Vector3(...v)), S = a.t.image;
     this.T = T; this.up = up; this.place = uniform(new THREE.Vector4(...at, ...home));
-    this.u = { haze: uniform(0.001), veil: uniform(0.05), far: uniform(3.2), tint: three([0.62, 0.77, 0.98]), glow: uniform(0.5), calm: uniform(0), moon: uniform(0), toSun: three([0, 1, 0]), dusk: three([0, 1, 0]), frost: uniform(0.8), contrast: uniform(1.2), sat: uniform(1.18), shadow: three(DAY.shadow), light: three(DAY.light), vignette: uniform(0.2), bloom: uniform(0.07), low: a.low.map(three), ground: three([0.5, 0.5, 0.5]), above: three([0.5, 0.5, 0.5]), below: three([0.5, 0.5, 0.5]), mist: uniform(1), mistLight: three([0.5, 0.5, 0.5]) };
+    this.u = { haze: uniform(0.001), veil: uniform(0.05), far: uniform(3.2), tint: three([0.62, 0.77, 0.98]), glow: uniform(0.5), calm: uniform(0), moon: uniform(0), toSun: three([0, 1, 0]), dusk: three([0, 1, 0]), late: uniform(1), frost: uniform(0.8), contrast: uniform(1.2), sat: uniform(1.18), shadow: three(DAY.shadow), light: three(DAY.light), vignette: uniform(0.2), bloom: uniform(0.07), low: a.low.map(three), ground: three([0.5, 0.5, 0.5]), above: three([0.5, 0.5, 0.5]), below: three([0.5, 0.5, 0.5]), mist: uniform(1), mistLight: three([0.5, 0.5, 0.5]) };
     this.suns = skies.map(({ info }) => { const az = info.az * Math.PI / 180, el = info.el * Math.PI / 180; return this.out([Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]); }); this.toMoon = this.inTurn(this.out([Math.sin(1.12) * Math.cos(0.36), Math.sin(0.36), -Math.cos(1.12) * Math.cos(0.36)]));
     // Both skies are mixed into one picture, so everything that reads the sky reads one.
     const rt = this.rt = new THREE.RenderTarget(S.width, S.height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping }), t = this.t = uniform(0), m = new THREE.NodeMaterial();
@@ -85,10 +85,13 @@ export class Winter {
   // On the heights the last light lies lower than over the valley: level snow only gets
   // a breath of it, and whatever stands up and faces it burns.
   dusk([x, y, z]) { const k = Math.min(1, this.t.value * 2), flat = Math.hypot(x, z), l = Math.min(y, flat * 0.19), v = y * k + l * (1 - k), n = Math.hypot(flat, v); return [x / n, v / n, z / n]; }
-  // What the portrait of a mountain says of this place: rock, light and dark, ice, and how far to believe it.
+  // What the portrait of a mountain says of this place: rock, ice, how far to believe it, and by
+  // how much its light and colour differ from what this game would draw there. The picture was
+  // painted in the evening, so at night only its finer lights and darks are kept.
   portrait(P, base, seen) {
     const q = this.V.layout.portrait, T = this.V.tex.portrait; if (!q || !T) return null; const a = q.yaw * Math.PI / 180, [ex, ey, ez] = q.eye, v = vec3(P.x.add(lens.origin.x).sub(ex), P.y.sub(ey), P.z.add(lens.origin.y).sub(ez)).toVar(), d = v.x.mul(Math.sin(a)).sub(v.z.mul(Math.cos(a))).toVar(), r = v.x.mul(Math.cos(a)).add(v.z.mul(Math.sin(a))), far = d.max(1);
-    const at = vec2(r.div(far).mul(q.f).add(q.at[0]).div(q.size[0]), v.y.div(far).mul(-q.f).add(q.at[1]).div(q.size[1])), s = texture(T, at).toVar(), inside = at.sub(0.5).abs(); return { last: mix(float(0.4), smoothstep(12, 46, v.y).mul(0.85).add(0.28), smoothstep(1100, 900, v.xz.length())), rock: s.r, tone: exp2(s.g.sub(0.5).mul(mix(float(2.2), float(3.2), s.r))), ice: s.b, trust: s.a.mul(seen).mul(smoothstep(60, 90, d)).mul(smoothstep(0.02, 0.14, dot(base, normalize(v)).negate())).mul(select(inside.x.max(inside.y).lessThan(0.499), 1, 0)).toVar() };
+    const at = vec2(r.div(far).mul(q.f).add(q.at[0]).div(q.size[0]), v.y.div(far).mul(-q.f).add(q.at[1]).div(q.size[1])).toVar(), half = (k) => vec2(at.x, clamp(at.y, 0.004, 0.996).add(k).mul(0.5)), s = texture(T, half(0)).toVar(), like = texture(T, half(1)).rgb.sub(0.5).mul(4).toVar(), inside = at.sub(0.5).abs();
+    return { last: mix(float(0.4), smoothstep(12, 46, v.y).mul(0.85).add(0.28), smoothstep(1100, 900, v.xz.length())), rock: s.r, ice: s.g, like: exp2(mix(vec3(dot(like, vec3(0.3, 0.59, 0.11))).mul(0.35), like, this.u.late)), trust: s.b.mul(seen).mul(smoothstep(60, 90, d)).mul(smoothstep(0.02, 0.14, dot(base, normalize(v)).negate())).mul(select(inside.x.max(inside.y).lessThan(0.499), float(1), float(0))).toVar() };
   }
 
   // --- the ground ------------------------------------------------------------------------
@@ -130,20 +133,22 @@ export class Winter {
     If(white.greaterThan(0.02), () => {      // the relief the wind has laid, at three sizes: long backs seen from far, ridges and noses, crust at his feet
       const wave = (size, a) => { const c = Math.cos(a), s = Math.sin(a), q = (v) => vec2(v.x.mul(c).add(v.z.mul(s)), v.z.mul(c).sub(v.x.mul(s))).div(size), t = at(N, q(p), int(DRIFT), [q(gx), q(gy)]).toVar(), k = t.xy.sub(0.5).mul(1.25); return { s: vec2(k.x.mul(c).sub(k.y.mul(s)), k.x.mul(s).add(k.y.mul(c))), h: t.b }; };
       const far = wave(47, WIND + 0.5), mid2 = wave(9.4, WIND), slope = far.s.mul(0.55).add(mid2.s.mul(trodden.mul(-0.5).add(1))).toVar(); lies.assign(far.h.mul(0.42).add(mid2.h.mul(0.58)));
-      If(off.lessThan(20), () => { const a = wave(2.6, WIND - 0.35); slope.addAssign(a.s.mul(0.6).mul(smoothstep(20, 7, off))); }); slope.mulAssign(smoothstep(0.72, 0.97, b.y).mul(0.84).add(0.16)); if (known) slope.mulAssign(known.y.mul(smoothstep(30, 120, off)).mul(-0.62).add(1));
-      nn.assign(normalize(nn.sub(vec3(slope.x, 0, slope.y).mul(white)))); ao.mulAssign(mix(float(1), lies.mul(0.42).add(0.74).min(1), white)); col.mulAssign(mix(vec3(1), mix(vec3(0.86, 0.95, 1.04), vec3(1.05, 1.02, 0.97), smoothstep(0.28, 0.70, lies)), white));
+      If(off.lessThan(20), () => { const a = wave(2.6, WIND - 0.35); slope.addAssign(a.s.mul(0.6).mul(smoothstep(20, 7, off))); }); slope.mulAssign(smoothstep(0.72, 0.97, b.y).mul(0.84).add(0.16)); if (known) slope.mulAssign(known.y.mul(smoothstep(30, 120, off)).mul(-0.85).add(1));
+      nn.assign(normalize(nn.sub(vec3(slope.x, 0, slope.y).mul(white)))); ao.mulAssign(mix(float(1), lies.mul(0.42).add(0.74).min(1), white)); col.mulAssign(mix(vec3(1), mix(vec3(0.86, 0.95, 1.04), vec3(1.05, 1.02, 0.97), smoothstep(0.28, 0.70, lies)), known ? white.mul(known.y.mul(smoothstep(40, 150, off)).mul(-0.8).add(1)) : white));
     });
     // cream in the sun, blue in the shade, a breath of turquoise close by
     const cool = mix(vec3(1.10, 1.12, 1.17), vec3(0.98, 1.20, 1.24), smoothstep(0.3, 0.8, n1).mul(smoothstep(30, 8, off))); col.mulAssign(mix(vec3(1), mix(vec3(0.93, 0.97, 1.03), vec3(1.02, 1.0, 0.985), n1.mul(0.6).add(n2.mul(0.4))).mul(cool), white)); col.mulAssign(mix(vec3(1), strokes(p), white.mul(smoothstep(45, 130, off)).mul(known ? known.y.mul(-0.42).add(0.62) : 0.62)));
     col.mulAssign(mix(vec3(1), mix(vec3(0.64, 0.72, 0.92), vec3(1.05, 1.03, 1.0), smoothstep(0.22, 0.70, lies)), white.mul(smoothstep(75, 30, off)).mul(0.33)));
     col.mulAssign(mix(float(1), float(0.45), wet.mul(white.oneMinus()))); rough.assign(mix(rough, float(0.35), wet));
     if (face) {      // the cracks and ledges of the portrait, and its icefalls
-      col.mulAssign(mix(float(1), face.tone, face.trust)); col.assign(mix(col, vec3(0.34, 0.56, 0.70).mul(face.tone.mul(0.7).add(0.3)), face.ice.mul(0.85))); rough.assign(mix(rough, float(0.22), face.ice));
+      col.assign(mix(col, vec3(0.34, 0.56, 0.70), face.ice.mul(0.85))); rough.assign(mix(rough, float(0.22), face.ice));
     }
-    if (known) { col.assign(mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), rock.mul(known.y).mul(0.5))); col.mulAssign(mix(vec3(1), mix(vec3(1.36, 1.17, 1.06), vec3(1.34, 1.30, 1.28), rock), known.y)); }      // greyer stone than down in the valley, and a warmer evening
+    if (known) { col.assign(mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), rock.mul(known.y).mul(0.5))); col.mulAssign(mix(vec3(1), mix(vec3(1.56, 1.30, 1.11), vec3(1.20, 1.18, 1.00), rock), known.y)); }      // greyer stone than down in the valley, and a warmer evening
+    if (face) col.mulAssign(mix(vec3(1), face.like, face.trust));
     // High up the last light is redder and lies lower, and a gully sees less of the sky than a field.
     const turnTo = known ? dot(nn, this.inward(u.dusk)).max(0).div(dot(nn, this.inward(u.toSun)).max(0.06)).min(1.5) : float(1), glow = known ? mix(vec3(1), vec3(1.02, 0.86, 0.74).mul(turnTo), known.y) : vec3(1), sees = known ? mix(float(1), pow(known.z, 1.5), known.y) : float(1);
-    const L = this.inward(u.toSun); pick.sun.assign(mix(mix(vec3(1), mix(vec3(0.42, 0.29, 0.22), vec3(0.075, 0.046, 0.030).mul(face ? face.last : 0.8), known ? known.y : 0), rock), vec3(1.08, 1.04, 0.95).div(cool).mul(known ? mix(float(1), face ? face.last : float(0.4), known.y) : 1), white).mul(glow));      // rock is all clefts: low sun only catches its edges
+    const L = this.inward(u.toSun); pick.sun.assign(mix(mix(vec3(1), mix(vec3(0.42, 0.29, 0.22), mix(vec3(0.34, 0.33, 0.33), vec3(0.056, 0.046, 0.040).mul(face ? face.last : 0.8), u.late), known ? known.y : 0), rock), vec3(1.08, 1.04, 0.95).div(cool).mul(known ? mix(float(1), face ? face.last : float(0.4), known.y.mul(u.late)) : 1), white).mul(glow));      // rock is all clefts: low sun only catches its edges
+    if (face) pick.sun.mulAssign(face.trust.mul(u.late).mul(-0.7).add(1));      // the light is in the picture already
     pick.open.assign(float(0.72).add(nn.y.mul(0.28)).add(dot(nn.xz.sub(b.xz.mul(0.5)), L.xz).mul(0.45)).max(0.2).mul(ao).mul(sees));
     return { colour: col, normal: this.outward(nn), rough, rock };
   }
@@ -157,7 +162,7 @@ export class Winter {
     set(u.tint, at('tint')); set(u.shadow, at('shadow')); set(u.light, at('light')); for (const [k, n] of [['glow', 'glow'], ['haze', 'haze'], ['far', 'far'], ['veil', 'veil'], ['calm', 'calm'], ['sat', 'sat'], ['contrast', 'contrast'], ['vignette', 'vignette'], ['bloom', 'bloom']]) u[k].value = at(n);
     // The sun sinks to nothing before the moon takes over.
     const side = t < 0.5 ? 0 : 1, f = side ? Math.min(1, (t - 0.5) * 2.6) : Math.max(0, 1 - t * 2.6), e = f * f * (3 - 2 * f), ours = this.suns[side], sun = this.skies[side].info.sun.map((v) => v * e), amb = at('ambient'), fill = [0.86, 1, 1.12].map((v) => v * at('fill')), up = at('up').map((v, i) => v * amb[i] + fill[i]), down = at('down').map((v, i) => v * amb[i] + fill[i] * 0.62);
-    set(u.toSun, ours); set(u.dusk, this.dusk(ours)); set(u.ground, up); set(u.above, up); set(u.below, down); this.to = ours;
+    set(u.toSun, ours); set(u.dusk, this.dusk(ours)); u.late.value = Math.max(0, 1 - t * 2); set(u.ground, up); set(u.above, up); set(u.below, down); this.to = ours;
     const fill0 = day.fill.value, lit = [day.skyLight, day.bounce, day.sun].map((q) => [q.value.r, q.value.g, q.value.b]); day.toSun.value.lerp(new THREE.Vector3(...ours), w).normalize(); lerp(day.sun.value, sun); day.fill.value = fill0 + (1 - fill0) * w; lerp(day.skyLight.value, up); lerp(day.bounce.value, down);
     // Past the baked ground: what the land, and the air above it, get here.
     const far = (q, a, b) => q.value.set(...a.map((x, i) => x + (b[i] - x) * w)); far(day.openGround, lit[0].map((x, i) => x * 0.62 + lit[2][i] * 0.02), up); far(day.openUp, lit[0].map((x) => x * 0.8), up); far(day.openDown, lit[1].map((x) => x * 0.7), down);

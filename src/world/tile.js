@@ -6,6 +6,9 @@
 // tools, or on the page itself if workers are not allowed. All places are in
 // the map's own metres. The hand-made plot, where a map has one, is in the middle.
 export const TILE = 128, RES = 256, STEP = TILE / RES, HOME = 128, LIGHT = 128, AIR = 32, HEIGHTS = [0.25, 1.6, 4, 8, 14];
+// The trees of the winter country (see woodland.js). Their models are measured in units of `UNIT` metres.
+export const WINTER = ['fir', 'fir2', 'ash', 'oak', 'acer'], UNIT = 2.5;
+const BARE = { ash: 1, oak: 1, acer: 1 };
 const BRIDGE = 5, LAID = 0.8, LAKE = 24;                               // plan 5 is the footbridge; worn earth fills the scale up to LAID, and paving the rest of it
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
@@ -26,6 +29,8 @@ export class Atlas {
       lines.forEach((L, l) => { for (let i = 0; i + 1 < L.length / stride; i++) { const x = (L[i * stride] + L[(i + 1) * stride]) / 2, z = (L[i * stride + 1] + L[(i + 1) * stride + 1]) / 2, a = Math.floor(x / 32), b = Math.floor(z / 32); for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const key = (a + p) * 4096 + b + q; let c = map.get(key); if (!c) map.set(key, c = []); c.push(l, i); } } });
       return map;
     };
+    // Trees that stand where somebody put them, by the 128 m square they are in.
+    if (m.planted) { const P = m.planted, sets = this.plantBins = new Map(); for (let k = 0; k < P.length; k += 6) { const key = Math.floor(P[k] / TILE) * 4096 + Math.floor(P[k + 1] / TILE); let c = sets.get(key); if (!c) sets.set(key, c = []); c.push(k); } }
     this.riverBins = bins(m.rivers, 4); this.wayBins = bins(m.ways, 2);
     for (const l of this.lakes ?? []) { const x = l.ring.map((q) => q[0]), z = l.ring.map((q) => q[1]); l.box = [Math.min(...x) - 60, Math.min(...z) - 60, Math.max(...x) + 60, Math.max(...z) + 60]; }
     this.wayHeights = m.ways.map((w) => { const h = new Float32Array(w.length / 2); for (let i = 0; i < h.length; i++) h[i] = this.coarse(w[i * 2], w[i * 2 + 1]); return h; });
@@ -92,9 +97,28 @@ export class Atlas {
   tree(ci, cj, cell, salt = 0) {
     const r = chance(ci, cj, salt), x = (ci + 0.14 + r() * 0.72) * cell, z = (cj + 0.14 + r() * 0.72) * cell, a = r(), b = r(), c = r(), d = r(), e = r(), f = r();
     if (Math.abs(x) > this.size / 2 - 4 || Math.abs(z) > this.size / 2 - 4 || a > this.cover(x, z, 0) * 1.04) return null;
-    if (this.biomes && this.region(x, z, 0) > c) return null;
+    if (this.biomes && this.region(x, z, 0) > c) return this.planted ? this.winterTree(x, z, b, d, e, f) : null;
     const hue = this.cover(x, z, 2) + (b - 0.5) * 0.62, spread = c < 0.14, tone = f < 0.055 ? 3 : hue < 0.43 ? 0 : hue < 0.72 ? 1 : 2;
     return { kind: spread ? 'spread' : 'maple', x, z, scale: spread ? 0.42 + d * 0.2 : 1.9 + d * 1.2, yaw: e * 6.283, a: tone, b: tone === 0 ? 1 : tone === 2 ? 1 : f < 0.5 ? 0 : 2, mix: 0.35, wide: 0.86 + b * 0.25, tilt: (d * 7 % 1) * 0.07, to: e * 19 };
+  }
+  // One that grows by itself in the winter country: firs on the heights and in stands of their own,
+  // ash, maple and a few oaks among them lower down, in the shares The Overlook has them. None on a
+  // wall of rock, none where its own trees or those of a picture stand, and fewer toward a summit.
+  winterTree(x, z, b, d, e, f) {
+    if (this.inset) { const q = this.into(x, z, this.spot ??= { x: 0, z: 0, deep: 0 }); if (q.x > -322 && q.x < 484 && q.z > -330 && q.z < 490) return null; }
+    const y = this.coarse(x, z), steep = Math.hypot(this.coarse(x + 4, z) - this.coarse(x - 4, z), this.coarse(x, z + 4) - this.coarse(x, z - 4)) / 8; if (steep > 0.55 + f * 0.3) return null;
+    const m = this.onMountain(x, z), high = m ? smooth(0.15, 0.8, m.up) : smooth(90, 150, y); if (m && (m.seen > 0.1 || f < high * 0.9 + 0.15)) return null;
+    const stand = 0.5 + 0.5 * Math.sin(x * 0.019 + 1.9 * Math.sin(z * 0.011 + 0.7)) * Math.sin(z * 0.023 + 1.3 * Math.sin(x * 0.014)), fir = b < 0.10 + stand * 0.72 + high, k = (b * 7.13 + f) % 1;
+    return this.grown(fir ? (d < 0.42 + high * 0.4 ? 1 : 0) : k < 0.63 ? 2 : k < 0.94 ? 4 : 3, x, z, e * 6.283, (0.72 + d * 0.5) * (1 - high * 0.45), f);
+  }
+  grown(k, x, z, yaw, scale, tone) { return { kind: WINTER[k], x, z, scale: scale * UNIT, yaw, a: 0, b: 0, mix: 0, wide: 1, tone, hill: this.grid && this.onMountain(x, z) ? 1 : 0 }; }
+  // Calls `fn` with every planted tree in a box of the map, and whether it stands there whatever the map says.
+  plantedIn(x0, z0, x1, z1, fn) {
+    const P = this.planted; if (!P) return; for (let i = Math.floor(x0 / TILE); i <= Math.floor((x1 - 1e-4) / TILE); i++) for (let j = Math.floor(z0 / TILE); j <= Math.floor((z1 - 1e-4) / TILE); j++) for (const k of this.plantBins.get(i * 4096 + j) ?? []) { const x = P[k], z = P[k + 1]; if (x >= x0 && x < x1 && z >= z0 && z < z1) fn(this.grown(P[k + 5] % 10, x, z, P[k + 2], P[k + 3], P[k + 4]), P[k + 5] >= 10, k / 6); }
+  }
+  // How far up a mountain a place is, 0 to 1, and how much of it the picture of that mountain shows. Null off the mountains.
+  onMountain(x, z) {
+    const { edge, cell } = this.grid, i = Math.floor((x + edge) / cell), j = Math.floor((z + edge) / cell); for (const p of this.peaks) { if (!p.open || i < p.i || j < p.j || i >= p.i + p.w - 1 || j >= p.j + p.h - 1) continue; if (!p.span) { let lo = 1e9, hi = -1e9; for (const y of p.H) { if (y < lo) lo = y; if (y > hi) hi = y; } p.span = [lo, hi]; } const w = Math.ceil(p.w / 2), o = ((j - p.j >> 1) * w + (i - p.i >> 1)) * 2; return p.span[1] - p.span[0] < 90 ? null : { up: (p.H[(j - p.j) * p.w + i - p.i] - p.span[0]) / (p.span[1] - p.span[0]), seen: p.open[o + 1] / 255 }; } return null;
   }
 }
 
@@ -135,10 +159,11 @@ export class TileMaker {
     const A = this.atlas, x0 = i * TILE, z0 = j * TILE, C = 8, n = TILE / C, houses = this.near(A.houses, x0, z0, 16), cliffs = this.near(A.cliffs, x0, z0, 40), greens = this.towns(x0, z0, 20), Y = { d: 0, y: 0 }; list = [];
     const clear = (x, z, room) => this.edge(x, z) > 1.0 + room && A.way(x, z, Y).d > 1.4 + room && greens.every((g) => g.home || (g.kind ? A.street(g, x, z, this.R).d > 0.8 + room : Math.hypot(g.x - x, g.z - z) > 11 + room)) && houses.every((h) => this.far(x, z, h) > (h.plan > 5 ? 2.6 : 2) + room) && cliffs.every((c) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, u = Math.abs(dx * cs - dz * sn), v = dx * sn + dz * cs; return u > (c.kind ? 4.6 : 10.5) * c.scale || v < -4.2 * c.scale || v > 7 + c.scale * 2; });
     if (A.home && Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME) for (const t of [...A.home.trees, ...A.home.shrubs]) { if (t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE) list.push(t); }
+    A.plantedIn?.(x0, z0, x0 + TILE, z0 + TILE, (t, sure) => { if (sure || clear(t.x, t.z, 1.2)) list.push(t); });
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const t = A.tree(i * n + a, j * n + b, C); if (!t || (A.home && Math.abs(t.x) < 125 && Math.abs(t.z) < 125) || !clear(t.x, t.z, t.kind === 'spread' ? 2.4 : 1.2)) continue;
       if (chance(i * n + a, j * n + b, 11)() < 0.66 * smooth(30, 8, this.edge(t.x, t.z))) continue;      // woods open up along the streams, so the hills show
-      list.push(t); const r = chance(i * n + a, j * n + b, 9); if (r() > 0.27) continue;
+      list.push(t); const r = chance(i * n + a, j * n + b, 9); if (r() > 0.27 || t.tone !== undefined) continue;
       const w = r() * 6.283, q = 1 + r() * 2.5, x = t.x + Math.cos(w) * q, z = t.z + Math.sin(w) * q; if (!clear(x, z, 0.3)) continue;
       list.push({ kind: r() < 0.5 ? 'shrub' : 'shrub2', x, z, scale: 0.5 + r() * 0.5, yaw: r() * 6.283, a: r() < 0.6 ? t.a : r() < 0.5 ? 1 : 2, b: 1, mix: 0.35, wide: 1 });
     }
@@ -195,7 +220,7 @@ export class TileMaker {
     for (const t of trees) {
       if (t.kind.startsWith('shrub')) continue;
       const R = t.scale * (t.kind === 'spread' ? 12 : 1.7), r = R * 1.9, a = Math.max(0, Math.ceil((t.x - r - x0) / step + pad - 0.5)), b = Math.min(n - 1, Math.floor((t.x + r - x0) / step + pad - 0.5)), c = Math.max(0, Math.ceil((t.z - r - z0) / step + pad - 0.5)), d = Math.min(n - 1, Math.floor((t.z + r - z0) / step + pad - 0.5));
-      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u - pad + 0.5) * step - t.x, dz = z0 + (v - pad + 0.5) * step - t.z, g = Math.exp(-(dx * dx + dz * dz) / (R * R)), o = v * n + u; if (g > out[o]) out[o] = g; }
+      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u - pad + 0.5) * step - t.x, dz = z0 + (v - pad + 0.5) * step - t.z, g = Math.exp(-(dx * dx + dz * dz) / (R * R)) * (BARE[t.kind] ? 0.4 : 1), o = v * n + u; if (g > out[o]) out[o] = g; }
     }
     return out;
   }
@@ -285,6 +310,8 @@ export class TileMaker {
       const I = size[t.kind], s = t.scale, R = I.reach * s, T = I.height * s;
       if (t.kind.startsWith('shrub')) { cast(t.x, t.z, T * 0.5, R * 0.86, T * 0.42, 0.7, 0.6); continue; }
       if (Math.max(Math.abs(t.x - x0 - TILE / 2), Math.abs(t.z - z0 - TILE / 2)) > TILE / 2 + R + T * cot + 2) continue;
+      // A fir is a spire of boughs, and a bare tree lets most of the light through.
+      if (t.tone !== undefined) { const bare = BARE[t.kind]; for (let k = 0; k < 6; k++) { const a = t.yaw + k * 2.4, u = (k + 0.6) / 6; cast(t.x + (bare ? Math.cos(a) * R * 0.4 : 0), t.z + (bare ? Math.sin(a) * R * 0.4 : 0), T * (0.12 + u * 0.78), R * (bare ? 0.45 : 0.92 * (1 - u) + 0.08), T * 0.15, bare ? 0.24 : 0.62, 0.5); } cast(t.x, t.z, T * 0.2, 0.3, T * 0.2, 0.5, 0.5); continue; }
       cast(t.x, t.z, T * 0.66, R * 0.46, T * 0.24, 0.62, 0.55); const m = 7, r0 = Math.abs(Math.sin(t.x * 12.9 + t.z * 78.2)) * 6.283;
       for (let k = 0; k < m; k++) { const a = r0 + k * 6.283 / m, v = Math.abs(Math.sin(r0 * 31.7 + k * 4.71)), w = 0.60 + v * 0.20; cast(t.x + Math.cos(a) * R * w, t.z + Math.sin(a) * R * w, T * (0.50 + ((k * 3) % m) / m * 0.34), R * (0.27 + v * 0.13), T * 0.13, 0.66, 0.62); }
       for (let k = 0; k < 3; k++) cast(t.x, t.z, T * (0.06 + k * 0.13), 0.34 + s * 0.12, T * 0.09, 0.5, 0.5);

@@ -2,8 +2,10 @@
 ledge and icicle. It is kept as a picture of its own and laid onto the real rock from the
 place the picture is seen from, and only where the rock can be seen from there.
 
-Red: bare rock or snow. Green: how much lighter or darker than the wall around it (the light
-itself is left out, so the hour can change). Blue: ice. Alpha: how far to believe it."""
+Two sheets, one under the other in the game. `crown.webp`, red: bare rock or snow; green: ice;
+blue: how far to believe it. `crown_light.webp`: how much lighter, darker or warmer the picture is
+there than the game would draw it by itself, two stops either way; made by likeness.py, which
+compares the two."""
 import numpy as np
 from PIL import Image, ImageFilter
 import split_crown as crown
@@ -31,7 +33,7 @@ def make(picture):
     wide = crown.rocks(picture); dark = np.clip((168 - a[..., 2]) / 26, 0, 1); rock = np.clip(wide * 1.5, 0, 1) * np.maximum(dark, smooth(620, 740, y) * 0.75)
     # a fir before the snow is no rock: what is dark there is taken for the snow behind it
     tree = (dark > 0.25) & (rock < 0.4); sure = 1 - np.clip(fast(tree.astype(float), 2) * 3, 0, 1)
-    tone = np.ones((h, w))
+    tone = np.ones((h, w))      # how much lighter than the wall around it
     for of, much in ((rock, 1.0), (1 - rock, 0.85)):
         m = np.clip(of * 1.6 - 0.3, 0, 1) * sure + 1e-4; mean = fast(lum * m, 26) / np.maximum(fast(m, 26), 1e-4); mean = mean if much == 1 else mean * 0.35 + 192 * 0.65      # snow keeps its broad light and shade
         tone = np.where(of > 0.5, 1 + (lum / np.maximum(mean, 20) - 1) * much * np.clip(m * 1.2, 0, 1), tone)
@@ -40,8 +42,8 @@ def make(picture):
     for x0, y0, x1, y1 in ICE: ice = np.maximum(ice, cold * np.clip(np.minimum(np.minimum(x - x0, x1 - x), np.minimum(y - y0, y1 - y)) / 6, 0, 1))
     ice = np.clip(fast(ice, 2.2) * 1.7, 0, 1); top = crown_line(a)
     trust = np.clip((y - top - 1) / 4, 0, 1) * smooth(BLUFF, BLUFF + 60, x) * smooth(RIGHT, RIGHT - 24, x) * smooth(880, 780, y); trust *= smooth(10, -70, y - np.interp(x, MIST[0], MIST[1]))
-    g = np.clip(0.5 + np.log2(np.clip(tone, 0.5, 2)) * 0.5, 0, 1); q = lambda v, n: np.round(np.clip(v, 0, 1) * n) * (255 / n)
-    return np.dstack([q(rock, 15), q(g, 40), q(ice, 15), q(trust, 15)]).round().astype(np.uint8)
+    q = lambda v, n: np.round(np.clip(v, 0, 1) * n) * (255 / n)
+    return np.dstack([q(rock, 31), q(ice, 31), q(trust, 31)]).round().astype(np.uint8)
 
 
 def crown_line(a):
@@ -63,4 +65,4 @@ def seen(H, x0, z0, cell, eye):
 
 def lens(eye):
     """How the picture looks, for the game."""
-    return dict(eye=[round(float(v), 3) for v in eye], yaw=crown.YAW, f=crown.F, at=[crown.CX, crown.Y0], size=[crown.WIDE, crown.TALL], file='crown.webp')
+    return dict(eye=[round(float(v), 3) for v in eye], yaw=crown.YAW, f=crown.F, at=[crown.CX, crown.Y0], size=[crown.WIDE, crown.TALL], file='crown.webp', light='crown_light.webp')

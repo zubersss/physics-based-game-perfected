@@ -7,9 +7,10 @@ import {
 import { surface, bump, flip, day, placed, airLight, lens, finer, groundHeight, inReach, hazeNode } from './light.js';
 import { bend, closed } from './bend.js';
 import { detail } from '../engine/detail.js';
+import { buildWoodland, WINTER_STEPS } from './woodland.js';
 import { KINDS, SHARE, GROW, row, place, turned, woodShape, crowns, Batch, swayed, air, leafLeft, chanceOf } from './crowd.js';
 
-const NEARBY = 46, far = uniform(NEARBY), STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26] };
+const NEARBY = 46, far = uniform(NEARBY), STEPS = { maple: [13, 34, 44], spread: [14, 34, 46], shrub: [7, 14, 26], shrub2: [7, 14, 26], ...WINTER_STEPS };
 // gold, orange, red, green
 const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02, 1.0, 0.42]];
 
@@ -74,7 +75,8 @@ export function buildTrees(stage, V, ground, wind) {
     const set = (L, layer, room) => [new Batch(scene, bare[L], woodMat, { layer, room, name: 'wood' }), new Batch(scene, crown[k], leafMat, { layer, room, share: Math.round(crown[k].all * SHARE[L]), grow: GROW[L], name: 'leaves', order: 1, small: stage.webgpu })];
     lists[k] = { eye: [0, 1, 2, 3].map((L) => set(L, 0, 64 + 64 * L)), mirror: set(2, 2, 16) };
   }
-  const every = Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
+  // (the winter country's trees are added to these lists further down)
+  const gather = () => Object.values(lists).flatMap((l) => [...l.eye.flat(), ...l.mirror]);
 
   // Trees come and go with the ground they stand on.
   const byTile = new Map(), marks = new Map(), extra = []; let plants = [], close = [];             // marks: what became of broken trees; extra: the parts lying about
@@ -83,9 +85,9 @@ export function buildTrees(stage, V, ground, wind) {
     const x = t.x - ground.ox, z = t.z - ground.oz, lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
-    const base = TINT[t.a], [b, g] = grove(t.x, t.z, r(1.3), r(2.1)), tint = new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);
+    const cold = t.tone !== undefined, base = TINT[t.a], [b, g] = cold ? [t.tone, 0] : grove(t.x, t.z, r(1.3), r(2.1)), tint = cold ? new THREE.Vector3(t.tone, 0, t.hill) : new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);      // of a winter tree: its tone, how much of its snow has gone, and whether it stands on a mountain
     const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
-    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
+    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: cold || t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
   const relist = () => { plants = [...byTile.values()].flat(); woods.stale = true; };
   ground.on('tile', (t) => { byTile.set(t, t.plants.map((q) => { const p = make(q), was = marks.get(nameOf(p)); if (was) Object.assign(p, was); return p; })); relist(); });
@@ -98,29 +100,35 @@ export function buildTrees(stage, V, ground, wind) {
   const WOODS = [{ cell: 11.5, from: 186, to: 430 }, { cell: 23, from: 415, to: 960 }, { cell: 50, from: 930, to: 2300 }, { cell: 112, from: 2230, to: 5200 }], ROOM = 13000, COLS = 8;
   const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry();
   fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); fg.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+  const two = V.woodland ? new Float32Array(ROOM * COLS) : null, buffer2 = two && new THREE.InstancedInterleavedBuffer(two, COLS), fg2 = two && new THREE.InstancedBufferGeometry(); if (two) { fg2.setAttribute('position', fg.attributes.position); fg2.setIndex(fg.index); fg2.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer2, 4, 0)); fg2.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer2, 4, 4)); fg2.instanceCount = 0; }      // the winter country's own
   const blocks = new Map(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera(), last = [1e9, 0, 9, 9];
   // One square block of far woods: rows measured from its own corner.
   const block = (w, L, i, j) => {
     const key = `${L},${i},${j}`; let b = blocks.get(key); if (b) return b;
-    const rows = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }; let top = -1e9, low = 1e9;
+    const rows = [], cold = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }, S = n * w.cell; let top = -1e9, low = 1e9;
+    const far1 = (t, grow) => { const size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z); top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, woodland.code(t.kind) + (L + 1) * 8, t.yaw, t.tone, t.hill * 2); };
+    // Those that were planted: each of them while they can be told apart, and then one for several.
+    if (woodland) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 9 : 40; atlas.plantedIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, sure, k) => { if (k % one === 0 && (sure || atlas.water(t.x, t.z, W).d > W.half + 2.5)) far1(t, one ** 0.42); }); }
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
       const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || (atlas.home && Math.max(Math.abs(t.x), Math.abs(t.z)) < 124)) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
+      if (t.tone !== undefined) { far1(t, Math.max(1, w.cell / 11.5) ** 0.92); continue; }
       const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * Math.max(1, w.cell / 11.5) ** 0.92, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
       rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...grove(t.x, t.z, v, v * 7 % 1));
     }
-    blocks.set(key, b = { rows: new Float32Array(rows), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
+    blocks.set(key, b = { rows: new Float32Array(rows), cold: new Float32Array(cold), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
     return b;
   };
   const woods = {
     stale: true,
     fill(camera, yaw, pitch) {
       const { x, z } = camera.position; if (!this.stale && Math.hypot(x - last[0], z - last[1]) < 5 && Math.abs(yaw - last[2]) < 0.12 && Math.abs(pitch - last[3]) < 0.15) return;
-      this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0;
+      this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0, n2 = 0;
       wide.copy(camera, false); wide.clearViewOffset(); wide.fov = Math.min(120, camera.fov + 16); wide.far = 9000; wide.updateProjectionMatrix(); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
       // The nearest first: what stands in front hides the rest before any work goes into it.
       const near = []; for (const p of plants) { if (!p.picture || p.gone) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < 200 && fr.intersectsSphere(p.ball)) near.push([d, p]); }
       for (const [, p] of near.sort((a, b) => a[0] - b[0])) {
-        if (n >= ROOM) break;
+        if (p.t.tone !== undefined) { if (n2 >= ROOM) continue; const o = n2++ * COLS; two[o] = p.x; two[o + 1] = p.y; two[o + 2] = p.z; two[o + 3] = info[p.t.kind].span * p.t.scale; two[o + 4] = woodland.code(p.t.kind); two[o + 5] = p.t.yaw; two[o + 6] = p.t.tone; two[o + 7] = p.tint.y + p.t.hill * 2; continue; }
+        if (n >= ROOM) continue;
         // Near ones are drawn in full for the eye; only the stream mirrors their picture.
         const o = n++ * COLS; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = info[p.t.kind].span * p.t.scale; data[o + 4] = (p.t.kind === 'spread' ? 4 : 0) + p.t.a; data[o + 5] = p.t.yaw; data[o + 6] = p.bright; data[o + 7] = p.green;
       }
@@ -129,14 +137,15 @@ export function buildTrees(stage, V, ground, wind) {
         for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
           const mx = (i + 0.5) * S - wx, mz = (j + 0.5) * S - wz, d = Math.hypot(mx, mz); if (d > w.to + S * 0.7 || d < w.from - S * 0.72) continue;
           ball.center.set(mx + x, camera.position.y, mz + z); ball.radius = S * 0.72 + 60; if (!fr.intersectsSphere(ball) && Math.abs(pitch) < 0.5) continue;
-          const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!b.rows.length || !fr.intersectsSphere(ball)) continue;
+          const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!(b.rows.length || b.cold.length) || !fr.intersectsSphere(ball)) continue;
           seen.push([d, b, i * S - ground.ox, j * S - ground.oz]);
         }
       });
       for (const [, b, ax, az] of seen.sort((a, b) => a[0] - b[0])) {
-        const m = Math.min(ROOM - n, b.rows.length / COLS); if (m <= 0) break; data.set(m * COLS < b.rows.length ? b.rows.subarray(0, m * COLS) : b.rows, n * COLS); for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } n += m;
+        const add = (rows, data, n) => { const m = Math.min(ROOM - n, rows.length / COLS); if (m <= 0) return n; data.set(m * COLS < rows.length ? rows.subarray(0, m * COLS) : rows, n * COLS); for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } return n + m; };
+        n = add(b.rows, data, n); if (two) n2 = add(b.cold, two, n2);
       }
-      fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true;
+      fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true; if (two) { fg2.instanceCount = this.count2 = n2; buffer2.clearUpdateRanges(); buffer2.addUpdateRange(0, n2 * COLS); buffer2.needsUpdate = true; }
     },
   };
   const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), eye = lens.eye;               // the real eye, also while the reflection is drawn
@@ -156,19 +165,22 @@ export function buildTrees(stage, V, ground, wind) {
   const hueOf = varying(tones.element(int(leaf4)).mul(K.z).mul(vec3(1, K.w, 1))), leafy = dot(pic.rgb, vec3(0.5, 0.45, 0.05)), fraw = pic.rgb.mul(hueOf).mul(smoothstep(0.06, 0.55, leafy).mul(0.85).add(0.45)), away = varying(smoothstep(260, 1800, away0));
   const fc = mix(fraw, vec3(dot(fraw, vec3(0.35, 0.5, 0.15))).mul(vec3(1.12, 0.98, 0.90)), away.mul(0.45));   // colour thins with distance
   const farMat = surface({ colour: vec4(fc, pic.a), normal: fn, wrap: 0.05, own: smoothstep(0.02, 0.95, pn.z).mul(0.80).add(0.20), through: fc.mul(fc.add(0.4)).mul(0.62).mul(pn.z.mul(0.7).add(0.45)), open: pn.z.mul(0.78).add(0.36).mul(fc.mul(1.6).add(0.75)), air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 });
-  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(lifted(fq.y).mul(Aw));
+  const swing = (t) => sin(t.mul(1.1).add(A.x.mul(0.31)).add(A.z.mul(0.23))).mul(0.006).add(0.008).mul(wind.speed).mul(fq.y.mul(fq.y)).mul(Aw) , stands = (t, sunk = 0) => A.xyz.add(right.mul(fq.x.mul(Aw).add(swing(t)))).add(lifted(sunk ? fq.y.sub(sunk) : fq.y).mul(Aw));
   farMat.positionNode = placed(stands(wind.time), stands(wind.was)); farMat.foot = () => A.xyz;
   const pictures = new THREE.Mesh(fg, farMat); pictures.frustumCulled = false; pictures.matrixAutoUpdate = false; pictures.renderOrder = 5; pictures.name = 'far trees'; pictures.layers.enable(2); stage.scene.add(pictures);
   // Past the baked shade each of them still darkens the ground it stands on,
   // to the side the sun leaves it. One soft ragged patch each.
   const lean2 = day.toSun.xz.negate().div(day.toSun.y.max(0.3)).mul(0.42), flatQ = vec2(fq.x.mul(2), fq.y.mul(2).sub(1)), under = A.xz.add(lean2.mul(Aw)).add(flatQ.mul(Aw.mul(0.46))), spread2 = varying(vec4(flatQ, A.x.mul(0.37).add(A.z.mul(0.61)), inReach(vec3(under.x, 0, under.y)).oneMinus().mul(smoothstep(1500, 700, away0)).mul(1)));
-  const shadeMat = new THREE.NodeMaterial(); shadeMat.transparent = true; shadeMat.depthWrite = false; shadeMat.lights = false; shadeMat.fog = false; shadeMat.side = THREE.DoubleSide; shadeMat.premultipliedAlpha = true; shadeMat.blending = THREE.CustomBlending; shadeMat.blendSrc = THREE.OneFactor; shadeMat.blendDst = THREE.OneMinusSrcAlphaFactor; shadeMat.colorNode = vec4(0, 0, 0, 1);
-  shadeMat.outputNode = Fn(() => { const p = spread2.xy, r = length(p), rag = sin(p.x.mul(5.3).add(spread2.z)).mul(sin(p.y.mul(6.1).sub(spread2.z.mul(1.7)))).mul(0.20).add(sin(p.x.mul(13).add(p.y.mul(9)).add(spread2.z)).mul(0.07)); return vec4(0, 0, 0, smoothstep(0.95, 0.35, r.add(rag)).mul(0.58).mul(spread2.w).mul(varying(hazeNode().a).oneMinus())); })();
-  shadeMat.positionNode = placed(vec3(under.x, groundHeight(vec3(under.x, 0, under.y)).add(Aw.mul(0.03)).add(0.15), under.y)); shadeMat.polygonOffset = true; shadeMat.polygonOffsetFactor = -2; shadeMat.polygonOffsetUnits = -8;
-  const shades = new THREE.Mesh(fg, shadeMat); shades.frustumCulled = false; shades.matrixAutoUpdate = false; shades.renderOrder = 1; shades.name = 'far shade'; stage.scene.add(shades);
+  const shading = (much) => { const shadeMat = new THREE.NodeMaterial(); shadeMat.transparent = true; shadeMat.depthWrite = false; shadeMat.lights = false; shadeMat.fog = false; shadeMat.side = THREE.DoubleSide; shadeMat.premultipliedAlpha = true; shadeMat.blending = THREE.CustomBlending; shadeMat.blendSrc = THREE.OneFactor; shadeMat.blendDst = THREE.OneMinusSrcAlphaFactor; shadeMat.colorNode = vec4(0, 0, 0, 1);
+  shadeMat.outputNode = Fn(() => { const p = spread2.xy, r = length(p), rag = sin(p.x.mul(5.3).add(spread2.z)).mul(sin(p.y.mul(6.1).sub(spread2.z.mul(1.7)))).mul(0.20).add(sin(p.x.mul(13).add(p.y.mul(9)).add(spread2.z)).mul(0.07)); return vec4(0, 0, 0, smoothstep(0.95, 0.35, r.add(rag)).mul(much).mul(spread2.w).mul(varying(hazeNode().a).oneMinus())); })();
+  shadeMat.positionNode = placed(vec3(under.x, groundHeight(vec3(under.x, 0, under.y)).add(Aw.mul(0.03)).add(0.15), under.y)); shadeMat.polygonOffset = true; shadeMat.polygonOffsetFactor = -2; shadeMat.polygonOffsetUnits = -8; return shadeMat; };
+  const shades = new THREE.Mesh(fg, shading(0.58)); shades.frustumCulled = false; shades.matrixAutoUpdate = false; shades.renderOrder = 1; shades.name = 'far shade'; stage.scene.add(shades);
+  // The winter country's trees: the same lists, with their own shapes and pictures.
+  const woodland = V.woodland ? buildWoodland(stage, V, wind, { A, K, dir, right, lifted, Aw, stands }) : null; if (woodland) { Object.assign(lists, woodland.lists); for (const [mat, order, name, layer] of [[woodland.farMat, 5, 'far winter trees', 2], [shading(0.2), 1, 'far winter shade']]) { const m = new THREE.Mesh(fg2, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; m.name = name; if (layer) m.layers.enable(layer); stage.scene.add(m); } }
+  const every = gather();
 
   return {
-    pictures, crown, woods, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; }, extra, all: () => (extra.length ? [...plants, ...extra] : plants),
+    pictures, crown, woods, woodland, near: every.map((b) => b.mesh), get plants() { return plants; }, get close() { return close; }, extra, all: () => (extra.length ? [...plants, ...extra] : plants),
     // Remembers what has become of a tree, so that it is still so when you come back.
     mark(p) { marks.set(nameOf(p), { cut: p.cut, gone: p.gone, hidden: p.hidden, bare: p.bare, fire: p.fire }); woods.stale = true; }, unmark(p) { marks.delete(nameOf(p)); woods.stale = true; },
     // Which trees are near enough to be real, and how finely. Runs when the eye

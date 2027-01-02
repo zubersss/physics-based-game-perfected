@@ -6,6 +6,7 @@ import { buildLight, useGround, useCountry, day, flicker, sway, lens, keen } fro
 import { Ground } from './window.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
+import { readWoodland } from './woodland.js';
 import { buildTreeShadows } from './shadows.js';
 import { buildGrass, buildFallen } from './grass.js';
 import { sowing } from './scatter.js';
@@ -28,7 +29,7 @@ fr.intersectsSphere = function (ball) { if (!bend.on) return THREE.Frustum.proto
 
 export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } = {}) {
   const V = await loadMap(stage, dir, { kit, sheets }), before = new Set(stage.scene.children);
-  const country = V.layout.inset ? await Winter.open(stage, V) : null; useCountry(country); stage.country = V.country = country; stage.dropPipelines();
+  const country = V.layout.inset ? (await Promise.all([Winter.open(stage, V), readWoodland(stage, V)]))[0] : null; useCountry(country); stage.country = V.country = country; stage.dropPipelines();
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky, V.tex.ground_c);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.country = country; hours.set('day');
