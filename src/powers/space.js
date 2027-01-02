@@ -5,6 +5,7 @@
 import { KIND } from '../sim/bits.js';
 import { bend } from '../world/bend.js';
 import { rnd, clamp, smooth, turn, HUE } from './ways.js';
+import { CUT } from './blade.js';
 
 export const SPACE = {
   lock: 34, rest: 'bend', tap: { id: 'tap', say: 'Jump', do: 'spaceJump', clip: 'stride', hand: 'L', rate: 1.35 },
@@ -12,6 +13,7 @@ export const SPACE = {
     { id: 'bend', grow: 0.8, say: 'Bend', how: 'Hold: the land folds and what you look at comes to you. Let go and you are there, or the person or animal is beside you. Look away before you let go to leave it as it was.', do: 'spaceBend', clip: 'reel', hand: 'B', grip: 'claw', rate: 1.5, lit: (P) => !!P.fold },
     { id: 'jump', say: 'Jump', how: 'You are at once wherever you look, however far.', do: 'spaceJump', clip: 'stride', hand: 'L', rate: 1.35 },
     { id: 'endless', say: 'Endless', how: 'Shuts someone into a few steps of ground that never end. Again to let them out.', do: 'spaceEndless', clip: 'weave', hand: 'B', rate: 1.6, least: 0.7, lit: (P) => P.loops.length > 0 },
+    CUT,      // only where the land can be cut
   ],
 };
 const NEAR = 2.6, SLIT = 0.8, FINE = 185, AFAR = 44, SEAM = [1.5, 0.8, 3.4];

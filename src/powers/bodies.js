@@ -9,7 +9,7 @@ const CELLS = 60, SPAN = 90, MOST = 180, v = new Vector3(), q = new Quaternion()
 let R = null;
 
 export class Bodies {
-  constructor(map, fields) { this.map = map; this.fields = fields; this.things = []; this.fixed = new Set(); this.floor = null; this.homes = new Map(); this.posts = new Map(); this.x = 1e9; this.z = 0; this.stale = true; this.left = 0; this.me = null; this.world = null; this.awake = 0; }
+  constructor(map, fields) { this.map = map; this.fields = fields; this.things = []; this.fixed = new Set(); this.floor = null; this.homes = new Map(); this.posts = new Map(); this.rocks = new Map(); this.x = 1e9; this.z = 0; this.stale = true; this.left = 0; this.me = null; this.world = null; this.awake = 0; }
   async open() {
     R ??= await import('@dimforge/rapier3d-simd-compat').then(async (m) => { await m.init(); return m; }); if (this.closed) return;
     this.world = new R.World({ x: 0, y: -9.81, z: 0 }); this.world.timestep = 1 / 60; this.world.numSolverIterations = 2; this.rock = this.world.createRigidBody(R.RigidBodyDesc.fixed()); this.me = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0)); this.world.createCollider(R.ColliderDesc.capsule(0.55, 0.34).setFriction(0.3).setCollisionGroups(YOU), this.me);
@@ -47,6 +47,12 @@ export class Bodies {
   // One standing piece has gone; the rest stays as it is.
   unfix(c) { if (this.fixed.delete(c)) this.world.removeCollider(c, true); }
 
+  // The pieces cut out of the land (cut/cutter.js), wherever they lie or slide: as solid as the ground, and led by their own laws.
+  stand(list, ox, oz) {
+    const { world, rocks } = this; for (const [b, t] of rocks) if (!list.includes(b)) { world.removeRigidBody(t); rocks.delete(b); }
+    for (const b of list) { const at = { x: b.p.x - ox, y: b.p.y, z: b.p.z - oz }; let t = rocks.get(b); if (t) { t.setNextKinematicTranslation(at); t.setNextKinematicRotation(b.q); continue; } t = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y, at.z).setRotation(b.q)); for (const s of b.solids) { const d = R.ColliderDesc.convexHull(Float32Array.from(s.pts.flatMap((p) => [p.x, p.y, p.z]))); if (d) world.createCollider(d.setFriction(0.8).setCollisionGroups(STILL), t); } rocks.set(b, t); }
+  }
+
   // A thing: where it is, how it is turned, and the shapes it is made of, in
   // its own axes. `density` in kilos a cubic metre.
   add({ x, y, z, turn = null, shapes, density = 600, vx = 0, vy = 0, vz = 0, spin = 0, friction = 0.75, bounce = 0.08, drag = 0.05, soft = false, ...more }) {
@@ -67,6 +73,7 @@ export class Bodies {
     // With nothing loose, the still world is kept ready all the same, a moment after each change.
     if (!things.length) { const far = Math.hypot(me.x - this.x, me.z - this.z) > 18; if (this.stale || far) { this.idle = (this.idle ?? 0) + dt; if (this.idle > 0.7) { this.idle = 0; this.laying = this.lay(me.x, me.z); } } if (this.laying) { const until = performance.now() + 1; while (performance.now() < until) if (this.laying.next().done) { this.laying = null; world.step(); break; } } return; }
     if (this.laying) this.settle(this.x, this.z); if (this.stale || Math.hypot(me.x - this.x, me.z - this.z) > 18) this.settle(me.x, me.z); this.me.setNextKinematicTranslation({ x: me.x, y: me.y + 0.92, z: me.z });
+    this.map.powers?.cutter?.solid(this, me);
     // Where time runs slowly a thing keeps its path and only takes longer over it.
     for (const t of things) {
       const k = this.fields.pace(t.x, t.z), w = this.fields.weight(t.x, t.z, t.y) * (t.lift ?? 1); if (k !== t.pace) { const f = k / t.pace, l = t.body.linvel(), a = t.body.angvel(); t.body.setLinvel({ x: l.x * f, y: l.y * f, z: l.z * f }, true); t.body.setAngvel({ x: a.x * f, y: a.y * f, z: a.z * f }, true); t.pace = k; t.body.wakeUp(); } const g = w * k * k; if (g !== t.heavy) { t.body.setGravityScale(g, true); t.heavy = g; t.body.wakeUp(); } else if (g < 0.5) t.body.wakeUp();      // hanging in the air is not lying still
@@ -82,5 +89,5 @@ export class Bodies {
     }
     for (const t of [...things]) if (t.gone || Math.hypot(t.x - me.x, t.z - me.z) > 85) { this.remove(t); t.rest?.(); }
   }
-  shift(dx, dz) { this.laying = null; this.x = 1e9; this.stale = true; for (const t of this.things) { t.x -= dx; t.z -= dz; t.body.setTranslation({ x: t.x, y: t.y, z: t.z }, false); } }
+  shift(dx, dz) { this.laying = null; this.x = 1e9; this.stale = true; for (const t of this.rocks.values()) this.world.removeRigidBody(t); this.rocks.clear(); for (const t of this.things) { t.x -= dx; t.z -= dz; t.body.setTranslation({ x: t.x, y: t.y, z: t.z }, false); } }
 }

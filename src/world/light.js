@@ -2,9 +2,10 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, length, uniform, vec2, vec3, vec4, float, texture, positionWorld, cameraPosition, normalize, clamp, dot, max, mix, exp, smoothstep, equirectUV, fog, pow, log2, abs, texture3D, varying, uniformArray, select,
-  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, floor, step, shadow as shadowOf, lightShadowMatrix, If,
+  diffuseColor, positionWorldDirection, dFdx, dFdy, cross, faceDirection, positionPrevious, cos, sin, fract, floor, step, min, shadow as shadowOf, lightShadowMatrix, If,
 } from 'three/tsl';
 import { bent } from './bend.js';
+import { CELL } from '../cut/net.js';
 import { SHADOW_LAYER } from './shadows.js';
 
 // Things that move have a small shadow picture of their own, redrawn every
@@ -59,7 +60,7 @@ const five = () => uniformArray(Array.from({ length: 5 }, () => new THREE.Vector
 export const tables = { ground: five(), air: five() };
 const air = {};
 let sheetOfSky = null;
-export function useGround(maps, sky = null, ground = null) { Object.assign(air, maps); sheetOfSky = sky; flecks = ground; }
+export function useGround(maps, sky = null, ground = null) { Object.assign(air, { peak: null, ridge: null }, maps); sheetOfSky = sky; flecks = ground; }
 // What the weather and the powers have left on things hereabouts: wet, frost,
 // swept bare, scorched. See sim/wind.js.
 let marks = null;
@@ -69,8 +70,18 @@ const decode = (t, table) => max(table.element(0).rgb.add(table.element(1).rgb.m
 export const onWindow = (P) => P.xz.div(512);                                          // the fine ground, which wraps
 export const onMap = (P) => P.xz.add(lens.origin).div(lens.size).add(0.5);             // the whole map, coarsely
 export const inReach = (P) => { const d = abs(P.xz.sub(lens.eye.xz)); return smoothstep(lens.reach, lens.reach.sub(14), max(d.x, d.y)); };
+// Mountains, on the maps that have any (see massif.js): how many, where each lies (west,
+// north, east and south in the map's metres), and where it begins in their picture.
+export const ranges = { count: 0, edge: uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4()), 'vec4'), row: uniformArray([0, 0, 0, 0], 'float'), size: uniform(new THREE.Vector2(1, 1)) };
+// A place in that picture, whether there is a mountain at all, and how many metres inside its rim.
+export const onPeak = (P) => Fn(() => {
+  const w = P.xz.add(lens.origin).toVar(), out = vec4(0).toVar();
+  for (let i = 0; i < ranges.count; i++) { const r = ranges.edge.element(i), q = w.sub(r.xy), e = r.zw.sub(w), deep = min(min(q.x, q.y), min(e.x, e.y)); If(deep.greaterThan(0), () => { out.assign(vec4(q.div(CELL).add(vec2(0.5, ranges.row.element(i).add(0.5))).div(ranges.size), 1, deep)); }); }
+  return out;
+})();
 const whole = (t) => t.r.add(t.g);
-export const groundHeight = (P) => mix(whole(texture(air.top, onMap(P)).level(0)), whole(texture(air.high, onWindow(P)).level(0)), inReach(P));
+const wideHeight = (P) => { const h = whole(texture(air.top, onMap(P)).level(0)); if (!air.peak) return h; const q = onPeak(P); return mix(h, whole(texture(air.peak, q.xy).level(0)), q.z); };
+export const groundHeight = (P) => mix(wideHeight(P), whole(texture(air.high, onWindow(P)).level(0)), inReach(P));
 export const groundLight = (P) => mix(day.skyLight.mul(0.62).add(day.sun.mul(0.02)), decode(texture(air.glow, onWindow(P)), tables.ground), inReach(P));
 export const airLight = (P) => {
   const h = max(P.y.sub(whole(texture(air.high, onWindow(P)).level(0))), 0), at = vec3(onWindow(P), log2(h.add(2)).sub(1.17).div(0.7075).add(0.5).div(5)), off = inReach(P).oneMinus();

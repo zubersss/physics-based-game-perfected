@@ -11,6 +11,7 @@ import TileWorker from './tile.worker.js?worker&inline';
 import { server, splitHeights } from './tilework.js';
 import { Atlas, TILE, RES, STEP, LIGHT, AIR } from './tile.js';
 import { lens } from './light.js';
+import { Massifs } from './massif.js';
 
 export const SPAN = 512, SIDE = SPAN / TILE;
 const W = SPAN / STEP, M = W - 1, mod = (a, n) => ((a % n) + n) % n;
@@ -31,11 +32,13 @@ class Crew {
   }
   // `rank` is how far away the work is; nearer work goes first.
   ask(ask, rank = 0) { return new Promise((ok) => { this.queue.push({ ask, rank, ok }); this.queue.sort((a, b) => a.rank - b.rank); this.pump(); }); }
+  // Something all of them have to know. No answer comes.
+  tell(ask) { if (this.local) this.local(ask); else for (const w of this.all) w.postMessage({ id: -1, ask }); }
   pump() {
     if (this.local) { if (!this.timer && this.queue.length) this.timer = setTimeout(() => { this.timer = 0; const q = this.queue.shift(); if (q) q.ok(this.local(q.ask)[0]); this.pump(); }, 4); return; }
     while (this.idle.length && this.queue.length) { const w = this.idle.pop(), q = this.queue.shift(), id = this.next++; this.asked.set(id, q); w.postMessage({ id, ask: q.ask }); }
   }
-  back(w, { id, out, failed }) { this.idle.push(w); const q = this.asked.get(id); this.asked.delete(id); if (failed) console.error(failed); else q?.ok(out); this.pump(); }
+  back(w, { id, out, failed }) { if (id === -1) { if (failed) console.error(failed); return; } this.idle.push(w); const q = this.asked.get(id); this.asked.delete(id); if (failed) console.error(failed); else q?.ok(out); this.pump(); }
   close() { for (const w of this.all) w.terminate(); clearTimeout(this.timer); this.queue = []; }
 }
 
@@ -51,6 +54,7 @@ export class Ground {
     const { height: C, n, covers } = this.atlas, lie = new Uint8Array(n * n * 4), cell = this.atlas.cell;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * n + i, dx = (C[j * n + Math.min(n - 1, i + 1)] - C[j * n + Math.max(0, i - 1)]) / (2 * cell), dz = (C[Math.min(n - 1, j + 1) * n + i] - C[Math.max(0, j - 1) * n + i]) / (2 * cell), l = 1 / Math.hypot(dx, 1, dz); lie[o * 4] = (-dx * l * 0.5 + 0.5) * 255; lie[o * 4 + 1] = (-dz * l * 0.5 + 0.5) * 255; lie[o * 4 + 2] = 255; lie[o * 4 + 3] = 255; }
     const edge = THREE.ClampToEdgeWrapping; m.top = flat(splitHeights(C), n, THREE.RGFormat, THREE.HalfFloatType, edge); m.lie = flat(lie, n, THREE.RGBAFormat, undefined, edge); m.cover = flat(new Uint8Array(covers), this.atlas.m, THREE.RGBAFormat, undefined, edge); m.hills = flat(new Uint8Array((n / 2) ** 2).fill(255), n / 2, THREE.RedFormat, undefined, edge);
+    if (this.atlas.peaks) { const q = this.massifs = new Massifs(this); m.peak = q.peak; m.ridge = q.ridge; this.lie = lie; }
     lens.size.value = this.size; this.staging = new Map(); this.sun = [-0.8, 0.585, -0.13]; this.crew = new Crew(2);
     this.canopy = this.reader(this.G, 4, 3, 255); this.litter = this.reader(this.G, 4, 1, 255); this.meadow = this.reader(this.G, 4, 2, 255); this.worn = this.reader(this.S, 4, 3, 204); const e = this.reader(this.G, 4, 0, 255); this.edge = (x, z) => (e(x, z) - 0.5) * 8;
     const h = this.reader(this.H, 1, 0, 1); this.height = (x, z) => (this.has(x, z) ? h(x, z) : this.atlas.coarse(x + this.ox, z + this.oz));
@@ -92,7 +96,8 @@ export class Ground {
   accept(t, many = false) {
     const key = t.i * 4096 + t.j; this.asked.delete(key); if (t.i < this.a || t.i >= this.a + SIDE || t.j < this.b || t.j >= this.b + SIDE) return;
     const u = mod(t.i, SIDE), v = mod(t.j, SIDE), { maps: m } = this;
-    for (let r = 0; r < RES; r++) { const o = (v * RES + r) * W + u * RES; this.H.set(t.height.subarray(r * RES, (r + 1) * RES), o); this.G.set(t.ground.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); this.S.set(t.slope.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); }
+    for (let r = 0; r < RES; r++) this.G.set(t.ground.subarray(r * RES * 4, (r + 1) * RES * 4), ((v * RES + r) * W + u * RES) * 4); this.earth?.arrive(t);      // what has been cut or dug there is laid down again
+    for (let r = 0; r < RES; r++) { const o = (v * RES + r) * W + u * RES; this.H.set(t.height.subarray(r * RES, (r + 1) * RES), o); this.S.set(t.slope.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); }
     this.patch(m.high, t.high, u * RES, v * RES, RES); this.patch(m.slope, t.slope, u * RES, v * RES, RES); this.patch(m.ground, t.ground, u * RES, v * RES, RES); this.patch(m.glow, t.glow, u * LIGHT, v * LIGHT, LIGHT);
     this.fill(t, u, v); if (!many) this.box();
     this.tiles.set(key, t); t.x = t.i * TILE - this.ox; t.z = t.j * TILE - this.oz; for (const k of ['height', 'high', 'ground', 'glow', 'up', 'down']) delete t[k];
@@ -128,11 +133,21 @@ export class Ground {
   }
   // The sun has moved: work out afresh where it reaches, a tile at a time.
   relight(first = false) {
-    this.crew.ask({ hills: true, sun: this.sun }, first ? -1 : 500).then(({ hills }) => { this.maps.hills.image.data.set(hills); this.maps.hills.needsUpdate = true; });
+    this.shadeHills(first ? -1 : 500);
     for (const t of this.tiles.values()) this.crew.ask({ shade: [t.i, t.j], sun: this.sun }, 300).then(({ shade }) => {
       if (!this.tiles.has(t.i * 4096 + t.j)) return; const s = t.slope; for (let k = 0; k < shade.length; k++) s[k * 4 + 2] = shade[k];
       this.patch(this.maps.slope, s, mod(t.i, SIDE) * RES, mod(t.j, SIDE) * RES, RES);
     });
   }
-  close() { clearTimeout(this.later); this.crew.close(); for (const t of [...Object.values(this.maps), ...this.staging.values()]) t.dispose(); }
+  // A cut has changed a mountain, or the land as it is seen from afar.
+  peakAgain(P) { this.massifs.again(P); }
+  topAgain(list) {
+    if (!list.length) return; const { atlas: A, maps: m, lie } = this, { n, cell, height: C } = A; let i0 = n, j0 = n, i1 = 0, j1 = 0; for (const [i, j] of list) { i0 = Math.min(i0, i - 1); i1 = Math.max(i1, i + 1); j0 = Math.min(j0, j - 1); j1 = Math.max(j1, j + 1); } i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(n - 1, i1); j1 = Math.min(n - 1, j1);
+    const w = i1 - i0 + 1, h = j1 - j0 + 1, high = new Float32Array(w * h), face = new Uint8Array(w * h * 4); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const o = j * n + i, q = (j - j0) * w + i - i0, dx = (C[j * n + Math.min(n - 1, i + 1)] - C[j * n + Math.max(0, i - 1)]) / (2 * cell), dz = (C[Math.min(n - 1, j + 1) * n + i] - C[Math.max(0, j - 1) * n + i]) / (2 * cell), l = 1 / Math.hypot(dx, 1, dz); high[q] = C[o]; lie[o * 4] = (-dx * l * 0.5 + 0.5) * 255; lie[o * 4 + 1] = (-dz * l * 0.5 + 0.5) * 255; face.set(lie.subarray(o * 4, o * 4 + 4), q * 4); }
+    for (const [map, data] of [[m.top, splitHeights(high)], [m.lie, face]]) { const s = new THREE.DataTexture(data, w, h, map.format, map.type); s.minFilter = s.magFilter = THREE.LinearFilter; s.needsUpdate = true; this.stage.renderer.copyTextureToTexture(s, map, null, new THREE.Vector2(i0, j0)); s.dispose(); }
+    // The workers reckon with it too: for the shade that hills throw, and for what they make from here on.
+    this.crew.tell({ coarse: list.map(([i, j]) => [j * n + i, C[j * n + i]]) }); clearTimeout(this.dusk); this.dusk = setTimeout(() => this.shadeHills(300), 400);
+  }
+  shadeHills(rank) { this.crew.ask({ hills: true, sun: this.sun }, rank).then(({ hills }) => { this.maps.hills.image.data.set(hills); this.maps.hills.needsUpdate = true; }); }
+  close() { clearTimeout(this.later); clearTimeout(this.dusk); this.earth?.close(); this.massifs?.close(); this.crew.close(); for (const t of [...Object.values(this.maps), ...this.staging.values()]) t.dispose(); }
 }

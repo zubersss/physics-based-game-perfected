@@ -1,7 +1,7 @@
 // The stage: renderer, camera, the picture pipeline and frame pacing.
 // Everything the game draws, including the speed test, goes through here.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, interleavedGradientNoise, screenCoordinate, screenSize, vec2, Fn, If, dot, length, min, max, exp } from 'three/tsl';
+import { pass, mrt, output, velocity, vec3, vec4, float, uv, uniform, mix, smoothstep, luminance, interleavedGradientNoise, screenCoordinate, screenSize, vec2, Fn, If, dot, length, min, max, exp, sign } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { detail, dotsAt, Governor, RUNGS, FIRST } from './detail.js';
@@ -22,8 +22,8 @@ export const LIMITS = { fps: 30, frameMs: 33 };
 // it can be without a halo. A point the rebuild is not yet sure of is left
 // softer, so that nothing raw is ever made to stand out.
 const CRISP = uniform(0.92);
-const finish = (picture) => Fn(() => {
-  const at = uv(), px = vec2(1).div(screenSize), here = picture.sample(at).toVar(), c = here.rgb.max(0).toVar(), side = (x, y) => picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0).toVar();
+const finish = (picture, at = uv()) => Fn(() => {
+  const px = vec2(1).div(screenSize), here = picture.sample(at).toVar(), c = here.rgb.max(0).toVar(), side = (x, y) => picture.sample(at.add(vec2(x, y).mul(px))).rgb.max(0).toVar();
   const n = side(0, -1), s = side(0, 1), e = side(1, 0), w = side(-1, 0), lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
   // What moves shows its edges in steps for the few pictures it takes to know
   // them. Until then such a point borrows from the two on either side of it
@@ -37,6 +37,15 @@ const finish = (picture) => Fn(() => {
   const most = min(min(lo, c).div(max(hi, 1e-4).mul(4)), max(hi, c).oneMinus().max(0).div(max(lo.oneMinus(), 1e-3).mul(4))).toVar(), lobe = min(min(most.r, min(most.g, most.b)), 0.1875).mul(CRISP).mul(smoothstep(0, 7, here.a).mul(0.75).add(0.25)).toVar();
   return unfold(c.sub(n.add(s).add(e).add(w).mul(lobe)).div(float(1).sub(lobe.mul(4))).clamp(0, 0.985));
 })();
+
+// A stroke of the blade (powers/blade.js) goes through the picture as well: for a sixth
+// of a second the two halves of the view stand a little apart along it, and it glows.
+// `line`: its middle and its direction on the glass, `how`: half its length, how far
+// the halves slip and how bright it is.
+const slit = (line, how) => {
+  const wide = vec2(screenSize.x.div(screenSize.y), 1), q = uv().sub(line.xy).mul(wide).toVar(), s = dot(q, vec2(line.w.negate(), line.z)).toVar(), t = dot(q, line.zw).abs().div(how.x).toVar();
+  return { at: uv().add(line.zw.div(wide).mul(how.y).mul(sign(s)).mul(smoothstep(1.25, 0.9, t))), glow: exp(s.abs().mul(-900)).mul(2.2).add(exp(s.abs().mul(-130)).mul(0.5)).mul(smoothstep(1.02, 0.8, t)).mul(how.z).mul(vec3(1.5, 1.1, 2.3)) };
+};
 
 export class Stage {
   crisp = CRISP;                                            // how far each point is set off against its neighbours
@@ -133,7 +142,7 @@ export class Stage {
 
   // Built when first used. The drawing scale can change from frame to frame.
   pipeline() {
-    const key = String(this.shafts);
+    const key = String(this.shafts) + (this.slit ? ' cut' : '');      // only where there is something to cut does the picture come apart
     let p = this.pipelines.get(key);
     if (p) { if (p.scale !== this.renderScale) p.scenePass.setResolutionScale(p.scale = this.renderScale); return p; }
 
@@ -150,7 +159,8 @@ export class Stage {
     const depth = scenePass.getTextureNode('depth');
 
     const upscaled = this.upscaler = steady(scenePass.getTextureNode('output'), depth, scenePass.getTextureNode('velocity'), this.camera);
-    let rgb = finish(upscaled.getTextureNode());
+    const S = this.slit, parted = S ? slit(S.line ??= uniform(new THREE.Vector4(0.5, 0.5, 1, 0)), S.how ??= uniform(new THREE.Vector3(1, 0, 0))) : null;
+    let rgb = finish(upscaled.getTextureNode(), parted?.at); if (parted) rgb = rgb.add(parted.glow);
 
     if (this.shafts) {
       const rays = godrays(depth, this.camera, this.sun);
@@ -194,6 +204,8 @@ export class Stage {
     return p;
   }
 
+  // A line on the glass, from (x0, y0) to (x1, y1), both from 0 to 1: the view is cut along it.
+  shear({ x0, y0, x1, y1 }) { const { slit: S, camera } = this; if (!S?.line) return; const dx = (x1 - x0) * camera.aspect, dy = y1 - y0, l = Math.hypot(dx, dy) || 1; S.line.value.set((x0 + x1) / 2, (y0 + y1) / 2, dx / l, dy / l); S.how.value.x = l / 2; S.t = 0; }
   // The next frame owes nothing to the last: after a leap, no ghosts of the old view.
   cut() { this.upscaler?._historyRenderTarget.setSize(8, 8); if (this.eye) this.eye.fresh = 2; }
   dropPipelines() {
@@ -216,7 +228,7 @@ export class Stage {
   // Draw one frame. `computes` run first. `toScreen: false` draws off-screen.
   drawFrame({ computes = null, toScreen = true, dt = 1 / 30 } = {}) {
     const r = this.renderer;
-    r.updateFrame(dt);
+    r.updateFrame(dt); const S = this.slit; if (S?.how && S.t < 1) { S.t += dt; S.how.value.y = 0.011 * Math.max(0, 1 - S.t / 0.17) ** 2; S.how.value.z = Math.max(0, 1 - S.t / 0.3) ** 2; }
     if (computes?.length) r.compute(computes);
     r.setRenderTarget(toScreen ? null : this.getOffscreen());
     const p = this.pipeline(); if (p.drawn && p.look) { this.eye.pass(dt); r.compute(p.look); }      // from the picture before

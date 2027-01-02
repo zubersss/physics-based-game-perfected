@@ -3,6 +3,7 @@
 //   npm run build && node tools/check.mjs <scene|quick|heat|room|webgl|shot> [output folder]
 //   views takes: [WxH] [script] [frames]
 //   shot takes: [name] [WxH] [frames] [script to run first]
+//   MAP=trial opens another map than the player's own
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const server = createServer(async (q, s) => {
   try { const f = await readFile(join(process.env.DIST ?? 'dist', path === '/' ? 'index.html' : path)); s.writeHead(200, { 'content-type': types[extname(path || '.html')] ?? 'text/html' }); s.end(f); }
   catch { s.writeHead(404); s.end(); }
 }).listen(0);
-const url = `http://localhost:${server.address().port}/${mode === 'webgl' ? '#webgl' : mode === 'eval' ? '#full' : ''}`;
+const url = `http://localhost:${server.address().port}/${process.env.MAP ? `?map=${process.env.MAP}` : ''}${mode === 'webgl' ? '#webgl' : mode === 'eval' ? '#full' : ''}`;
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--disable-vulkan-surface'] });
 const small = mode === 'quick' || mode === 'heat' || mode === 'room' || mode === 'webgl';

@@ -14,6 +14,7 @@ import { buildPlaces } from './places.js';
 import { Hours } from './hours.js';
 import { Hearths } from './hearths.js';
 import { Solids } from './solids.js';
+import { Earth } from '../cut/earth.js';
 import { Wind } from '../sim/wind.js';
 import { Stream } from '../sim/stream.js';
 import { Bits, KIND } from '../sim/bits.js';
@@ -24,8 +25,8 @@ const seen = new THREE.Sphere(), fr = new THREE.Frustum(), pv = new THREE.Matrix
 // What is in view when the land is bent is judged by where it appears.
 fr.intersectsSphere = function (ball) { if (!bend.on) return THREE.Frustum.prototype.intersectsSphere.call(this, ball); bend.warp(seen.center.copy(ball.center)); seen.radius = ball.radius * 1.25; return THREE.Frustum.prototype.intersectsSphere.call(this, seen); };
 
-export async function buildValley(stage, dir = 'maps/autumn/') {
-  const V = await loadMap(stage, dir), before = new Set(stage.scene.children);
+export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } = {}) {
+  const V = await loadMap(stage, dir, { kit, sheets }), before = new Set(stage.scene.children);
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky, V.tex.ground_c);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
@@ -100,6 +101,7 @@ export async function buildValley(stage, dir = 'maps/autumn/') {
     },
   };
   const fit = (now) => { trees.fit(now); light.fit(now); water.fit(now); grass.field.fit(now.grass); fallen.field.fit(now.fallen); lx = 1e9; }; it.unfit = detail.on(fit); fit(detail.now);
-  it.solids = new Solids(it); lens.origin.value.set(0, 0); await ground.open(ex, ez);
+  it.solids = new Solids(it); if (V.atlas.peaks) it.earth = new Earth(it, { mobile: matchMedia('(pointer: coarse)').matches });      // land that can be cut open
+  lens.origin.value.set(0, 0); await ground.open(ex, ez);
   return it;
 }

@@ -37,7 +37,7 @@ export class Paper {
     for (let r = 0; r < RES; r++) { const o = (v + r) * W + u; this.H.set(t.height.subarray(r * RES, (r + 1) * RES), o); this.S.set(t.slope.subarray(r * RES * 4, (r + 1) * RES * 4), o * 4); } this.tiles.set(key, t); delete t.height; delete t.high;
   }
   topAgain(list) { this.sent.coarse += list.length; }
-  peakAgain(fresh) { this.sent.peaks += fresh.size; fresh.clear(); }
+  peakAgain(P) { this.sent.peaks += P.fresh.size; P.fresh.clear(); }
 }
 
 // Everything the cut asks of the world, with nothing in it but the land.

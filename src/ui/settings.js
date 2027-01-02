@@ -22,7 +22,7 @@ const CREDITS = [
 const credits = () => el('details', { className: 'credits' }, el('summary', { textContent: 'Credits' }), ...CREDITS.map(([a, b]) => el('p', {}, el('b', { textContent: a }), ` ${b}`)));
 
 // What each button does, power by power.
-const powers = () => el('details', { className: 'credits' }, el('summary', { textContent: 'What the powers do' }), el('p', { textContent: 'Look at something and press a button. Hold for more, and drag the same thumb to look about meanwhile. A quick tap on the world itself is the simplest blow of each power.' }), ...Object.entries(DECK).map(([id, D]) => el('div', { className: 'strokes' }, el('h3', { textContent: id[0].toUpperCase() + id.slice(1) }), ...D.buttons.map((b) => el('p', {}, el('b', { textContent: b.say }), ` ${b.how}`)))));
+const powers = (has) => el('details', { className: 'credits' }, el('summary', { textContent: 'What the powers do' }), el('p', { textContent: 'Look at something and press a button. Hold for more, and drag the same thumb to look about meanwhile. A quick tap on the world itself is the simplest blow of each power.' }), ...Object.entries(DECK).map(([id, D]) => el('div', { className: 'strokes' }, el('h3', { textContent: id[0].toUpperCase() + id.slice(1) }), ...D.buttons.filter((b) => !b.needs || has(b.needs)).map((b) => el('p', {}, el('b', { textContent: b.say }), ` ${b.how}`)))));
 
 export class Settings {
   // game: { current(), change(id), hour(t), sound(v), test() }
@@ -34,6 +34,7 @@ export class Settings {
   draw() {
     const { game } = this, maps = el('div', { className: 'maps', role: 'radiogroup' }); maps.setAttribute('aria-label', 'Map');
     for (const m of MAPS) {
+      if (m.hidden) continue;
       const on = m.id === game.current(), b = el('button', { className: 'map', disabled: !m.ready }, el('b', { textContent: m.name }), el('span', { textContent: m.ready ? (on ? 'You are here' : m.note) : 'Not built yet' })); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', on);
       b.onclick = async () => { if (m.id === game.current()) return this.close(); this.close(); await game.change(m.id); }; maps.append(b);
     }
@@ -45,6 +46,6 @@ export class Settings {
     const row = (id, name, control, extra = '') => el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: name }), control, extra);
     const places = el('div', { className: 'maps' }); for (const q of [{ name: 'Your hamlet', note: 'Where you began' }, ...game.places()]) { const b = el('button', { className: 'map' }, el('b', { textContent: q.name }), el('span', { textContent: q.note ?? (q.kind === 'city' ? 'Walled city' : 'Town') })); b.onclick = async () => { this.close(); await game.travel(q); }; places.append(b); }
     const test = el('button', { className: 'plain', textContent: 'Speed test' }); test.onclick = () => { this.page.hidden = true; game.test(); };
-    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), row('finer', 'Sharper surfaces', q, told), row('smooth', '60 pictures a second', f, el('output', { htmlFor: 'smooth', textContent: 'Smoother, but plainer' })), el('h2', { textContent: 'Go to' }), places, test, powers(), credits());
+    this.body.replaceChildren(el('h2', { textContent: 'Map' }), maps, row('hour', 'Time of day', t, label), row('loud', 'Sound', s), row('buzz', 'Vibration', z), row('finer', 'Sharper surfaces', q, told), row('smooth', '60 pictures a second', f, el('output', { htmlFor: 'smooth', textContent: 'Smoother, but plainer' })), el('h2', { textContent: 'Go to' }), places, test, powers((k) => game.has(k)), credits());
   }
 }

@@ -21,11 +21,11 @@ const LAMP = { wind: [0.5, 0.55, 0.5], storm: [5, 7, 13], time: [5, 3.4, 1.3], s
 export const core = {
   // --- pressing ----------------------------------------------------------------
   press(id, at = null) {
-    if (this.on) this.leave(); const D = DECK[this.chosen], M = D.buttons.find((b) => b.id === id) ?? D.tap; this.finger = at; const a = this.look(true), o = this.on = { M, id: M.id, power: this.chosen, t: 0, a, x: a.x, y: a.y, z: a.z };
+    if (this.on) this.leave(); const D = DECK[this.chosen], M = D.buttons.find((b) => b.id === id && (!b.needs || this[b.needs])) ?? D.tap; this.finger = at; const a = this.look(true), o = this.on = { M, id: M.id, power: this.chosen, t: 0, a, x: a.x, y: a.y, z: a.z };
     if (M.clip) this.act(M, M.swap && (this.turnabout = !this.turnabout)); this[M.do](o, a); return o;
   },
   // Some moves need a moment to be made, however short the press.
-  unpress() { const o = this.on; if (!o) return; if (o.t < (o.M.least ?? 0)) { o.last = true; return; } this.leave(); },
+  unpress() { const o = this.on; if (!o) return; o.lifted = true; if (o.t < (o.M.least ?? 0)) { o.last = true; return; } this.leave(); },
   leave() {
     const o = this.on; this.on = null; this.finger = null; const { pose } = this.me.me; if (o && pose.act) { pose.release(); const c = pose.M.clips[pose.act.name]; this.calm = clamp(c.loop ? 0.4 : (c.n / 30 - pose.act.t) / pose.act.rate - 0.15, 0.3, 0.9); } else if (this.calm > 0.35) this.calm = 0.35; o?.done?.(o);
   },

@@ -40,6 +40,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #card { position: fixed; z-index: 5; right: calc(var(--r) + 70px); bottom: calc(var(--b) + 162px); display: flex; gap: 2px; padding: 5px; border-radius: 16px; background: rgb(29 26 18 / .88); touch-action: none; }
 #card button { width: 58px; height: 52px; padding: 5px 0 0; border-radius: 12px; background: none; color: var(--ink); touch-action: none; } #card button svg { width: 23px; height: 23px; margin: 0 auto; } #card button span { display: block; font-size: 13px; line-height: 17px; text-align: center; pointer-events: none; } #card button.on { background: var(--ink); color: #221d10; }
 /* What he looks at: a dot, which opens into a ring when it has hold of someone. */
+/* The line of the blade: where it lies it is thin and quiet, and when it cuts it flares once. */
+#edge { position: fixed; z-index: 2; height: 2px; border-radius: 1px; pointer-events: none; opacity: 0; background: linear-gradient(90deg, #0000, #cda6ff 6%, #fff 50%, #cda6ff 94%, #0000); }
+#edge.on { opacity: .8; } #edge.go { animation: edge .26s ease-out; }
+@keyframes edge { from { opacity: 1; scale: 1 4; } to { opacity: 0; scale: 1 .2; } }
 #mark { position: fixed; z-index: 2; left: -17px; top: -17px; width: 34px; height: 34px; pointer-events: none; opacity: .85; transition: opacity .4s; }
 #mark::before { content: ''; position: absolute; inset: 14px; border-radius: 50%; background: rgb(250 244 226 / .9); box-shadow: 0 0 4px rgb(0 0 0 / .7); }
 #mark::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--accent); border-bottom-color: var(--accent); rotate: 45deg; scale: 1.5; opacity: 0; filter: drop-shadow(0 0 2px rgb(0 0 0 / .7)); transition: scale .14s, opacity .14s; }

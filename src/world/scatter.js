@@ -71,6 +71,8 @@ export class Scatter {
   shift(dx, dz) { this.ci += dx / this.tile; this.cj += dz / this.tile; this.last[0] = 1e9; }
   fit([reach, most, full]) { this.reach = reach; this.most = most; this.full = full; this.last[0] = 1e9; }
   again() { this.last[0] = 1e9; }
+  // The ground between these two corners has changed: what stands there is worked out anew.
+  mow(x0, z0, x1, z1) { const { tile, tiles } = this, a = Math.floor(x0 / tile), b = Math.floor(z0 / tile), c = Math.floor(x1 / tile), d = Math.floor(z1 / tile), gone = []; for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) { const key = this.key(i, j), t = tiles.get(key); if (t) gone.push([key, t]); } for (const [key, t] of gone) { this.drop(t, 0); tiles.delete(key); } this.again(); }
   square(i, j) { const key = this.key(i, j); let t = this.tiles.get(key); if (!t) { t = { n: 0, count: 0, hands: [], at: [], y: this.ground.height((i + 0.5) * this.tile, (j + 0.5) * this.tile), turn: -1 }; this.tiles.set(key, t); if (this.tiles.size > 9000) this.sweep(); } return t; }
   sweep() { for (const [key, t] of this.tiles) { if (t.turn === this.turn) continue; this.drop(t, 0); this.tiles.delete(key); if (this.tiles.size < 7500) break; } }
   // Makes the list anew when the view has moved enough to matter.

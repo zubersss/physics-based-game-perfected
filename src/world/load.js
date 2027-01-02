@@ -20,13 +20,13 @@ async function unpack(url) {
 const vista = ([x, z]) => (t) => { const dx = t.x - x, dz = z - t.z, a = Math.atan2(dx, dz) * 57.3, d = Math.hypot(dx, dz); return !(a > 4.2 && a < 10.6 && d > 64 && Math.sin(t.x * 12.9 + t.z * 78.2) < 0.75); };
 
 // A map may borrow another's shapes and textures: `kit` is the folder those come
-// from. Then only its own land is read from `base` (map.json and land.bin), and
-// whichever sheets it names as its own.
-export async function loadMap(stage, base, { kit = base, sheets = [] } = {}) {
+// from. Then only its own land is read from `base` (map.json and land.bin).
+// `sheets` names those pictures that come from yet another folder.
+export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   const loader = new KTX2Loader().detectSupport(stage.renderer), text = (dir) => fetch(`${dir}map.json`).then((r) => r.json()), names = Object.keys(SHEETS), apart = kit !== base;
   const [basic, blob, ...textures] = await Promise.all([
     text(kit), unpack(`${kit}map.bin`),
-    ...names.map((n) => loader.loadAsync(`${sheets.includes(n) ? base : kit}${n}.ktx2`)), ...(apart ? [text(base), unpack(`${base}land.bin`)] : []),
+    ...names.map((n) => loader.loadAsync(`${sheets[n] ?? kit}${n}.ktx2`)), ...(apart ? [text(base), unpack(`${base}land.bin`)] : []),
   ]);
   loader.dispose(); const [land, ground] = apart ? textures.splice(names.length) : [], layout = apart ? { ...basic, ...land, index: basic.index } : basic;
   const tex = {};

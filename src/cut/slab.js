@@ -7,6 +7,7 @@
 import { Matrix3, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { V3 } from './util.js';
 import { hull, thin } from './slice.js';
+import { Touch } from './touch.js';
 
 const _a = V3(), _b = V3(), _c = V3(), _n = V3(), _p = V3(), _q = new Quaternion(), ONE = V3(1, 1, 1);
 
@@ -38,12 +39,20 @@ export class Slab {
   own(v, out = _p) { return out.copy(v).sub(this.p).applyQuaternion(_q.copy(this.q).conjugate()); }
   // Whether a place in the world is inside it, give or take `r`.
   holds(v, r = 0) { const o = this.own(v); for (const { F, box: b } of this.faces) { if (o.x < b[0] - r || o.y < b[1] - r || o.z < b[2] - r || o.x > b[3] + r || o.y > b[4] + r || o.z > b[5] + r) continue; let on = true; for (let i = 0; i < F.length && on; i += 4) on = F[i] * o.x + F[i + 1] * o.y + F[i + 2] * o.z < F[i + 3] + r; if (on) return true; } return false; }
-  // Where a line enters it: how far along, or null. With `leave`, where it comes out.
-  ray(from, dir, max = 1e9, out = null) {
-    const o = this.own(from, _a).clone(), d = _b.copy(dir).applyQuaternion(_q.copy(this.q).conjugate()), D = d.clone(); let best = null; for (const { F } of this.faces) { let a = -1e9, b = max, n = -1; for (let i = 0; i < F.length && a <= b; i += 4) { const k = F[i] * D.x + F[i + 1] * D.y + F[i + 2] * D.z, s = F[i + 3] - F[i] * o.x - F[i + 1] * o.y - F[i + 2] * o.z; if (Math.abs(k) < 1e-9) { if (s < 0) { a = 1; b = 0; } } else if (k > 0) b = Math.min(b, s / k); else if (s / k > a) { a = s / k; n = i; } } if (a <= b && b > 0 && (best === null || Math.max(a, 0) < best)) { best = Math.max(a, 0); if (out && n >= 0) out.set(F[n], F[n + 1], F[n + 2]).applyQuaternion(this.q); } } return best;
+  // Its true skin, for feet, shoulders and eyes: made when it is first touched.
+  get touch() { return this.net ??= new Touch(this.geom); }
+  // Where a line meets it: how far along, or null. `out` gets which way it faces there.
+  ray(from, dir, max = 1e9, out = null, front = false) { const o = this.own(from, _a), d = _b.copy(dir).applyQuaternion(_q.copy(this.q).conjugate()), t = this.touch.ray(o, d, max, out, front); if (t !== null && out) { out.applyQuaternion(this.q); if (out.dot(dir) > 0) out.negate(); } return t; }
+  // The top of it over a place, no higher than `from`: where feet could stand.
+  top(x, z, from, out = null) { const s = this.geom.boundingSphere, c = _n.copy(s.center).applyMatrix4(this.m); if ((x - c.x) ** 2 + (z - c.z) ** 2 > s.radius ** 2 || from < c.y - s.radius) return null; const t = this.ray(_c.set(x, from, z), DOWN, 1e9, out, true); return t === null ? null : from - t; }
+  // Moves a round thing of width r at p (a place in the world) out of its steep sides. True if it was touched.
+  push(p, r) {
+    const s = this.geom.boundingSphere, c = _n.copy(s.center).applyMatrix4(this.m); if (c.distanceTo(p) > s.radius + r + 1) return false; let met = false;
+    for (let i = 0; i < 4; i++) {
+      const o = this.own(p, _a), { touch } = this; let most = 1e-3; touch.near(o, r, (x, y, z, t) => { touch.face(t, _b); const gx = o.x - x, gy = o.y - y, gz = o.z - z, d = Math.hypot(gx, gy, gz), out = gx * _b.x + gy * _b.y + gz * _b.z >= 0, far = out ? r - d : r + d; if (far <= most) return; if (out && d > 1e-4) _b.set(gx / d, gy / d, gz / d); _b.applyQuaternion(this.q); const l = Math.hypot(_b.x, _b.z); if (_b.y > 0.62 || l < 0.2) return; most = far; _c.set(_b.x / l, 0, _b.z / l).multiplyScalar(far / Math.max(0.35, l)); });
+      if (most <= 1e-3) return met; met = true; p.x += _c.x; p.z += _c.z;
+    } return met;
   }
-  // The top of it over a place no higher than `from`: where feet could stand.
-  top(x, z, from, out = null) { const r = this.giant?.R ?? this.L; if ((x - this.p.x) ** 2 + (z - this.p.z) ** 2 > (r * 2) ** 2) return null; const t = this.ray(_c.set(x, from, z), DOWN, 1e9, out); return t === null || t <= 0 ? null : from - t; }
 }
 const DOWN = new Vector3(0, -1, 0);
 export const turnOf = (q) => new Matrix3().setFromMatrix4(new Matrix4().makeRotationFromQuaternion(q));

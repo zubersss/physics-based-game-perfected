@@ -26,7 +26,7 @@ export class Earth {
   constructor(map, { mobile = false } = {}) {
     const g = this.ground = map.ground, { grid } = map.V.layout; this.map = map; this.mobile = mobile; this.size = g.size; this.edge = grid?.edge ?? g.size / 2; this.N = grid?.n ?? Math.ceil(g.size / CELL) + 2; this.top = map.V.layout.high + 20;
     this.peaks = g.atlas.peaks = (g.atlas.peaks ?? []).map((P) => ({ ...P, H: P.H.slice() }));      // the workers keep the land as it was made
-    this.any = false; this.tiles = new Map(); this.dirty = new Set(); this.coarse = new Set(); this.list = []; this.mark = new Map(); this.firm = []; this.acc = 0; this.water = { d: 0, half: 0, level: 0, drop: 0 }; this.A0 = this.B0 = 0; this.onSlide = null; this.changed = null;
+    this.any = false; this.tiles = new Map(); this.dirty = new Set(); this.coarse = new Set(); this.list = []; this.mark = new Map(); this.firm = []; this.acc = 0; this.water = { d: 0, half: 0, level: 0, drop: 0 }; this.A0 = this.B0 = 0; this.onSlide = null; this.changed = null; this.bareness = 0;
     this.high = new Uint16Array(B * B * 2); this.flat = new Float32Array(B * B); this.slope = new Uint8Array(B * B * 4); this.skin = new Uint8Array(B * B * 4); this.stagings = new Map(); g.earth = this;
   }
   X(i) { return i * CELL - this.edge; }
@@ -92,15 +92,21 @@ export class Earth {
   back(rec) {
     const g = this.ground; for (const w of rec.waits) { const t = this.tiles.get(w.key), n = t ? t.wait.indexOf(w) : -1; if (n >= 0) t.wait.splice(n, 1); } rec.waits.length = 0;
     for (let c = rec.cells, q = c.length - 5; q >= 0; q -= 5) { const key = c[q], k = c[q + 1], t = this.tile(key); t.f[k] = c[q + 3]; t.y[k] = c[q + 4] ? NaN : c[q + 2]; if (!g.tiles.has(key)) continue; const i = TILES.first(key) * RES + k % RES, j = TILES.last(key) * RES + Math.floor(k / RES); g.H[spot(i, j)] = c[q + 2]; this.mark.delete(FINE.join(i, j)); this.touch(i, j); }
-    this.reshape(rec.net.map((n) => n[0]).reverse(), rec.net.map((n) => n[1]).reverse(), null, true);
+    const N = [...rec.net].reverse(); this.reshape(N.map((n) => n[0]), N.map((n) => n[1]), null, N.map((n) => n[2]));
   }
-  // Gives points of the net new heights, to the centimetre, as they are stored.
-  reshape(K, H, rec = null, exact = false) {
+  // Gives points of the net new heights, to the centimetre, as they are stored. What a cut has
+  // taken off leaves bare stone. With `bare` all is put back as it was.
+  reshape(K, H, rec = null, bare = null) {
     const { N, size } = this, c = this.ground.atlas.cell; for (let q = 0; q < K.length; q++) {
-      const k = K[q], i = k % N, j = Math.floor(k / N), P = this.of(i, j), u = Math.floor((this.X(i) + size / 2) / c), v = Math.floor((this.X(j) + size / 2) / c); this.coarse.add(v * 4096 + u); if (!P) { rec?.net.push([k, 0]); continue; }
-      const o = (j - P.j) * P.w + i - P.i, y = exact ? H[q] : Math.round((H[q] + 50) * 100) * 0.01 - 50; rec?.net.push([k, P.H[o]]); P.H[o] = y; const F = P.fresh ??= new Set(), a = i - P.i, b = j - P.j; F.add((a >> 6) * 64 + (b >> 6)); if (!(a & 63) && a) F.add(((a >> 6) - 1) * 64 + (b >> 6)); if (!(b & 63) && b) F.add((a >> 6) * 64 + (b >> 6) - 1); if ((a & 63) === 63) F.add(((a >> 6) + 1) * 64 + (b >> 6)); if ((b & 63) === 63) F.add((a >> 6) * 64 + (b >> 6) + 1);
+      const k = K[q], i = k % N, j = Math.floor(k / N), P = this.of(i, j), u = Math.floor((this.X(i) + size / 2) / c), v = Math.floor((this.X(j) + size / 2) / c); this.coarse.add(v * 4096 + u); if (!P) { rec?.net.push([k, 0, 0]); continue; }
+      const o = (j - P.j) * P.w + i - P.i, y = bare ? H[q] : Math.round((H[q] + 50) * 100) * 0.01 - 50, f = P.bare ??= new Uint8Array(P.w * P.h); rec?.net.push([k, P.H[o], f[o]]); f[o] = bare ? bare[q] : this.face(P.H[o] - y, f[o]); P.H[o] = y; this.stale(P, i - P.i, j - P.j);
     }
   }
+
+  // The square of a mountain's picture that holds a point of it is out of date, and with a point on a square's rim the next one.
+  stale(P, a, b) { const F = P.fresh ??= new Set(); if (a < 0 || b < 0 || a >= P.w || b >= P.h) return; F.add((a >> 6) * 64 + (b >> 6)); if (!(a & 63) && a) F.add(((a >> 6) - 1) * 64 + (b >> 6)); if (!(b & 63) && b) F.add((a >> 6) * 64 + (b >> 6) - 1); if ((a & 63) === 63) F.add(((a >> 6) + 1) * 64 + (b >> 6)); if ((b & 63) === 63) F.add((a >> 6) * 64 + (b >> 6) + 1); }
+  // How high a point of a mountain is with all that has been dug there, for its picture. How bare it is goes to `bareness`.
+  seen(P, a, b) { const i = Math.floor(this.X(P.i + a) / STEP), j = Math.floor(this.X(P.j + b) / STEP), t = this.tiles.get(keyOf(i, j)), k = inTile(i, j), o = b * P.w + a; this.bareness = P.bare?.[o] ?? 0; if (!t || !(t.y[k] === t.y[k])) return P.H[o]; this.bareness = Math.max(this.bareness, t.f[k]); return t.y[k]; }
 
   // Visit the fine cells within R of the line a-b, between t0 and t1 of its length: fn(i, j, t, s) with s the distance to the side.
   strip(ax, az, bx, bz, R, t0, t1, fn) {
@@ -205,14 +211,15 @@ export class Earth {
         const i = i0 + u, j = j0 + v, p = spot(i, j), k = inTile(i, j), q = k * 4, h = H[p]; this.flat[o] = h; this.lean(t.slope, q, y(i - 1, j, h), y(i + 1, j, h), y(i, j - 1, h), y(i, j + 1, h), 2 * STEP, 2 * STEP); if (e) { t.slope[q + 3] = e.was[q + 3]; this.worn(t.slope, q, e.f[k]); } S[p * 4] = t.slope[q]; S[p * 4 + 1] = t.slope[q + 1]; S[p * 4 + 3] = t.slope[q + 3];
         for (let n = 0; n < 4; n++) { slope[o * 4 + n] = t.slope[q + n]; skin[o * 4 + n] = G[p * 4 + n]; } skin[o * 4 + 3] = e ? e.f[k] : 0;
       }
+      for (const P of this.peaks) { const q = (v) => Math.round((v * STEP + this.edge) / CELL), a = q(i0) - P.i, b = q(j0) - P.j; if (a > -B && b > -B && a < P.w && b < P.h) for (const u of [0, B / 2]) for (const v of [0, B / 2]) this.stale(P, q(i0 + u) - P.i, q(j0 + v) - P.j); }
       splitHeights(this.flat, high); const x = i0 & M, z = j0 & M; this.patch(m.high, high, x, z); this.patch(m.slope, slope, x, z); this.patch(m.ground, skin, x, z);
     }
-    if (this.coarse.size) this.far(); const P = g.peak; if (P?.fresh?.size) g.peakAgain(P.fresh);
+    if (this.coarse.size) this.far(); for (const P of this.peaks) if (P.fresh?.size) g.peakAgain(P);
   }
   // The land as it is seen from afar follows the mountain, and so does the shade it throws.
   far() {
     const g = this.ground, { atlas: A } = g, n = A.n, C = A.height, done = []; for (const k of this.coarse) { const j = Math.floor(k / 4096), i = k % 4096; if (i < 0 || j < 0 || i >= n || j >= n) continue; const x = (i + 0.5) * A.cell - this.size / 2, z = (j + 0.5) * A.cell - this.size / 2; C[j * n + i] = wideHeight((u, v) => this.net(u, v) ?? this.fine(u, v), x, z); done.push([i, j]); } this.coarse.clear(); g.topAgain(done);
   }
-  tick(dt) { this.acc += Math.min(dt, 0.1); if (this.acc > 0.05) { this.acc = 0; this.slide(); } if (this.dirty.size || this.coarse.size || this.ground.peak?.fresh?.size) this.show(); }
+  tick(dt) { this.acc += Math.min(dt, 0.1); if (this.acc > 0.05) { this.acc = 0; this.slide(); } if (this.dirty.size || this.coarse.size || this.peaks.some((P) => P.fresh?.size)) this.show(); }
   close() { for (const s of this.stagings.values()) s.dispose(); this.ground.earth = null; }
 }

@@ -62,7 +62,7 @@ const stand = (b, t) => A.xyz.add(across.mul(q.x.mul(size))).add(stem(vec3(0, 1,
 // Fallen leaves, lying where the wind has not yet been.
 export function buildFallen(stage, V, land, wind, ground) {
   const field = new Scatter(stage, { reach: 46, most: 9000, room: RICHEST.fallen[1], full: 9, fall: 1.5, swell: 0.42, seed: 77, tries: 420, large: 0.15, ground, sow(r, x, z, put) {
-    const a = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35) return;
+    const a = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35 || (land.mountains && land.crag(x, z) > d)) return;
     if (a > (wet ? 0.3 : 0.07 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.24)) return;
     put(x, wet ? land.level(x, z) + 0.012 : land.height(x, z) + 0.015 + c * c * 0.13, z, r(), 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.24 + d * 0.76, r());
   } });

@@ -41,7 +41,7 @@ class Game {
   constructor(stage) { this.stage = stage; this.people = null; this.beasts = null; this.map = null; this.valley = null; this.walker = null; this.sound = stage.sound = new Sound(); this.sound.loud = prefs.sound; this.sound.buzz = prefs.buzz; }
   async enter(id) {
     const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
-    const [valley, people, beasts] = await Promise.all([buildValley(stage, map.dir), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
+    const [valley, people, beasts] = await Promise.all([buildValley(stage, map), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
     this.walker = new Magus(stage, valley, people); const powers = this.powers = valley.powers = new Powers(stage, valley, this.walker); await powers.open(); powers.choose(prefs.power); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: (x, z) => powers.pace(x, z), weight: (x, z, y) => powers.weight(x, z, y) }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
     valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); powers.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle(); powers.bodies.ready(this.walker.pos);
     const done = powers.rehearse(); await stage.prepare(); done();
@@ -57,14 +57,14 @@ class Game {
 
 async function boot() {
   let controls = null; const stage = await new Stage($('view')).init({ forceWebGL: location.hash === '#webgl' }), game = new Game(stage), thumbs = new Thumbs($('view'), $('stick'));
-  await game.enter(prefs.map);
+  const asked = new URLSearchParams(location.search).get('map'); await game.enter(MAPS.some((m) => m.id === asked && m.ready) ? asked : prefs.map);
   const pacer = new Pacer(stage, (dt) => { game.step(dt, thumbs.read()); point(); controls?.sync(dt); stage.drawFrame({ dt }); }), test = new SpeedTest(stage, game, pacer), { governor } = pacer;
   // The rung this phone held last time, and the sharper surfaces it could hold.
   if (prefs.rung !== null) governor.rung = prefs.rung; governor.kept = (r) => { prefs.rung = r; savePrefs(); }; pacer.fps = prefs.fps;
-  const finer = new Finer(stage, () => pacer.running && !document.hidden), refine = () => { const { V } = game.valley, p = game.people; finer.begin({ ...V.tex, people_c: p.c, people_n: p.n }, [game.map.dir, 'people/']); };
+  const finer = new Finer(stage, () => pacer.running && !document.hidden), refine = () => { const { V } = game.valley, p = game.people; const own = game.map.sheets ?? {}, tex = Object.fromEntries(Object.entries(V.tex).filter(([k]) => !own[k])); finer.begin({ ...tex, people_c: p.c, people_n: p.n }, [game.map.kit ?? game.map.dir, 'people/']); };
   // The mark: on whoever or whatever he would take hold of, or in the middle of the view.
   const spot = new Vector3(), glass = (x, y, z) => { spot.set(x, y, z).project(stage.camera); return [(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight]; }, point = () => {
-    const p = game.powers; if (!p || !controls || panel.busy || (controls.was.calm && !p.on && !p.target?.what) || p.fold || p.leap) { controls?.point(null); return; } const a = p.look(), live = a.what && ['person', 'animal', 'body'].includes(a.what.kind); controls.point(live && !p.on ? glass(a.what.of.x, a.y, a.what.of.z) : p.spot, live);
+    const p = game.powers; if (!p || !controls || panel.busy || (controls.was.calm && !p.on && !p.target?.what) || p.fold || p.leap || p.inks) { controls?.point(null); return; } const a = p.look(), live = a.what && ['person', 'animal', 'body'].includes(a.what.kind); controls.point(live && !p.on ? glass(a.what.of.x, a.y, a.what.of.z) : p.spot, live);
   };
   const go = () => { pacer.governor.reset();  game.valley.update(0, true); game.send(); pacer.start(); };
   const panel = new Panel({ test, pacer, keepAwake, resume: go });
@@ -76,11 +76,11 @@ async function boot() {
   const travel = async (q) => { const veil = $('veil'), w = game.walker, g = q.gates?.[0]; veil.firstElementChild.textContent = `Travelling to ${q.name}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); game.powers.calmDown(); await stage.gpuDone(); if (g) { const far = q.r + 40, x = q.x + Math.sin(g[2]) * far, z = q.z + Math.cos(g[2]) * far; await w.travel(x, z, g[2]); } else { const h = game.valley.home; await w.travel(h.x, h.z, h.yaw ?? 0); } stage.cut(); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false; };
   const settings = new Settings({
     finer, refine, fps: (n) => { pacer.fps = n; },
-    places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,
+    has: (k) => !!game.powers?.[k], places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('hands').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
   controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms), turn: (dx, dy) => thumbs.turn(dx, dy) });
-  thumbs.cast = Object.fromEntries(['tap', 'touch', 'steer', 'unpress'].map((k) => [k, (...a) => { if (!panel.busy) game.powers?.[k](...a); }]));
+  thumbs.cast = Object.fromEntries(['tap', 'touch', 'steer', 'unpress', 'draw', 'undrawn'].map((k) => [k, (...a) => { if (!panel.busy) game.powers?.[k](...a); }])); thumbs.cast.inks = () => !panel.busy && !!game.powers?.inks;
 
   // Out of picture memory, or the chip was taken away: start over with less.
   stage.device?.lost.then(({ reason }) => {
