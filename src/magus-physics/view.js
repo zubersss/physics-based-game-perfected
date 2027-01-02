@@ -19,17 +19,30 @@ export class SurfaceView {
     g.setIndex(new BufferAttribute(new Uint16Array(6 * (n - 1) ** 2), 1).setUsage(DynamicDrawUsage));
     g.setDrawRange(0, 0);
     this.origin = uniform(new Vector3());
+    this.patch = uniform(new Vector3());
     const layer = attribute('melt', 'vec4');
     const p = positionGeometry.add(this.origin).add(vec3(0, layer.x, 0));
     const out = Fn(() => {
-      const wet = smoothstep(0.001, 0.04, layer.y);
-      const ice = smoothstep(0.001, 0.018, layer.z);
+      // Anchor the texture to the kingdom. A streaming-window step or a
+      // camera rebase must not slide grain and cracks across stationary ice.
+      const world = positionGeometry.add(this.patch);
+      const x = world.x, z = world.z;
+      const grain = sin(z.mul(3.1).add(x.mul(1.2))).add(sin(x.mul(4.9).sub(z.mul(2.3))).mul(0.5));
+      const wet = smoothstep(0.001, 0.045, layer.y);
+      const sheet = layer.z.mul(grain.mul(0.23).add(1));
+      const ice = smoothstep(0.002, 0.032, sheet);
       const powder = smoothstep(0, 0.04, layer.w);
       const soil = smoothstep(0, 0.06, layer.w.negate());
-      const grain = sin(positionGeometry.z.mul(3.7).add(sin(positionGeometry.x.mul(2.8)).mul(3)));
-      const wave = sin(positionGeometry.x.mul(2).add(grain).add(show.time.mul(2.2)));
-      const blue = vec3(0.045, 0.15, 0.21).add(wave.mul(0.026));
-      const glaze = vec3(0.38, 0.65, 0.81).add(grain.mul(0.08));
+      const wave = sin(x.mul(1.7).add(z.mul(7.4)).add(grain).add(show.time.mul(2.2)));
+      const ripple = sin(z.mul(19).sub(x.mul(3.6)).add(show.time.mul(3.8)).add(grain.mul(2)));
+      const sparkle = smoothstep(1.36, 1.62, wave.add(ripple.mul(0.65)));
+      const blue = mix(vec3(0.09, 0.27, 0.33), vec3(0.025, 0.10, 0.16),
+        smoothstep(0.015, 0.32, layer.y)).add(wave.mul(0.013)).add(sparkle.mul(0.11));
+      const vein = sin(x.mul(2.7).sub(z.mul(1.7)).add(grain.mul(0.46)))
+        .add(sin(z.mul(3.4).add(x.mul(3.5))).mul(0.82)).abs();
+      const cracks = smoothstep(0.018, 0.072, vein).oneMinus();
+      const rim = smoothstep(0.03, 0.095, sheet).oneMinus();
+      const glaze = vec3(0.26, 0.49, 0.63).add(grain.mul(0.035)).add(cracks.mul(0.26)).add(rim.mul(0.24));
       const bank = mix(vec3(0.09, 0.065, 0.05), vec3(0.87, 0.93, 1), powder);
       const colour = mix(mix(bank, blue, wet), glaze, ice).mul(daylight());
       const alpha = soil.mul(0.53).max(powder.mul(0.74)).max(wet.mul(0.64)).max(ice.mul(0.85));
@@ -39,7 +52,10 @@ export class SurfaceView {
     this.data = data;
   }
 
-  move(f) { this.origin.value.set(f.left, 0, f.top); }
+  move(f) {
+    this.origin.value.set(f.left, 0, f.top);
+    this.patch.value.set(f.x0, 0, f.z0);
+  }
   hide() { this.mesh.visible = false; }
 
   draw(f) {

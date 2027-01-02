@@ -4,8 +4,6 @@
 import { Vector3, Mesh } from 'three/webgpu';
 import { KIND } from '../sim/bits.js';
 import { SHADOW_LAYER } from '../world/shadows.js';
-import { enabled, MagusPhysics } from '../magus-physics/engine.js';
-import { SurfaceView } from '../magus-physics/view.js';
 import { Bodies } from './bodies.js';
 import { Ruin } from './ruin.js';
 import { Timber } from './timber.js';
@@ -24,6 +22,8 @@ import { weave } from './weave.js';
 import { blade } from './blade.js';
 import { Cutter } from '../cut/cutter.js';
 import { rnd, clamp, smooth } from './ways.js';
+import { enabled, MagusPhysics } from '../magus-physics/engine.js';
+import { SurfaceView } from '../magus-physics/view.js';
 
 export const POWERS = [['wind', 'Wind'], ['storm', 'Storm'], ['time', 'Time'], ['space', 'Space'], ['gravity', 'Gravity'], ['water', 'Water']].map(([id, name]) => ({ id, name }));
 const dir = new Vector3(), at = new Vector3(), hand = new Vector3(), idle = { x: 0, z: 0, r: 0 };

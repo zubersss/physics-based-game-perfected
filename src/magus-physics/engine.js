@@ -4,8 +4,9 @@ import { Field } from './field.js';
 import { Conduction } from './conduction.js';
 import { Stasis } from './stasis.js';
 import { Impacts } from './impacts.js';
+import { Sheets, WET, SHEET } from './sheets.js';
 
-const STEP = 0.1, WET = 0.008, SHEET = 0.006;
+const STEP = 0.1;
 const clamp = t => Math.max(0, Math.min(1, t));
 
 export function enabled(map, search = globalThis.location?.search) {
@@ -21,11 +22,13 @@ export class MagusPhysics {
     this.charge = new Conduction(powers, (x, z) => this.conductor(x, z));
     powers.bodies.stasis = new Stasis();
     powers.bodies.impacts = new Impacts(powers);
+    powers.bodies.sheets = new Sheets(this);
     this.reset();
   }
 
   reset() {
     this.charge.reset();
+    this.p.bodies.sheets.reset();
     this.p.bodies.impacts.reset();
     this.p.bodies.stasis.reset();
     this.field.reset();
@@ -189,7 +192,6 @@ export class MagusPhysics {
     this.stripe = (this.stripe + 1) % (f.height / 8);
     f.sealed.fill(0);
     pressure.fill(0);
-    p.bodies.impacts.obstacles(f);
     for (const a of p.frozen) if (a.live) this.chill(a.x, a.z, a.r);
     for (const fire of p.blazes) {
       if (!fire.out && fire.y < f.land.height(fire.x, fire.z) + 6) this.heat(fire.x, fire.z, 2.7, 0.007);
@@ -221,6 +223,8 @@ export class MagusPhysics {
       }
       f.bed[i] = ground[i] - natural[i] - f.snow[i] * packing[i] * 0.65;
     }
+    // Resting debris blocks flow, but cannot stop the ice beneath it thawing.
+    p.bodies.impacts.obstacles(f);
     const motion = f.step(STEP);
     // Deep warm-country ice can take longer than one cast's idle timeout.
     if (changing || motion > 0.0005) this.active = Math.max(this.active, 1);

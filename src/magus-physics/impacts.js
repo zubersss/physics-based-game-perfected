@@ -159,10 +159,10 @@ export class Impacts {
     if (!Number.isFinite(speed) || speed < Math.max(2.3, 2 * this.support)) return;
     // Use normal impulse only: sliding and weight alone mustn't fell trees.
     const energy = 0.5 * impulse * Math.min(45, speed) * (TRANSFER[t.stuff] ?? 0.7) * (t.wet ? 0.85 : 1);
-    const { target, house } = this.owner;
+    const { target, house, sheet } = this.owner;
     if (!Number.isFinite(energy) || energy < 24 || (this.pending.get(target)?.energy ?? 0) >= energy) return;
     const s = flipped ? -1 : 1;
-    this.pending.set(target, { at, energy, source: t, house, collider: this.fixed, nx: n.x * s, ny: n.y * s, nz: n.z * s });
+    this.pending.set(target, { at, energy, source: t, house, sheet, collider: this.fixed, nx: n.x * s, ny: n.y * s, nz: n.z * s });
   }
 
   // Apply only the strongest contact per target across colliders and
@@ -180,7 +180,8 @@ export class Impacts {
       if (!contacts) this.recent.set(hit.source, contacts = new WeakMap());
       contacts.set(target, this.clock + 0.18);
       if (this.p.pace(hit.at.x, hit.at.z) === 0) hit.energy *= 1.3; // brittle when frozen
-      if (hit.house) this.damageWall(target, hit);
+      if (hit.sheet) hit.sheet.fracture(target, hit);
+      else if (hit.house) this.damageWall(target, hit);
       else this.damageTree(target, hit);
       if (++count === MAX_HITS) break;
     }

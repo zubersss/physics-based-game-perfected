@@ -16,7 +16,11 @@ export class Bodies {
     // The engine's code is only made ready the first time it runs, so it runs once here rather than under the first blow.
     const far = -400, heap = Array.from({ length: 40 }, (_, i) => { const b = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation((i % 4) * 0.4, far + 0.3 + i * 0.16, (i % 3) * 0.4)); this.world.createCollider(i % 5 ? R.ColliderDesc.cuboid(0.3, 0.1, 0.2) : R.ColliderDesc.convexHull(new Float32Array([0, 0, 0, 0.3, 0, 0, 0, 0.3, 0, 0, 0, 0.3])), b); return b; }), pan = this.world.createCollider(R.ColliderDesc.heightfield(4, 4, new Float32Array(25), { x: 20, y: 1, z: 20 }).setTranslation(0, far, 0), this.rock); for (let i = 0; i < 45; i++) this.world.step(); for (const b of heap) this.world.removeRigidBody(b); this.world.removeCollider(pan, false);
   }
-  close() { this.closed = true; this.stasis?.held.clear(); this.world?.free(); this.world = null; }
+  close() { this.closed = true; this.sheets?.reset(); this.stasis?.held.clear(); this.world?.free(); this.world = null; }
+  iceTile(x, y, z) {
+    const slab = R.ColliderDesc.cuboid(0.5, 0.015, 0.5).setTranslation(x, y - 0.015, z);
+    return this.world.createCollider(slab.setFriction(0.09).setCollisionGroups(STILL), this.rock);
+  }
   get full() { return this.things.length >= MOST; }
 
   // What stands still: trunks, big stones, houses as far as they still stand; and the ground, which only changes when you walk on.
@@ -80,6 +84,7 @@ export class Bodies {
 
   update(dt, me) {
     const { world, things } = this; if (!world) return;
+    this.sheets?.prepare(dt);
     // With nothing loose, the still world is kept ready all the same, a moment after each change.
     if (!things.length) { const far = Math.hypot(me.x - this.x, me.z - this.z) > 18; if (this.stale || far) { this.idle = (this.idle ?? 0) + dt; if (this.idle > 0.7) { this.idle = 0; this.laying = this.lay(me.x, me.z); } } if (this.laying) { const until = performance.now() + 1; while (performance.now() < until) if (this.laying.next().done) { this.laying = null; world.step(); break; } } return; }
     if (this.laying) this.settle(this.x, this.z); if (this.stale || Math.hypot(me.x - this.x, me.z - this.z) > 18) this.settle(me.x, me.z); this.me.setNextKinematicTranslation({ x: me.x, y: me.y + 0.92, z: me.z });
@@ -90,7 +95,9 @@ export class Bodies {
       if (this.stasis && this.suspended(t, k)) continue;
       const w = this.fields.weight(t.x, t.z, t.y) * (t.lift ?? 1); if (k !== t.pace) { const f = k / t.pace, l = t.body.linvel(), a = t.body.angvel(); t.body.setLinvel({ x: l.x * f, y: l.y * f, z: l.z * f }, true); t.body.setAngvel({ x: a.x * f, y: a.y * f, z: a.z * f }, true); t.pace = k; t.body.wakeUp(); } const g = w * k * k; if (g !== t.heavy) { t.body.setGravityScale(g, true); t.heavy = g; t.body.wakeUp(); } else if (g < 0.5) t.body.wakeUp();      // hanging in the air is not lying still
       // Water bears wood up and slows everything.
-      const s = this.map.stream.surface(t.x, t.z); if (s !== null && t.y < s + 0.1) { const l = t.body.linvel(), deep = Math.min(1, (s + 0.1 - t.y) / Math.max(0.2, t.size)), f = this.map.stream.current(t.x, t.z); if (!t.wet && l.y < -1.5) { const p = Math.min(4, t.size * 3); this.map.stream.drop(t.x, t.z, 0.5 + t.size, -2.2, 0.9); this.map.splash?.(t.x, s, t.z, p); } t.wet = true; const up = t.floats ? 19 : 5; t.body.setLinvel({ x: l.x + (f[0] - l.x) * deep * 0.08, y: l.y * (1 - deep * 0.12) + up * deep * dt, z: l.z + (f[1] - l.z) * deep * 0.08 }, true); } else t.wet = false;
+      const s = this.map.stream.surface(t.x, t.z);
+      if (s === null && this.sheets?.immerse(t, dt)) continue;
+      if (s !== null && t.y < s + 0.1) { const l = t.body.linvel(), deep = Math.min(1, (s + 0.1 - t.y) / Math.max(0.2, t.size)), f = this.map.stream.current(t.x, t.z); if (!t.wet && l.y < -1.5) { const p = Math.min(4, t.size * 3); this.map.stream.drop(t.x, t.z, 0.5 + t.size, -2.2, 0.9); this.map.splash?.(t.x, s, t.z, p); } t.wet = true; const up = t.floats ? 19 : 5; t.body.setLinvel({ x: l.x + (f[0] - l.x) * deep * 0.08, y: l.y * (1 - deep * 0.12) + up * deep * dt, z: l.z + (f[1] - l.z) * deep * 0.08 }, true); } else t.wet = false;
     }
     this.left = Math.min(0.05, this.left + dt); const crowd = things.length > 30, h = crowd ? 1 / 30 : 1 / 60; world.timestep = h; while (this.left >= h * 0.98) { world.step(); this.impacts?.collect(h); this.left -= h; }
     this.awake = 0;
