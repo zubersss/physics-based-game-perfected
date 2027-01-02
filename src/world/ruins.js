@@ -6,7 +6,7 @@
 // The kiln and the sawpit at Cinderwood are put together here as well, brick by brick.
 import * as THREE from 'three/webgpu';
 import { Shape } from './cart.js';
-import { lie } from '../powers/ruin.js';
+import { lie } from './lie.js';
 
 export const KILN = 20, SAWPIT = 21, FIRST = 22;                         // plans after those of the kit
 export const isRuin = (plan) => plan >= KILN;
