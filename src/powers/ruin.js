@@ -9,7 +9,7 @@ const WOOD = 0, CLAY = 1, STRAW = 2, ROCK = 3, HARD = [2.6, 1.7, 0.8, 2.9], HEAV
 const a = new Vector3(), b = new Vector3(), q = new Quaternion(), qi = new Quaternion(), rnd = (n = 1) => (Math.random() - 0.5) * 2 * n, clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // The main directions of a cloud of points: a box that lies along the piece.
-function lie(P, list, mid) {
+export function lie(P, list, mid) {
   let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0; for (const i of list) { const x = P[i * 3] - mid[0], y = P[i * 3 + 1] - mid[1], z = P[i * 3 + 2] - mid[2]; xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z; }
   const S = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]], V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   for (let s = 0; s < 12; s++) for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) { if (Math.abs(S[i][j]) < 1e-9) continue; const t = 0.5 * Math.atan2(2 * S[i][j], S[j][j] - S[i][i]), c = Math.cos(t), n = Math.sin(t); for (let k = 0; k < 3; k++) { const u = S[k][i], w = S[k][j]; S[k][i] = c * u - n * w; S[k][j] = n * u + c * w; } for (let k = 0; k < 3; k++) { const u = S[i][k], w = S[j][k]; S[i][k] = c * u - n * w; S[j][k] = n * u + c * w; } for (let k = 0; k < 3; k++) { const u = V[k][i], w = V[k][j]; V[k][i] = c * u - n * w; V[k][j] = n * u + c * w; } }

@@ -118,7 +118,7 @@ export const skyStep = uniform(0);                    // a sharper sky has this 
 export const skyAt = (sheet, dir, level = null) => {
   const uv = equirectUV(dir), t = texture(sheet, vec2(uv.x.add(day.skyTurn), clamp(uv.y.oneMinus().mul(2), 0.004, 0.985)));
   const s = (level === null ? t : t.level(level ? skyStep.add(level) : 0)).rgb;
-  const own = s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint); return country ? mix(own, country.sky(dir), country.here) : own;
+  const own = s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint); return country ? mix(country.pall ? country.pall.sky(own) : own, country.sky(dir), country.here) : own;
 };
 
 // Four looks into the shadow map, always at the same four places round a point.
@@ -257,7 +257,7 @@ export function buildLight(stage, sheet) {
   scene.backgroundNode = Fn(() => {
     const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
     if (!country) return mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75));
-    const both = vec3(0).toVar(); If(country.here.lessThan(0.999), () => { const c = country; country = null; both.assign(mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75))); country = c; }); If(country.here.greaterThan(0.001), () => { both.assign(mix(both, country.dome(d), country.here)); }); return both;
+    const both = vec3(0).toVar(); If(country.here.lessThan(0.999), () => { const c = country; country = null; both.assign(skyAt(sheet, d, 0)); if (c.pall) both.assign(c.pall.sky(both)); both.assign(mix(both, day.skyLow, low.mul(0.75))); if (c.pall) both.addAssign(c.pall.disc(d)); country = c; }); If(country.here.greaterThan(0.001), () => { both.assign(mix(both, country.dome(d), country.here)); }); return both;
   })();
   const h = hazeNode();
   scene.fogNode = fog(h.rgb, h.a);

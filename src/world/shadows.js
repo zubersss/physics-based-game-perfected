@@ -34,7 +34,7 @@ export function buildTreeShadows(stage, V, trees) {
       const { t, ball } = p; d.copy(ball.center).sub(centre);
       if (Math.abs(d.dot(r)) > reach + ball.radius || Math.abs(d.dot(u)) > reach + ball.radius) continue;
       const k = kinds[t.kind], far = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), L = far < STEPS[0] ? 0 : far < STEPS[1] ? 1 : 2;
-      k.wood[L].add(p); if (t.tone === undefined || p.bare < 1) k.leaves[L >> 1].add(p);
+      k.wood[L].add(p); if ((t.tone === undefined && !t.dead) || p.bare < 1) k.leaves[L >> 1].add(p);
     }
     for (const b of all) b.done();
   };

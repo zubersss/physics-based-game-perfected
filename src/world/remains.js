@@ -1,0 +1,67 @@
+// What lies about in the Pall: bones, posts that lean away from the kiln, rails, carts that went over,
+// charred beams, a pick, a door that has outlived its house. Built here out of a few blocks each and
+// lent to the map as loose things, after those that were scanned, so that wind, blows and gravity
+// have them as they have a barrel. tools/maps/remains.py says where each of them lies.
+import * as THREE from 'three/webgpu';
+import { Shape } from './cart.js';
+
+export const SKULL = 22, RIBS = 23, BONE = 24, POST = 25, RAIL = 26, WRECK = 27, RIM = 28, BEAM = 29, BRICKS = 30, PICK = 31, DOORWAY = 32, LOGS = 33, SACK = 34, STOOK = 35;
+// What they are made of: numbers after the sheets of the scanned things (see places.js).
+export const OLD = 50, BURNT = 51, BONEY = 52, RUST = 53, RED = 54, SOOT = 55, CLOTH = 56, HAY = 57;
+const v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+
+class Thing {
+  constructor() { this.s = new Shape(); this.w = []; this.k = 0; }
+  done() { const g = this.s.done(), w = new Float32Array(this.w.length * 2); this.w.forEach((m, i) => { w[i * 2 + 1] = m; }); return { ...g, w }; }
+  mark(sheet) { while (this.w.length < this.s.p.length / 3) this.w.push(sheet); return this; }
+  box(size, at, turn = [0, 0, 0], sheet = OLD) { this.s.plank(...size, ...at, turn, this.k++ * 0.7); return this.mark(sheet); }
+  // A rounded body: an egg pushed about by `f`, which gets a direction and gives how far out it goes there.
+  blob(f, at, n, m, sheet) { const { s } = this, from = s.p.length / 3, P = []; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, b = j / m * Math.PI, d = [Math.sin(b) * Math.sin(a), Math.cos(b), Math.sin(b) * Math.cos(a)], r = f(...d); P.push([at[0] + r[0], at[1] + r[1], at[2] + r[2]]); } this.net(P, n, m, from, sheet); return this; }
+  // A tube along points, each [x, y, z, radius].
+  tube(line, n, sheet) { const { s } = this, from = s.p.length / 3, P = []; line.forEach(([x, y, z, r], j) => { const a = line[Math.max(0, j - 1)], b = line[Math.min(line.length - 1, j + 1)], t = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), u = new THREE.Vector3(0, 1, 0).cross(t); if (u.lengthSq() < 0.01) u.set(1, 0, 0).cross(t); u.normalize(); const w = t.clone().cross(u); for (let i = 0; i <= n; i++) { const g = i / n * Math.PI * 2, c = Math.cos(g) * r, d = Math.sin(g) * r; P.push([x + u.x * c + w.x * d, y + u.y * c + w.y * d, z + u.z * c + w.z * d]); } }); this.net(P, n, line.length - 1, from, sheet, true); return this; }
+  net(P, n, m, from, sheet) {
+    const { s } = this, N = P.map(() => new THREE.Vector3()), F = [], a = new THREE.Vector3(), b = new THREE.Vector3(), at = (k) => v.set(...P[k]); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; F.push([k, k + n + 1, k + 1], [k + 1, k + n + 1, k + n + 2]); }
+    for (const [x, y, z] of F) { a.copy(at(y)).sub(at(x).clone()); b.copy(at(z)).sub(at(x).clone()); a.cross(b); for (const k of [x, y, z]) N[k].add(a); } for (let j = 0; j <= m; j++) { const k = j * (n + 1); N[k].add(N[k + n]); N[k + n].copy(N[k]); } for (const row of [0, m]) { const sum = new THREE.Vector3(); for (let i = 0; i <= n; i++) sum.add(N[row * (n + 1) + i]); const first = P[row * (n + 1)], same = Math.hypot(...[0, 1, 2].map((c) => P[row * (n + 1) + Math.floor(n / 2)][c] - first[c])) < 1e-4; if (same) for (let i = 0; i <= n; i++) N[row * (n + 1) + i].copy(sum); }
+    P.forEach((p, k) => { s.p.push(...p); N[k].normalize(); s.n.push(N[k].x * 127, N[k].y * 127, N[k].z * 127, 112); const i = k % (n + 1), j = Math.floor(k / (n + 1)); s.u.push(0.1 + i / n * 0.2, 0.42 + j / m * 0.16); }); for (const f of F) s.i.push(...f.map((k) => k + from)); this.mark(sheet);
+  }
+}
+const ring = (t, at, R, turn, flat, n = 12, sheet = OLD, thick = [0.055, 0.07]) => { q.setFromEuler(e.set(...turn)); const Q = q.clone(); for (let i = 0; i < n; i++) { if (flat.includes(i)) continue; const a = (i + 0.5) / n * Math.PI * 2, l = 2 * R * Math.tan(Math.PI / n) * 0.985; v.set(0, Math.cos(a) * R, Math.sin(a) * R).applyQuaternion(Q); const r = new THREE.Euler().setFromQuaternion(Q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a))); t.box([...thick, l], [at[0] + v.x, at[1] + v.y, at[2] + v.z], [r.x, r.y, r.z], sheet); } for (let i = 0; i < 3; i++) { const r = new THREE.Euler().setFromQuaternion(Q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), i / 3 * Math.PI))); t.box([0.034, R * (i === 1 ? 1.5 : 1.9), 0.042], at, [r.x, r.y, r.z], sheet); } };
+
+const MAKE = {
+  [SKULL](n) {
+    const t = new Thing(), a = n ? 8 : 16, b = n ? 6 : 12; t.blob((x, y, z) => { const eye = Math.exp(-(((Math.abs(x) - 0.42) / 0.20) ** 2) - ((y - 0.02) / 0.20) ** 2) * (z > 0 ? 1 : 0), nose = Math.exp(-((x / 0.13) ** 2) - ((y + 0.34) / 0.15) ** 2) * (z > 0 ? 1 : 0), jaw = Math.max(0, -y - 0.35) * (z > -0.1 ? 1 : 0.2), r = 1 - eye * 0.30 - nose * 0.20; return [x * r * (0.070 - jaw * 0.022), y * 0.082 * (y < 0 && z < 0 ? 0.72 : 1) + 0.075, z * r * (z > 0 ? 0.088 - jaw * 0.004 : 0.098)]; }, [0, 0, 0], a, b, BONEY);
+    if (!n) { for (const s of [-1, 1]) t.blob((x, y, z) => [x * 0.019, y * 0.017, z * 0.008], [s * 0.030, 0.079, 0.063], 8, 5, SOOT); t.blob((x, y, z) => [x * 0.009, y * 0.013, z * 0.006], [0, 0.048, 0.072], 6, 4, SOOT); for (let i = 0; i < 7; i++) t.box([0.0085, 0.014, 0.010], [(i - 3) * 0.0095, 0.006, 0.078 - Math.abs(i - 3) ** 2 * 0.0016], [0.1, 0, 0], BONEY); } return t;
+  },
+  [RIBS](n) {
+    const t = new Thing(); t.tube(Array.from({ length: n ? 4 : 9 }, (_, i) => { const k = i / (n ? 3 : 8); return [0, 0.035 + Math.sin(k * 3.1) * 0.015, -0.27 + k * 0.56, 0.018 + (i % 2) * 0.006]; }), n ? 4 : 7, BONEY);
+    for (let i = 0; i < (n ? 5 : 8); i++) for (const s of [-1, 1]) { if (i === 2 && s > 0) continue; const z = -0.24 + i * (n ? 0.11 : 0.068), R = 0.155 * (1 - ((i - 3.5) / 6.5) ** 2), m = n ? 4 : 8, far = s > 0 && i > 4 ? 0.55 : 1; t.tube(Array.from({ length: m + 1 }, (_, j) => { const a = j / m * 2.75 * far; return [s * Math.sin(a) * R * 1.05, 0.045 + (1 - Math.cos(a)) * R * 0.98, z + j / m * 0.05, 0.0075 * (1 - j / m * 0.35)]; }), n ? 3 : 5, BONEY); } return t;
+  },
+  [BONE](n) { const t = new Thing(), L = 0.21; t.tube([[0, 0.030, -L, 0.004], [0, 0.030, -L + 0.008, 0.024], [0, 0.029, -L + 0.035, 0.022], [0, 0.026, -L + 0.07, 0.0125], [0.006, 0.026, 0, 0.0105], [0, 0.026, L - 0.07, 0.0125], [0, 0.029, L - 0.035, 0.021], [0, 0.030, L - 0.008, 0.024], [0, 0.030, L, 0.004]], n ? 4 : 8, BONEY); if (!n) for (const z of [-1, 1]) for (const s of [-1, 1]) t.blob((x, y, k) => [x * 0.018, y * 0.018, k * 0.019], [s * 0.016, 0.029, z * (L - 0.012)], 7, 5, BONEY); return t; },
+  [POST](n) { const t = new Thing(); t.box([0.15, 1.5, 0.14], [0, 0.42, 0], [0, 0.1, 0]); if (!n) { t.box([0.10, 0.20, 0.06], [0.015, 1.22, 0.02], [0.1, 0.3, 0.25]); t.box([0.04, 0.28, 0.07], [-0.045, 1.24, -0.02], [-0.05, 0, 0.06]); } return t; },
+  [RAIL](n) { const t = new Thing(); t.box([0.065, 0.115, 2.5], [0, 0, 0], [0, 0, 0.12]); if (!n) { t.box([0.03, 0.05, 0.34], [0.012, 0.02, 1.36], [0.06, 0.04, 0]); t.box([0.025, 0.04, 0.26], [-0.012, -0.025, -1.33], [-0.05, 0.1, 0]); } return t; },
+  // A cart on its side: bed upright on its edge, one wheel in the air, the other under it and broken, a red cloth hung over what is left.
+  [WRECK](n) {
+    const t = new Thing(), tip = 1.22, c = Math.cos(tip), s = Math.sin(tip), to = (x, y, z) => [x * c - (y - 0.55) * s, 0.58 + x * s + (y - 0.55) * c, z], put = (size, at, turn = [0, 0, 0], sheet = OLD) => { const Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tip).multiply(new THREE.Quaternion().setFromEuler(e.set(...turn))), r = new THREE.Euler().setFromQuaternion(Q); t.box(size, to(...at), [r.x, r.y, r.z], sheet); };
+    for (let i = 0; i < 5; i++) if (i !== 1) put([0.186, 0.028, 1.56 - (i === 3 ? 0.5 : 0)], [(i - 2) * 0.19, 0.64, i === 3 ? 0.25 : 0]); for (const z of [-0.62, 0, 0.62]) put([0.94, 0.06, 0.07], [0, 0.60, z]); put([1.16, 0.065, 0.065], [0, 0.5, 0]); for (const x of [-0.31, 0.31]) put([0.055, 0.06, x > 0 ? 2.42 : 1.5], [x, 0.65, x > 0 ? 0.52 : 0.06], [-0.07, 0, 0]); for (const x of [-0.45, 0.45]) for (const z of [-0.72, 0.72]) put([0.045, 0.40, 0.045], [x, 0.82, z]); for (const y of [0.74, 0.91]) { put([0.022, 0.13, 1.56], [0.475, y, 0]); if (y < 0.8) put([0.022, 0.13, 0.9], [-0.475, y, 0.3]); }
+    const hub = to(0.6, 0.5, 0); ring(t, hub, 0.465, [0, 0, tip + 0.12], [4], n ? 8 : 14); t.box([0.15, 0.12, 0.12], hub, [0, 0, tip]); ring(t, [-0.10, 0.10, -0.15], 0.465, [0, 0.4, 1.50], [1, 2, 7], n ? 8 : 14);
+    if (!n) { const P = [], a = 8, b = 6; for (let j = 0; j <= b; j++) for (let i = 0; i <= a; i++) { const x = i / a, y = j / b; P.push([0.10 - y * 0.75 + Math.sin(x * 9) * 0.04 * y, Math.max(0.03 + Math.sin(x * 13 + y * 5) * 0.02, 1.02 - Math.max(0, y - 0.12) * 1.35 + Math.sin(x * 7) * 0.05 * y), -0.55 + x * 1.0 + y * 0.12 * Math.sin(x * 5)]); } for (const back of [0, 1]) t.net(back ? P.map((_, k) => P[Math.floor(k / (a + 1)) * (a + 1) + a - k % (a + 1)]) : P, a, b, t.s.p.length / 3, RED); } return t;
+  },
+  [RIM](n) { const t = new Thing(); ring(t, [0, 0.07, 0], 0.465, [0, 0, 1.49], [9], n ? 8 : 14); t.box([0.14, 0.12, 0.12], [0, 0.08, 0], [0, 0, 1.49]); return t; },
+  [BEAM](n) { const t = new Thing(); t.box([0.17, 0.16, 2.9], [0, 0.07, 0], [0, 0, 0.2], BURNT); if (!n) { t.box([0.10, 0.08, 0.30], [0.01, 0.075, 1.55], [0.08, 0.12, 0.3], BURNT); t.box([0.07, 0.09, 0.22], [-0.02, 0.06, -1.52], [0.05, -0.2, 0.1], BURNT); } return t; },
+  [BRICKS]() { const t = new Thing(); for (const [x, z, a, b, c, s] of [[0, 0, 0.2, 0.3, 0.1, RED], [0.46, 0.18, 0.5, 1.4, 0.2, RED], [-0.34, 0.30, 0.1, 2.3, 0.6, RED], [0.15, -0.44, 0.9, 0.9, 0.1, SOOT], [-0.42, -0.24, 0.2, 0.2, 0.3, SOOT], [0.62, -0.30, 0.3, 2.9, 0.1, SOOT]]) t.box(s === RED ? [0.40, 0.17, 0.24] : [0.24, 0.17, 0.2], [x, 0.07, z], [a, b, c], s === RED ? 58 : SOOT); return t; },
+  [PICK](n) { const t = new Thing(); t.box([0.042, 0.036, 0.86], [0, 0.05, 0.02], [0.05, 0, 0]); t.tube([[-0.42, 0.012, 0.50, 0.003], [-0.28, 0.045, 0.45, 0.014], [-0.08, 0.075, 0.42, 0.022], [0, 0.080, 0.415, 0.030], [0.08, 0.075, 0.42, 0.022], [0.28, 0.045, 0.45, 0.016], [0.40, 0.012, 0.49, 0.010]], n ? 4 : 6, RUST); return t; },
+  // A door in its frame with nothing behind it, and a wreath of straw on it.
+  [DOORWAY](n) { const t = new Thing(); for (const s of [-1, 1]) t.box([0.17, 2.45, 0.17], [s * 0.62, 1.08, 0], [0, 0, s * 0.01]); t.box([1.62, 0.18, 0.19], [0.03, 2.33, 0], [0, 0, 0.025]); for (let i = 0; i < 5; i++) t.box([0.205, 2.0, 0.045], [-0.42 + i * 0.21, 1.06, 0.02], [0, 0, 0]); for (const y of [0.45, 1.7]) t.box([1.02, 0.13, 0.05], [0, y, -0.03], [0, 0, 0]); t.box([0.03, 0.16, 0.05], [0.40, 1.03, 0.06], [0, 0, 0], RUST); t.box([0.9, 0.10, 0.34], [0, -0.01, 0.10], [0, 0, 0], SOOT); t.tube(Array.from({ length: n ? 8 : 15 }, (_, i) => { const a = i / (n ? 7 : 14) * Math.PI * 2; return [Math.sin(a) * 0.20, 1.52 + Math.cos(a) * 0.20, 0.075, 0.042 + 0.010 * Math.sin(i * 2.4)]; }), n ? 4 : 7, HAY); for (let i = 0; i < (n ? 3 : 9); i++) { const a = i * 2.4; t.box([0.012, 0.16, 0.012], [Math.sin(a) * 0.235, 1.52 + Math.cos(a) * 0.235, 0.085], [0.2, 0, -a + 0.6], HAY); } return t; },
+  [LOGS]() { const t = new Thing(); for (let i = 0; i < 6; i++) { const row = i < 3 ? 0 : i < 5 ? 1 : 2, j = i - [0, 3, 5][row]; t.tube([[(j + row * 0.5 - 1) * 0.36, 0.17 + row * 0.31, -1.1 + (i * 37 % 5) * 0.04, 0.001], [(j + row * 0.5 - 1) * 0.36, 0.17 + row * 0.31, -1.1 + (i * 37 % 5) * 0.04, 0.17], [(j + row * 0.5 - 1) * 0.36, 0.17 + row * 0.31, 1.1, 0.16], [(j + row * 0.5 - 1) * 0.36, 0.17 + row * 0.31, 1.1, 0.001]], 8, i % 3 ? OLD : BURNT); } return t; },
+  [SACK](n) { const t = new Thing(); t.blob((x, y, z) => [x * 0.24 * (1 - 0.25 * Math.max(0, y)), y * 0.17 * (y < 0 ? 0.7 : 1) + 0.11, z * 0.36 * (1 + 0.1 * Math.sin(x * 4))], [0, 0, 0], n ? 7 : 12, n ? 5 : 8, CLOTH); t.blob((x, y, z) => [x * 0.06, y * 0.05, z * 0.08], [0, 0.13, 0.38], 6, 4, CLOTH); return t; },
+  // Straw that was bound and never fetched.
+  [STOOK](n) { const t = new Thing(), m = n ? 7 : 16; for (let i = 0; i < m; i++) { const a = i / m * Math.PI * 2, r = 0.30, l = 1.05 + 0.18 * Math.sin(i * 2.7); t.box([0.13, l, 0.05], [Math.sin(a) * r * 0.55, l / 2 - 0.05, Math.cos(a) * r * 0.55], [Math.cos(a) * -0.30, a, 0], HAY); } return t; },
+};
+const SIZE = { [SKULL]: [0.15, 0.2, 0.16], [RIBS]: [0.34, 0.6, 0.35], [BONE]: [0.07, 0.42, 0.055], [POST]: [0.16, 0.15, 1.2], [RAIL]: [0.1, 2.9, 0.12], [WRECK]: [1.4, 2.4, 1.35], [RIM]: [1.0, 1.0, 0.16], [BEAM]: [0.18, 3.2, 0.17], [BRICKS]: [1.3, 0.9, 0.2], [PICK]: [0.84, 1.0, 0.1], [DOORWAY]: [1.6, 0.34, 2.42], [LOGS]: [1.1, 2.3, 0.95], [SACK]: [0.48, 0.8, 0.29], [STOOK]: [0.7, 0.7, 1.1] };
+
+// Makes all of it known where the scanned things are. They come after those, without a gap.
+export function lendRemains(V) {
+  const { layout } = V, { props } = layout.info, real = V.array, made = {}; if (props.length !== SKULL) throw new Error('the kit has other things now');
+  for (const k in MAKE) { props[k] = { name: 'remains', size: SIZE[k] }; for (let L = 0; L < 4; L++) { let g = null; for (const a of ['p', 'n', 'u', 'i', 'w']) made[`props${k}_${L}.${a}`] = () => (g ??= MAKE[k](L > 1).done())[a]; layout.index[`props${k}_${L}.w`] = true; } }
+  V.array = (n) => made[n]?.() ?? real(n);
+}

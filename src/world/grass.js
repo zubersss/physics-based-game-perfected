@@ -7,6 +7,7 @@ import { surface, flip, placed, airLight, lens, finer } from './light.js';
 import { stem } from '../sim/wind.js';
 import { Scatter } from './scatter.js';
 import { RICHEST } from '../engine/detail.js';
+import { bald } from './pall.js';
 
 // For each plant: how high it reaches, then its left and right limits at four
 // heights from foot to tip.
@@ -21,9 +22,10 @@ export function buildGrass(stage, V, land, wind, ground) {
   const field = new Scatter(stage, { rows: 3, reach: 78, most: 26000, room: RICHEST.grass[1], tries: 380, large: 4, ground, sow(r, x, z, put) {
     const a = r(), b = r(), d = r(), e = r();
     const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5 || a < land.winter(x, z) * 1.02) return;
+    const pall = land.mountains ? land.pall(x, z) : 0; if (pall > 0.02 && a < pall * (0.30 + 0.66 * bald(x, z))) return;
     const litter = land.litter(x, z); if (d < litter * 1.05) return;    // leaf litter keeps the grass thin
     const meadow = land.meadow(x, z), shade = land.canopy(x, z), lush = Math.min(1, edge / 6) * 0.35 + 0.65;
-    const kind = b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
+    const kind = pall > 0.5 ? (b < 0.36 ? 0 : b < 0.62 ? 1 : b < 0.84 ? 2 : 3) : b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
     // Tall clumps, and long grass leaning over the bank.
     const clump = Math.max(0, Math.sin((x + land.ox) * 1.3 + Math.sin((z + land.oz) * 0.9) * 2) * Math.sin((z + land.oz) * 1.1 + Math.sin((x + land.ox) * 0.7) * 2) - 0.25) * 1.1 + Math.max(0, 1 - edge / 1.4) * 0.55;
     const s = (1 + clump * (kind === 5 || kind > 3 ? 0.35 : 1)) * (kind === 7 ? 1.25 : kind === 5 ? 1.0 : kind === 4 ? 0.8 : 0.95) * (0.7 + e * 0.6) * lush;
@@ -45,7 +47,7 @@ export function buildGrass(stage, V, land, wind, ground) {
   const drift = smoothstep(0.05, 0.75, sin(A.x.mul(0.6504).add(sin(A.z.mul(0.2454)).mul(1.3))).mul(sin(A.z.mul(0.5031).add(sin(A.x.mul(0.1841)).mul(1.6))))).mul(tone.mul(0.8).add(0.3));
   // Cool in the hollows, sunny on the swells, with strokes of dry gold.
   const tint = varying(mix(mix(vec3(0.66, 0.94, 0.80), vec3(1.10, 1.20, 0.86), smoothstep(0.12, 0.80, tone.add(dab.mul(0.35)).sub(0.1))), vec3(2.7, 2.0, 0.85), smoothstep(0.62, 1.0, dab.add(tone.mul(0.22)).add(drift.mul(0.34))).mul(smoothstep(0.15, 0.6, q.y))).mul(dab.mul(0.35).add(0.85)).mul(mix(0.62, 1.22, smoothstep(0.2, 0.66, q.y))).mul(silver.mul(q.y).add(1)));
-  const colour = pic.rgb.mul(tint);
+  const sad = stage.country?.pall, colour = sad ? (() => { const k = varying(vec2(smoothstep(0.3, 0.7, sad.at(A.xyz).add(tone.sub(0.5).mul(0.2))), mix(0.55, 1.5, q.y).mul(dab.mul(0.5).add(0.75)))); return mix(pic.rgb.mul(tint), sad.straw(pic.rgb, k.y), k.x); })() : pic.rgb.mul(tint);
   const mat = surface({
     colour: vec4(colour, pic.a.mul(smoothstep(0.16, 0.40, high.add(pic.g.mul(0.5))))), normal: normalize(varying(vec3(0, 1, 0).add(out.mul(0.35)))), wrap: 0.35,
     through: colour.mul(vec3(1.1, 1.2, 0.6)), open: varying(mix(0.62, 1.05, q.y)), air: airLight(A.xyz.add(vec3(0, 0.3, 0))), farShade: true, small: true, foot: A.xyz,
@@ -69,7 +71,7 @@ export function buildFallen(stage, V, land, wind, ground) {
   const [A, K] = field.read(), q = positionGeometry.xy, c = cos(A.w), s = sin(A.w), t = K.z.mul(K.w.sub(0.5).mul(2));
   const X = vec3(c, t.mul(0.6), s.negate()), Y = vec3(s, t, c), n = normalize(varying(cross(Y, X))), lift = q.x.mul(q.x).mul(K.z);
   const uv = varying(vec2(K.y.mod(4).add(0.5).add(q.x.mul(0.98)), floor(K.y.div(4)).add(1).sub(q.y.mul(0.98).add(0.01))).div(4));
-  const pic = texture(V.tex.fallen_c, uv).bias(finer(-0.4)), colour = pic.rgb.mul(varying(K.w.mul(0.7).add(0.9)));
+  const pic = texture(V.tex.fallen_c, uv).bias(finer(-0.4)), plain = pic.rgb.mul(varying(K.w.mul(0.7).add(0.9))), colour = stage.country?.pall ? mix(plain, vec3(plain.dot(vec3(0.3, 0.5, 0.2))).mul(vec3(0.62, 0.42, 0.34)), varying(stage.country.pall.at(A.xyz))) : plain;
   const mat = surface({ colour: vec4(colour, pic.a), normal: flip(n), wrap: 0.3, through: colour.mul(0.7), air: airLight(A.xyz.add(vec3(0, 0.1, 0))), farShade: true, small: true, foot: A.xyz }, { side: THREE.DoubleSide, alphaTest: 0.45 });
   const gone = step(wind.marks.at(A.xz).z, K.w.mul(0.85).add(0.12));
   mat.positionNode = placed(A.xyz.add(X.mul(q.x).add(Y.mul(q.y.sub(0.5))).add(vec3(0, lift, 0)).mul(K.x.mul(gone))));

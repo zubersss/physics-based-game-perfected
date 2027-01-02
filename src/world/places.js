@@ -6,7 +6,7 @@
 // vertex knows which piece it belongs to, and a small texture says where each
 // of its pieces has got to.
 import * as THREE from 'three/webgpu';
-import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, modelWorldMatrix } from 'three/tsl';
+import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, mix, normalize, varying, smoothstep, cross, uniform, select, positionWorld, positionGeometry, dot, fract, max, step, sin, modelWorldMatrix } from 'three/tsl';
 import { surface, bump, shaped, placed, airLight, day, groundHeight, finer } from './light.js';
 import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
@@ -14,15 +14,16 @@ import { coldWall } from './dressing.js';
 import { SNOW, SUNNY } from './woodland.js';
 import { detail } from '../engine/detail.js';
 import { lendCart } from './cart.js';
+import { isRuin } from './ruins.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
 
 // Every plan's pieces: where their middles are. And, for the few houses that
 // are broken at any time, how far each piece has moved and how it is turned.
 export class Pieces {
-  constructor() {
+  constructor(room = 32) {
     const sheet = (rows) => { const t = new THREE.DataTexture(new Float32Array(WIDE * rows * 4), WIDE, rows, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
-    this.mids = sheet(32); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
+    this.mids = sheet(room); this.now = sheet(SLOTS * PER * 2 / WIDE); this.before = sheet(SLOTS * PER * 2 / WIDE); this.data = this.now.image.data; this.old = this.before.image.data; this.top = 0; this.free = Array.from({ length: SLOTS }, (_, i) => i); this.settle = 0; this.moved = false;
   }
   // Gives a plan's pieces their place in the table; returns where they start.
   plan(mids) { const base = this.top, d = this.mids.image.data; for (let i = 0; i < mids.length / 3; i++) d.set([mids[i * 3], mids[i * 3 + 1], mids[i * 3 + 2], 1], (base + i) * 4); this.top += mids.length / 3; this.mids.needsUpdate = true; return base; }
@@ -67,7 +68,7 @@ class Street {
 }
 
 export function buildPlaces(stage, V, ground) {
-  if (V.layout.routes) lendCart(V); const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
+  if (V.layout.routes) lendCart(V); const { scene } = stage, { layout, tex } = V, pieces = new Pieces(layout.biomes ? 96 : 32), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
   const raw = (n) => ({ p: V.array(`${n}.p`), n: V.array(`${n}.n`), u: V.array(`${n}.u`), i: V.array(`${n}.i`), w: layout.index[`${n}.w`] ? V.array(`${n}.w`) : null }), zero = new THREE.Vector3(), still = new THREE.Quaternion();
 
   // --- what houses are made of ---------------------------------------------
@@ -80,21 +81,24 @@ export function buildPlaces(stage, V, ground) {
   const turned = (() => { const q = load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2).add(1)), k = cross(q.xyz, n4.xyz).mul(2); return select(state.y.lessThan(0), n4.xyz, n4.xyz.add(k.mul(q.w)).add(cross(q.xyz, k))); })();
   const open = varying(n4.w), about = (v) => vec3(v.x.mul(way.x).add(v.z.mul(way.y)), v.y, v.z.mul(way.x).sub(v.x.mul(way.y)));
   // Thatch and shingle, limewashed clay, oak, fieldstone.
-  const is = (k) => select(ly.equal(int(k)), 1, 0), tint = [[0.62, 0.45, 0.30], [1.0, 1.0, 1.0], [1.62, 1.32, 0.80], [1.05, 0.92, 0.78], [0.62, 0.66, 0.70], [1.15, 0.98, 0.80], [1.25, 1.05, 0.85], [1.35, 1.25, 1.10], [0.95, 0.82, 0.68], [1, 1, 1], [1.30, 1.14, 0.95], [0.86, 0.80, 0.74], [1, 1, 1]];      // then the city's stone, tiles, and cloth
+  const is = (k) => select(ly.equal(int(k)), 1, 0), tint = [[0.62, 0.45, 0.30], [1.0, 1.0, 1.0], [1.62, 1.32, 0.80], [1.05, 0.92, 0.78], [0.62, 0.66, 0.70], [1.15, 0.98, 0.80], [1.25, 1.05, 0.85], [1.35, 1.25, 1.10], [0.95, 0.82, 0.68], [1, 1, 1], [1.30, 1.14, 0.95], [0.86, 0.80, 0.74], [1, 1, 1], ...(layout.biomes ? [[0.36, 0.138, 0.098], [0.11, 0.105, 0.12], [0.60, 0.33, 0.22]] : [])];      // then the city's stone, tiles, and cloth; the Pall's brick, coal and rusty iron
   // What towns paint their walls: cream, ochre, rose, white, a grey green.
   const paint = (h) => { const p = [[1, 1, 1], [1.05, 0.84, 0.55], [1.02, 0.78, 0.66], [1.10, 1.14, 1.20], [0.84, 0.93, 0.78]]; return p.reduce((a, c, i) => a.add(vec3(...c).mul(select(int(h.add(0.5)).equal(int(i)), 1, 0))), vec3(0)); }, dyes = [[0.62, 0.10, 0.07], [0.13, 0.22, 0.42], [0.20, 0.34, 0.14], [0.72, 0.42, 0.08], [0.42, 0.12, 0.30]];
   // What a piece is made of is the same all over it, so it is settled at its
   // corners: colour and whether it is limewash; the town's paint or dye, and whether it is glass or cloth.
   const kindOf = int(who.y.add(0.5)), made = (k) => select(kindOf.equal(int(k)), 1, 0), hueAt = tint.reduce((a, c, i) => a.add(vec3(...c).mul(made(i))), vec3(0));
+  const KIN = [[0.155, 0.118, 0.092], [0.030, 0.027, 0.030], [0.60, 0.545, 0.43], [0.165, 0.080, 0.048], [0.27, 0.030, 0.026], [0.022, 0.021, 0.024], [0.30, 0.235, 0.165], [0.40, 0.305, 0.165], [0.30, 0.100, 0.068]], kin = (w) => KIN.reduce((a, q, i) => a.add(vec4(...q, 1).mul(select(int(w.add(0.5)).equal(int(50 + i)), 1, 0))), vec4(0));      // see remains.js: grey wood, burnt wood, bone, rust, red cloth, soot, sacking, straw, brick
   // `many`: whole houses in rows; else one house or one lot of things, which may be in pieces.
   const build = (props, many = false) => {
-    const seed = many ? site.w : state.z, ownAt = many ? way.z : state.w, idAt = fract(who.x.mul(0.61803).add(seed)), id = varying(idAt), dyeAt = dyes.reduce((a, q, i) => a.add(vec3(...q).mul(select(int(ownAt.add(0.5)).equal(int(i)), 1, 0))), vec3(0)), look = props ? null : varying(vec4(hueAt.mul(idAt.mul(0.22).add(0.89)), made(1))), coat = props ? null : varying(vec4(mix(paint(ownAt), dyeAt, made(12)), made(9).add(made(12).mul(2)))), N = normalize(varying(many ? about(n4.xyz) : modelWorldMatrix.mul(vec4(turned, 0)).xyz)), foot = varying(many ? site.y : modelWorldMatrix.element(3).y);
-    const c = texture(props ? tex.props_c : tex.build_c, uv).depth(ly).bias(finer(-0.5)), d = texture(props ? tex.props_n : tex.build_n, uv).depth(ly), pane = props ? float(0) : step(0.5, coat.w).mul(step(coat.w, 1.5)), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
+    const seed = many ? site.w : state.z, ownAt = many ? way.z : state.w, idAt = fract(who.x.mul(0.61803).add(seed)), id = varying(idAt), dyeAt = dyes.reduce((a, q, i) => a.add(vec3(...q).mul(select(int(ownAt.add(0.5)).equal(int(i)), 1, 0))), vec3(0)), look = props ? null : varying(vec4(hueAt.mul(idAt.mul(0.22).add(0.89)).mul(layout.biomes ? mix(float(1), fract(idAt.mul(7.3)).mul(0.75).add(0.55), made(13)) : 1), made(1))), coat = props ? null : varying(vec4(mix(paint(ownAt), dyeAt, made(12)), made(9).add(made(12).mul(2)))), N = normalize(varying(many ? about(n4.xyz) : modelWorldMatrix.mul(vec4(turned, 0)).xyz)), foot = varying(many ? site.y : modelWorldMatrix.element(3).y);
+    const own = layout.biomes ? (props ? int(select(sheet.lessThan(21.5), sheet.add(0.5), select(sheet.equal(52).or(sheet.equal(58)).or(sheet.equal(55)), 18, 12))) : int(select(sheet.lessThan(12.5), sheet.add(0.5), select(sheet.lessThan(13.5), 1, select(sheet.lessThan(14.5), 4, 5))))) : ly, c = texture(props ? tex.props_c : tex.build_c, uv).depth(own).bias(finer(-0.5)), d = texture(props ? tex.props_n : tex.build_n, uv).depth(own), pane = props ? float(0) : step(0.5, coat.w).mul(step(coat.w, 1.5)), up = positionWorld.y.sub(foot), damp = smoothstep(0.75, 0.05, up).mul(props ? 0 : 0.28);
     const lime = props ? float(0) : look.w, wash = vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(0.60).add(0.56).mul(vec3(1.0, 0.86, 0.64)).mul(0.86).mul(props ? 1 : coat.xyz);
     const dye = props ? null : coat.xyz, cloth = props ? null : step(1.5, coat.w), weave = props ? null : mix(dye, vec3(0.80, 0.70, 0.52), step(0.5, fract(uv.x.mul(3)))).mul(dot(c.rgb, vec3(0.33, 0.45, 0.22)).mul(1.5).add(0.45));
     const ruddy = props ? is(0).mul(0.88) : float(0);                                            // the scanned barrels were painted red
-    const fired = props ? is(19).add(is(18)).min(1) : null, dust = props ? mix(vec3(1.25), mix(vec3(0.74, 0.42, 0.25), vec3(0.50, 0.47, 0.42), is(18)), fired).mul(id.mul(0.3).add(0.85)) : look.xyz, base = mix(mix(mix(props ? c.rgb.mul(dust) : mix(c.rgb.mul(dust), weave, cloth), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
-    const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props || many ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, smoothstep(-0.2, 1.7, up).mul(0.14).add(0.74).add(soot.mul(0.05)), lime);      // big limewashed panels carry their shade too coarsely: it would show as creases
+    const fired = props ? is(19).add(is(18)).min(1) : null, dust = props ? mix(vec3(1.25), mix(vec3(0.74, 0.42, 0.25), vec3(0.50, 0.47, 0.42), is(18)), fired).mul(id.mul(0.3).add(0.85)) : look.xyz; let base = mix(mix(mix(props ? c.rgb.mul(dust) : mix(c.rgb.mul(dust), weave, cloth), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);     const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props || many ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, smoothstep(-0.2, 1.7, up).mul(0.14).add(0.74).add(soot.mul(0.05)), lime);      // big limewashed panels carry their shade too coarsely: it would show as creases
+    // Soot of the Pall: on a ruin's timbers and walls, and what the remains there are made of.
+    const grimy = cold ? (many ? varying(way.w) : cold).negate().clamp(0, 1) : null, W = positionWorld.mul(Math.PI * 2 / 512), patch = cold ? sin(W.x.mul(83).add(sin(W.z.mul(61)).mul(1.7)).add(W.y.mul(70))).mul(sin(W.z.mul(97).add(W.y.mul(54)))).mul(0.34).add(id.mul(0.55)).add(smoothstep(0.5, 4.5, up).mul(0.22)).add(c.g.sub(0.3).mul(-0.5)) : null, burnt = cold ? smoothstep(0.10, 0.72, patch.sub(lime.mul(0.16))).mul(grimy) : null, remains = props && cold ? varying(kin(who.y)) : null;
+    if (cold) base = mix(base, vec3(dot(base, vec3(0.3, 0.5, 0.2))).mul(vec3(0.92, 0.86, 0.92)), grimy.mul(props ? 0.45 : 0.62).mul(props ? 1 : step(sheet.sub(13).abs(), 0.5).mul(0.7).oneMinus())).mul(mix(vec3(1), vec3(0.17, 0.155, 0.17), burnt)); if (remains) base = mix(base, remains.xyz.mul(dot(c.rgb, vec3(0.3, 0.5, 0.2)).mul(1.7).add(0.42)).mul(id.mul(0.3).add(0.85)), remains.w);
     // Snow lies on roofs, sills and heaps against the foot of the walls; less under the eaves.
     const snowy = cold ? smoothstep(0.22, 0.52, nor.y.add(d.x.sub(0.5).mul(0.35))).mul(smoothstep(0.12, 0.45, open)).max(smoothstep(0.42, 0.04, up.add(d.y.sub(0.5).mul(0.3))).mul(props ? 0 : 0.8)).mul(smoothstep(0.35, 0.65, many ? varying(way.w) : cold)).mul(pane.oneMinus()) : null;
     const m = surface({ colour: vec4(snowy ? mix(base, SNOW, snowy) : base, 1), ...(snowy && { sunny: mix(vec3(1), SUNNY, snowy) }), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(many ? varying(about(n4.xyz)).mul(1.3) : modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
@@ -126,7 +130,7 @@ export function buildPlaces(stage, V, ground) {
   // `solid` is what stands in a body's way, in the house's own axes; `reach` how far it extends from its middle.
   const painted = new Set(layout.hamlets.filter((g) => g.kind && g.kind !== 'village').map((g) => g.name)), homes = layout.houses.map((h) => {
     const I = plans[h.plan], [w, d] = I.size, tall = h.plan > BRIDGE ? I.size[2] : 5.2, luck = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1, seed = (h.x * 0.377) % 1, hue = painted.has(h.hamlet) ? Math.floor(luck * 5) : 0, reach = Math.max(...I.solid.map(([u, v, a, b]) => Math.hypot(Math.abs(u) + a, Math.abs(v) + b)));
-    return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue, cold: winter(h.x, h.z) }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
+    return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue, cold: h.soot || isRuin(h.plan) ? -(h.soot ?? 0.5) : winter(h.x, h.z) }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
   });
   const single = (h) => { if (!h.eye) { Object.assign(h, show(h.plan === BRIDGE ? 'bridge' : 'house', houseMat, h.data)); place(h); } return h; };
   // The things that stand about in one place, at one distance.
@@ -140,6 +144,7 @@ export function buildPlaces(stage, V, ground) {
     if (g.kind) { const a = Math.round((o.x - g.x) / QUARTER), b = Math.round((o.z - g.z) / QUARTER), key = `${g.name} ${a} ${b}`; s = quarters.get(key); if (!s) { quarters.set(key, s = stand(g, g.x + a * QUARTER, g.z + b * QUARTER, 23)); stands.push(s); } } else s = stands.find((q) => q.name === g.name);
     if (Math.hypot(s.x - o.x, s.z - o.z) < 32) { const z = info.props[o.kind].size.map((k) => k * o.scale / 2), q = spin(o.yaw, o.lean), m = new THREE.Vector3(o.x - s.x, o.y, o.z - s.z); s.list.push({ ...o, q, m, mid: new THREE.Vector3(0, z[2], 0).applyQuaternion(q).add(m), half: [z[0], z[2], z[1]], stuff: o.kind === 14 || o.kind === 13 ? 3 : 0, piece: s.list.length }); }
   }
+  for (const s of stands) if (layout.biomes && s.list.length) s.lift.y = s.list.reduce((a, o) => a + o.y, 0) / s.list.length + 0.5;      // a town on a hill: what lies about in it is looked for up there
   for (const s of stands) s.data.base = pieces.plan(s.list.flatMap((o) => o.mid.toArray()));
 
   // --- the cliffs -------------------------------------------------------------

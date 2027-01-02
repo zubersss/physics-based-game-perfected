@@ -27,7 +27,7 @@ export function buildTrees(stage, V, ground, wind) {
   const world = turned, inWorld = place;
 
   // --- wood: five scanned barks in one sheet stack, moss on the damp side ---
-  const n4 = attribute('norm', 'vec4'), pack1 = varying(vec4(attribute('uv', 'vec2'), row.stir.zw)), pack2 = varying(vec4(n4.w, float(attribute('layer', 'uvec4').x), row.hue.w, row.live.w)), uv = pack1.xy, N0 = varying(world(n4.xyz)), shade = pack2.x, layer = int(pack2.y.add(0.5));      // packed: a phone passes on sixteen at most
+  const n4 = attribute('norm', 'vec4'), sad = stage.country?.pall, pack1 = varying(vec4(attribute('uv', 'vec2'), sad ? vec2(row.stir.z, row.stir.w.add(step(row.leafy.z, -0.5).mul(4))) : row.stir.zw)), pack2 = varying(vec4(n4.w, float(attribute('layer', 'uvec4').x), row.hue.w, row.live.w)), uv = pack1.xy, N0 = varying(world(n4.xyz)), shade = pack2.x, layer = int(pack2.y.add(0.5));      // packed: a phone passes on sixteen at most
   // Ridges weather to a pale lilac grey, furrows stay deep and warm.
   const barkPaint = (c) => { const l = c.dot(vec3(0.33, 0.5, 0.17)); return mix(c.mul(vec3(1.16, 0.98, 0.86)), vec3(l).mul(vec3(2.05, 1.80, 1.72)), smoothstep(0.05, 0.22, l).mul(0.8)); };
   const bark = texture(wood_c, uv).depth(layer), rel = texture(wood_n, uv).depth(layer), moss = texture(wood_c, positionWorld.xz.add(positionWorld.y).mul(461 / 512)).depth(int(5));
@@ -40,8 +40,8 @@ export function buildTrees(stage, V, ground, wind) {
   // Moss climbs from the foot, thickest where rain runs and in the bark's furrows.
   const run = texture(wood_n, vec2(atan(Nw.x, Nw.z).mul(0.32), up.mul(0.11)).add(pack2.w)).depth(six).x;
   const mossy = smoothstep(0.42, 0.74, Nw.y.mul(0.35).add(smoothstep(6.5, 0.2, up).mul(0.62)).add(rel.x.sub(0.5).mul(0.35)).add(run.sub(0.5).mul(1.5)).add(-0.03));
-  const woodColour = mix(barkPaint(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75)), moss.rgb.mul(vec3(1.95, 1.55, 0.55)), mossy.mul(0.85));
-  const charred = pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.62, 0.95, run.mul(0.75).add(rel.x.mul(0.62)).add(sin(up.mul(5).sub(wind.time.mul(3)).add(run.mul(9))).mul(0.10))));
+  const lifeless = sad ? step(2, pack1.w) : null, living = mix(barkPaint(mix(bark.rgb, tile.rgb.mul(bark.rgb.dot(vec3(0.33)).mul(3.2).add(0.55)), 0.75)), moss.rgb.mul(vec3(1.95, 1.55, 0.55))  , mossy.mul(0.85)), woodColour = sad ? mix(living, sad.wood(living), lifeless) : living;
+  const charred = sad ? pack1.w.sub(lifeless.mul(4)) : pack1.w, damp = pack1.z, ember = smoothstep(0.15, 0.5, charred).mul(smoothstep(1, 0.6, charred)).mul(smoothstep(0.62, 0.95, run.mul(0.75).add(rel.x.mul(0.62)).add(sin(up.mul(5).sub(wind.time.mul(3)).add(run.mul(9))).mul(0.10))));
   const woodMat = surface({ colour: vec4(woodColour.mul(mix(vec3(1), vec3(0.10, 0.085, 0.08), smoothstep(0.1, 0.6, charred))).mul(damp.mul(0.38).oneMinus()), 1), glow: vec3(5, 1.3, 0.2).mul(ember), gloss: damp.mul(0.5), rough: float(0.35), normal: normalize(bump(Nw, uv, rel.xy, float(0.6)).add(mix(varying(world(vec3(1, 0, 0))), varying(world(vec3(0, 0, 1))), sideOn).mul(tn.x.mul(0.9))).add(vec3(0, tn.y.mul(0.9), 0))), smooth: Nw, ao: shade.mul(0.75).add(0.55), air: airLight(inWorld(positionGeometry)) });
   const stood = inWorld(woodShape()).toVar(); woodMat.positionNode = placed(swayed(stood), swayed(stood, false)); woodMat.foot = () => inWorld(vec3(0));
 
@@ -87,8 +87,8 @@ export function buildTrees(stage, V, ground, wind) {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
     const cold = t.tone !== undefined, base = TINT[t.a], [b, g] = cold ? [t.tone, 0] : t.fresh ? budding(grove(t.x, t.z, r(1.3), r(2.1)), t.fresh) : grove(t.x, t.z, r(1.3), r(2.1)), tint = cold ? new THREE.Vector3(t.tone, 0, t.hill) : new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);      // of a winter tree: its tone, how much of its snow has gone, and whether it stands on a mountain
-    const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
-    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: cold || t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
+    const I = info[t.kind], dead = t.dead ?? 0, ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
+    return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: cold || t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: dead, dead, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
   const relist = () => { plants = [...byTile.values()].flat(); woods.stale = true; };
   ground.on('tile', (t) => { byTile.set(t, t.plants.map((q) => { const p = make(q), was = marks.get(nameOf(p)); if (was) Object.assign(p, was); return p; })); relist(); });
@@ -102,38 +102,41 @@ export function buildTrees(stage, V, ground, wind) {
   const data = new Float32Array(ROOM * COLS), buffer = new THREE.InstancedInterleavedBuffer(data, COLS), fg = new THREE.InstancedBufferGeometry();
   fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); fg.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
   const two = V.woodland ? new Float32Array(ROOM * COLS) : null, buffer2 = two && new THREE.InstancedInterleavedBuffer(two, COLS), fg2 = two && new THREE.InstancedBufferGeometry(); if (two) { fg2.setAttribute('position', fg.attributes.position); fg2.setIndex(fg.index); fg2.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer2, 4, 0)); fg2.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer2, 4, 4)); fg2.instanceCount = 0; }      // the winter country's own
+  const three = sad ? new Float32Array(ROOM * COLS) : null, buffer3 = three && new THREE.InstancedInterleavedBuffer(three, COLS), fg3 = three && new THREE.InstancedBufferGeometry(); if (three) { fg3.setAttribute('position', fg.attributes.position); fg3.setIndex(fg.index); fg3.setAttribute('at', new THREE.InterleavedBufferAttribute(buffer3, 4, 0)); fg3.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer3, 4, 4)); fg3.instanceCount = 0; }      // and the dead ones of the Pall
   const blocks = new Map(), ball = new THREE.Sphere(), wide = new THREE.PerspectiveCamera(), last = [1e9, 0, 9, 9];
   // One square block of far woods: rows measured from its own corner.
   const block = (w, L, i, j) => {
     const key = `${L},${i},${j}`; let b = blocks.get(key); if (b) return b;
-    const rows = [], cold = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }, S = n * w.cell; let top = -1e9, low = 1e9;
+    const rows = [], cold = [], ash = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }, S = n * w.cell; let top = -1e9, low = 1e9;
     const grown = V.woodland ? Math.max(1, w.cell / 11.5) ** 0.5 : Math.max(1, w.cell / 11.5) ** 0.92;      // one stands for several, and is drawn larger for it; on the large map, where they stand on the skyline, not by so much
     // Far off the winter woods are painted groves, each of some thirty trees.
     const grove1 = (t) => { const size = 24 * (0.85 + t.tone * 0.35), y = atlas.coarse(t.x, t.z) - size * 0.104; top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, 5 + Math.floor(t.tone * 2.99) + (L + 1) * 8, Math.floor(t.yaw / 6.2832 * 3.99), t.tone, 0); }, level = (t) => Math.max(Math.abs(atlas.coarse(t.x + 25, t.z) - atlas.coarse(t.x - 25, t.z)), Math.abs(atlas.coarse(t.x, t.z + 25) - atlas.coarse(t.x, t.z - 25))) < 11;
     const far1 = (t, grow) => { const size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z); top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, woodland.code(t.kind) + (L + 1) * 8, t.yaw, t.tone, t.hill * 2); };
     // Those that were planted: each of them while they can be told apart, and then one for several.
     if (woodland) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 9 : 40; atlas.plantedIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, sure, k) => { if (k % one === 0 && (sure || atlas.water(t.x, t.z, W).d > W.half + 2.5)) far1(t, one ** 0.32); }); }
-    const warm = (t, grow) => { const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1, q = grove(t.x, t.z, v, v * 7 % 1); top = Math.max(top, y + size); low = Math.min(low, y); rows.push(t.x - i * S, y, t.z - j * S, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...(t.fresh ? budding(q, t.fresh) : q)); };
+    const warm = (t, grow) => { const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1, q = grove(t.x, t.z, v, v * 7 % 1); top = Math.max(top, y + size); low = Math.min(low, y); if (t.dead) { ash.push(t.x - i * S, y, t.z - j * S, size, k * 4 + (L + 1) * 8, t.yaw, v, 0); return; } rows.push(t.x - i * S, y, t.z - j * S, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...(t.fresh ? budding(q, t.fresh) : q)); };
     if (atlas.lone) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 4 : 20; atlas.loneIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, k) => { if (k % one === 0) (t.tone !== undefined ? far1 : warm)(t, one ** 0.3); }); }
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
       const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || (atlas.home && Math.max(Math.abs(t.x), Math.abs(t.z)) < 124)) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
       if (t.tone !== undefined) { if (w.cell > 40 && !t.hill && level(t)) grove1(t); else far1(t, grown); continue; }
       const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * grown, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
+      if (t.dead) { ash.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + (L + 1) * 8, t.yaw, v, 0); continue; }
       rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...grove(t.x, t.z, v, v * 7 % 1));
     }
-    blocks.set(key, b = { rows: new Float32Array(rows), cold: new Float32Array(cold), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
+    blocks.set(key, b = { rows: new Float32Array(rows), cold: new Float32Array(cold), ash: new Float32Array(ash), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }
     return b;
   };
   const woods = {
     stale: true,
     fill(camera, yaw, pitch) {
       const { x, z } = camera.position; if (!this.stale && Math.hypot(x - last[0], z - last[1]) < 5 && Math.abs(yaw - last[2]) < 0.12 && Math.abs(pitch - last[3]) < 0.15) return;
-      this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0, n2 = 0;
+      this.stale = false; last[0] = x; last[1] = z; last[2] = yaw; last[3] = pitch; let n = 0, n2 = 0, n3 = 0;
       wide.copy(camera, false); wide.clearViewOffset(); wide.fov = Math.min(120, camera.fov + 16); wide.far = 9000; wide.updateProjectionMatrix(); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), camera.coordinateSystem);
       // The nearest first: what stands in front hides the rest before any work goes into it.
       const near = []; for (const p of plants) { if (!p.picture || p.gone) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < 200 && fr.intersectsSphere(p.ball)) near.push([d, p]); }
       for (const [, p] of near.sort((a, b) => a[0] - b[0])) {
         if (p.t.tone !== undefined) { if (n2 >= ROOM) continue; const o = n2++ * COLS; two[o] = p.x; two[o + 1] = p.y; two[o + 2] = p.z; two[o + 3] = info[p.t.kind].span * p.t.scale; two[o + 4] = woodland.code(p.t.kind); two[o + 5] = p.t.yaw; two[o + 6] = p.t.tone; two[o + 7] = p.tint.y + p.t.hill * 2; continue; }
+        if (p.dead) { if (n3 >= ROOM) continue; const o = n3++ * COLS, v = Math.abs(Math.sin(p.t.x * 7.7 + p.t.z) * 91.7) % 1; three[o] = p.x; three[o + 1] = p.y; three[o + 2] = p.z; three[o + 3] = info[p.t.kind].span * p.t.scale; three[o + 4] = p.t.kind === 'spread' ? 4 : 0; three[o + 5] = p.t.yaw; three[o + 6] = v; three[o + 7] = 0; continue; }
         if (n >= ROOM) continue;
         // Near ones are drawn in full for the eye; only the stream mirrors their picture.
         const o = n++ * COLS; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = info[p.t.kind].span * p.t.scale; data[o + 4] = (p.t.kind === 'spread' ? 4 : 0) + p.t.a; data[o + 5] = p.t.yaw; data[o + 6] = p.bright; data[o + 7] = p.green;
@@ -143,15 +146,15 @@ export function buildTrees(stage, V, ground, wind) {
         for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
           const mx = (i + 0.5) * S - wx, mz = (j + 0.5) * S - wz, d = Math.hypot(mx, mz); if (d > w.to + S * 0.7 || d < w.from - S * 0.72) continue;
           ball.center.set(mx + x, camera.position.y, mz + z); ball.radius = S * 0.72 + 60; if (!fr.intersectsSphere(ball) && Math.abs(pitch) < 0.5) continue;
-          const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!(b.rows.length || b.cold.length) || !fr.intersectsSphere(ball)) continue;
+          const b = block(w, L, i, j); ball.center.y = b.y; ball.radius = S * 0.72 + b.h * 0.5; if (!(b.rows.length || b.cold.length || b.ash.length) || !fr.intersectsSphere(ball)) continue;
           seen.push([d, b, i * S - ground.ox, j * S - ground.oz]);
         }
       });
       for (const [, b, ax, az] of seen.sort((a, b) => a[0] - b[0])) {
         const add = (rows, data, n) => { const m = Math.min(ROOM - n, rows.length / COLS); if (m <= 0) return n; data.set(m * COLS < rows.length ? rows.subarray(0, m * COLS) : rows, n * COLS); for (let k = n * COLS, e = k + m * COLS; k < e; k += COLS) { data[k] += ax; data[k + 2] += az; } return n + m; };
-        n = add(b.rows, data, n); if (two) n2 = add(b.cold, two, n2);
+        n = add(b.rows, data, n); if (two) n2 = add(b.cold, two, n2); if (three) n3 = add(b.ash, three, n3);
       }
-      fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true; if (two) { fg2.instanceCount = this.count2 = n2; buffer2.clearUpdateRanges(); buffer2.addUpdateRange(0, n2 * COLS); buffer2.needsUpdate = true; }
+      fg.instanceCount = this.count = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * COLS); buffer.needsUpdate = true; if (two) { fg2.instanceCount = this.count2 = n2; buffer2.clearUpdateRanges(); buffer2.addUpdateRange(0, n2 * COLS); buffer2.needsUpdate = true; } if (three) { fg3.instanceCount = this.count3 = n3; buffer3.clearUpdateRanges(); buffer3.addUpdateRange(0, n3 * COLS); buffer3.needsUpdate = true; }
     },
   };
   const A = attribute('at', 'vec4'), K = attribute('look', 'vec4'), eye = lens.eye;               // the real eye, also while the reflection is drawn
@@ -183,6 +186,12 @@ export function buildTrees(stage, V, ground, wind) {
   const shades = new THREE.Mesh(fg, shading(0.58)); shades.frustumCulled = false; shades.matrixAutoUpdate = false; shades.renderOrder = 1; shades.name = 'far shade'; stage.scene.add(shades);
   // The winter country's trees: the same lists, with their own shapes and pictures.
   const woodland = V.woodland ? buildWoodland(stage, V, wind, { A, K, dir, right, lifted, Aw, stands }) : null; if (woodland) { Object.assign(lists, woodland.lists); for (const [mat, order, name, layer] of [[woodland.farMat, 5, 'far winter trees', 2], [shading(0.2), 1, 'far winter shade']]) { const m = new THREE.Mesh(fg2, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; m.name = name; if (layer) m.layers.enable(layer); stage.scene.add(m); } }
+  if (three) {
+    // The dead ones: wood alone, from a picture of their own (tools/maps/bare.py).
+    const u3 = varying(vec2(view.add(0.5).add(fq.x.mul(0.98)).div(4), kindOf.add(1).sub(fq.y.mul(0.98).add(0.005)).div(2))), p3 = texture(V.tex.bare, u3).bias(finer(-0.5)), l3 = p3.xy.mul(2).sub(1), n3 = normalize(vec3(l3.x.mul(c0).sub(l3.y.mul(s0)), float(1).sub(l3.dot(l3)).max(0.02).sqrt(), l3.y.mul(c0).negate().sub(l3.x.mul(s0)))), grain = sin(fq.x.mul(211).add(K.z.mul(40))).mul(sin(fq.y.mul(173))).mul(0.10);
+    const w3 = mix(vec3(0.034, 0.028, 0.029), vec3(0.145, 0.122, 0.116), smoothstep(0.30, 1.0, p3.z.mul(varying(K.z.mul(0.35).add(0.75))).add(grain))), m3 = surface({ colour: vec4(w3, p3.w), normal: n3, wrap: 0.1, open: p3.z, air: airLight(A.xyz.add(vec3(0, fq.y.mul(A.w), 0))), small: true, far: true }, { side: THREE.DoubleSide, alphaTest: 0.45 }); m3.positionNode = farMat.positionNode; m3.foot = () => A.xyz;
+    for (const [mat, order, name, layer] of [[m3, 5, 'far dead trees', 2], [shading(0.16), 1, 'far dead shade']]) { const m = new THREE.Mesh(fg3, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; m.name = name; if (layer) m.layers.enable(layer); stage.scene.add(m); }
+  }
   const every = gather();
 
   return {
@@ -218,7 +227,7 @@ export function buildTrees(stage, V, ground, wind) {
       woods.fill(camera, yaw, pitch);
       for (const b of every) b.start();
       for (const p of close) {
-        if (frustum.intersectsSphere(p.ball)) for (const b of lists[p.t.kind].eye[p.level]) b.add(p);
+        if (frustum.intersectsSphere(p.ball)) for (const b of lists[p.t.kind].eye[p.level]) if (!(p.dead && p.bare >= 1 && b.mesh.name === 'leaves')) b.add(p);
         if (p.mirror) for (const b of lists[p.t.kind].mirror) b.add(p);
       }
       for (const b of every) b.done();

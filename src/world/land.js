@@ -85,6 +85,9 @@ export function groundSkin(V, ground, P, given = null) {
     If(stone.greaterThan(0.004), () => {
       const q = rock(V, P, base, gx, gy, off, cut); all.assign(mix(all, q.colour, stone)); pick.lean.assign(mix(pick.lean, q.lean, stone)); pick.n.assign(mix(pick.n, vec4(0.5, 0.5, q.rough, 1), stone)); pick.wet.mulAssign(stone.oneMinus());
     });
+    if (V.country?.pall) If(wide.a.greaterThan(0.01), () => {
+      const q = V.country.pall.skin(V, { uv, wide: wide1.a, far: wide2.a, g: given ? vec4(0) : g, P, near, worn, off }), t = smoothstep(0.25, 0.75, wide.a.add(swept.sub(0.5).mul(0.35))).mul(stone.mul(0.7).oneMinus()).toVar(), w = q.wet.mul(t).toVar(); all.assign(mix(all, q.colour, t)); pick.wet.assign(max(pick.wet.mul(t.oneMinus()), w)); pick.lean.assign(mix(pick.lean, q.lean, t.mul(q.earth)).mul(w.oneMinus())); pick.n.assign(mix(pick.n, vec4(0.5, 0.5, 0.02, 1), w));
+    });
     return vec4(all, 1);
   });
   const winter = V.country && m.lie ? wide.b.toVar('landWinter') : null; if (winter) {

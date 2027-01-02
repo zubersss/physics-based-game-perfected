@@ -81,7 +81,7 @@ export class Batch {
     if (this.count >= this.room) return;
     const e = p.matrix.elements, { t, tint: c } = p, d = this.data, k = p.cut ?? WHOLE; let o = this.count++ * ROW;
     d[o++] = e[0]; d[o++] = e[4]; d[o++] = e[8]; d[o++] = e[12]; d[o++] = e[1]; d[o++] = e[5]; d[o++] = e[9]; d[o++] = e[13]; d[o++] = e[2]; d[o++] = e[6]; d[o++] = e[10]; d[o++] = e[14];
-    d[o++] = t.a; d[o++] = t.b; d[o++] = t.mix; d[o++] = (t.wide - 1) * 0.11;
+    d[o++] = t.a; d[o++] = t.b; d[o++] = t.dead ? t.mix - 2 : t.mix; d[o++] = (t.wide - 1) * 0.11;
     d[o++] = c.x; d[o++] = c.y; d[o++] = c.z; d[o++] = p.foot ?? t.y;
     d[o++] = t.scale; d[o++] = this.grow; d[o++] = p.bare; d[o++] = p.phase;
     d[o++] = p.lx; d[o++] = p.lz; d[o++] = p.ox; d[o++] = p.oz; d[o++] = p.stir; d[o++] = p.stirred; d[o++] = p.wet; d[o++] = p.fire;

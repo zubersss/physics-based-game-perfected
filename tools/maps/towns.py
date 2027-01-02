@@ -12,6 +12,10 @@ from plan import PLAN, ROOT, UNIT, line, wx, wz
 sys.path.insert(0, os.path.join(ROOT, 'tools/assets'))
 from settle import Town, SIZE, MIDDLE, unit, GABLED, BROAD, NARROW, INN, CHURCH, CHAPEL, STALL, WELL, SHED, WALL, WALLHALF, GATE, TOWER, PLINTH      # noqa: E402
 
+import remains      # noqa: E402
+
+KILN, SAWPIT = 20, 21                                         # plans of this map's own (src/world/ruins.js)
+SIZE |= {KILN: (12.0, 12.0), SAWPIT: (11.5, 9.0)}
 HALF = dict(high=3.2, track=2.0, path=1.35, lane=2.1)          # half the width of each kind of road
 ROOM = {'Bellwick': 250, 'Barleycross': 270, 'Greycut': 250, 'Cinderwood': 260, 'Reedbank': 150, 'Sheepfold': 140}
 spot = lambda p: np.array([float(wx(p[0])), float(wz(p[1]))])
@@ -139,7 +143,9 @@ def rookhold():
 
 
 def village(name):
-    at = spot(PLAN['anchors'][name]); T = Place(name, at, 11.0, sum(map(ord, name))); T.roads(lambda r: HALF[r['kind']], lambda r: 0., ROOM[name]); lots = [b for b in PLAN['buildings'] if b[0] == name]; lots.sort(key=lambda b: np.linalg.norm(spot(b[1:3]) - at)); inn = len(lots) < 20; kept = 0
+    at = spot(PLAN['anchors'][name]); T = Place(name, at, 11.0, sum(map(ord, name))); T.roads(lambda r: HALF[r['kind']], lambda r: 0., ROOM[name])
+    if name == 'Cinderwood': T.set(KILN, *(at + remains.KILN_AT), remains.KILN_YAW, own='square', force=True, sink=.05); T.set(SAWPIT, *(at + remains.PIT_AT), remains.PIT_YAW, own='square', force=True, sink=.05)
+    lots = [b for b in PLAN['buildings'] if b[0] == name]; lots.sort(key=lambda b: np.linalg.norm(spot(b[1:3]) - at)); inn = len(lots) < 20; kept = 0
     for b in lots:
         if not inn and b[3] * UNIT > 15 and T.plot(b, [INN]): inn = True; kept += 1; continue
         kept += T.plot(b, [0, 1, 2, 3, 4, 2, 0] if T.rng.random() > .15 else [BROAD, GABLED], 1, sheds=.35) > 0
@@ -182,6 +188,8 @@ def trees(T, zone, wood):
         for k in range(1 if town else 4):
             if town and rng.random() > .62: continue
             s = rng.choice([-1, 1]); p = c + n * s * (D / 2 + rng.uniform(1.5, 6 if town else 16)) + u * rng.uniform(-.7, .7) * b[3] * UNIT * (1 if town else 1.6); out.append([*p, rng.uniform(.6, 1.05) if town else rng.uniform(.75, 1.25), 0.])
+    for t in T:
+        if t.q['name'] == 'Cinderwood': out += [[*remains.turned(t.c + remains.KILN_AT, remains.KILN_YAW, u, v), s, 0.] for u, v, s in ((-8.5, -5.5, 1.75), (9.0, -3.0, 1.9), (-3.5, -11.0, 1.5))]      # the great dead trees that lean away from the kiln
     gates = [np.array(g[:2]) for t in T if t.q['name'] == 'Rookhold' for g in t.gates[:6]]
     for r in PLAN['roads']:
         if r['kind'] == 'lane': continue
@@ -212,9 +220,9 @@ def arrivals(T):
         d = to - p; t.q['arrive'] = [round(float(p[0]), 2), round(float(p[1]), 2), round(math.atan2(-d[0], -d[1]), 3)]
 
 
-def settle(ground, lent):
-    """All of it, set down on the land. `ground(x, z)` gives heights. Returns the towns, and the rows of houses and things."""
-    T = [rookhold()] + [village(n) for n in ROOM]; arrivals(T); names = [h['name'] for h in lent['hamlets']] + [t.q['name'] for t in T]; H = [h for t in T for h in t.houses] + alone(); rows, things = [], []
+def settle(ground, lent, pall):
+    """All of it, set down on the land. `ground(x, z)` gives heights, `pall(x, z)` how deep in the Pall a place is. Returns the towns, and the rows of houses and things."""
+    T = [rookhold()] + [village(n) for n in ROOM]; arrivals(T); remains.lay(next(t for t in T if t.q['name'] == 'Cinderwood'), pall, lambda r: HALF[r['kind']]); names = [h['name'] for h in lent['hamlets']] + [t.q['name'] for t in T]; H = [h for t in T for h in t.houses] + alone(); rows, things = [], []
     for h in H:
         k = h['plan']; w, d = {WALL: (14.8, 2.5), WALLHALF: (7.4, 2.5), TOWER: (15.8, 15.8), GATE: (7.4, 2.7)}.get(k) or SIZE[k]; c, s = math.cos(h['yaw']), math.sin(h['yaw']); m = MIDDLE.get(k, 0); g = [float(ground(h['x'] + u * w / 2 * c + (v * d / 2 + m) * s, h['z'] - u * w / 2 * s + (v * d / 2 + m) * c)) for u in (-1, 0, 1) for v in (-1, 0, 1)]
         h['y'] = (min(g) if k in (WALL, WALLHALF, TOWER) else float(np.mean(g))) - h['sink']; h['slope'] = max(g) - min(g); rows.append([k, h['x'], h['z'], h['y'], h['yaw'], names.index(h['hamlet']) if h['hamlet'] in names else -1])

@@ -21,6 +21,8 @@ export function buildWater(stage, V, ground, wind, stream) {
     m.lights = false; m.fog = false; m.colorNode = vec4(0, 0, 0, 1);
     const fall = varying(attribute('fall', 'float')), span = varying(attribute('span', 'vec2')), raised = varying(smoothstep(lens.reach.sub(30), lens.reach.add(10), length(positionGeometry.xz.sub(lens.eye.xz))));
     const warm = Fn(() => {
+      // In the Pall it hardly stirs, and iron has stained it.
+      const sad = country ? smoothstep(0.25, 0.65, texture(ground.maps.lie, onMap(P)).level(0).a).toVar() : null, less = (v, k) => (sad ? v.mul(sad.mul(k).oneMinus()) : v);
       // The live square of water around the player: waves, currents and foam.
       const off = P.xz.sub(lens.eye.xz).abs(), live = real ? smoothstep(29, 24, max(off.x, off.y)).toVar() : float(0);
       const drift = real ? mix(vec2(0.05, 0.22), stream.flowAt(P.xz).xy, live).toVar() : vec2(0.05, 0.22);
@@ -31,7 +33,7 @@ export function buildWater(stage, V, ground, wind, stream) {
       const far = length(P.sub(cameraPosition)), calm = float(1).div(far.mul(0.05).add(1));
       const wave = real ? stream.waves.at(P.xz).toVar() : vec4(0), dx = stream.waves.cell, slope = real ? vec2(wave.x.sub(stream.waves.at(P.xz.add(vec2(dx, 0))).x), wave.x.sub(stream.waves.at(P.xz.add(vec2(0, dx))).x)).div(dx).clamp(-1.4, 1.4).mul(live) : vec2(0);
       const ice = real ? smoothstep(0.12, 0.5, marksAt(P).y).toVar() : float(0);
-      const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)).mul(fall.mul(2.5).add(1)).mul(pace.mul(0.9).add(0.72)).mul(ice.mul(0.85).oneMinus()).add(slope.mul(0.55)).toVar(), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
+      const tilt = r1.mul(0.13).add(r2.mul(0.07)).mul(calm.mul(0.8).add(0.2)).mul(fall.mul(2.5).add(1)).mul(pace.mul(0.9).add(0.72)).mul(ice.mul(0.85).oneMinus()).mul(sad ? sad.mul(0.72).oneMinus() : 1).add(slope.mul(0.55)).toVar(), N = normalize(vec3(tilt.x, 1, tilt.y)), Vd = normalize(cameraPosition.sub(P));
       const fresnel = float(0.02).add(pow(clamp(dot(N, Vd)).oneMinus(), 5).mul(0.98)).toVar(); const above = smoothstep(0.30, 0.85, Vd.y); fresnel.assign(fresnel.mul(mix(0.72, 0.90, above)).add(mix(0.28, 0.10, above)));
       const R = Vd.negate().reflect(N), open = skyAt(V.tex.sky, normalize(vec3(R.x, max(R.y, 0.06), R.z)), 3), woods = day.skyLight.mul(vec3(0.19, 0.13, 0.06)).add(day.sun.mul(vec3(0.044, 0.023, 0.006)));
       const guess = mix(woods, open, smoothstep(0.10, 0.45, R.y)).toVar();
@@ -47,13 +49,14 @@ export function buildWater(stage, V, ground, wind, stream) {
       const lifted = rich.mul(vec3(2.05, 1.95, 2.0)).div(rich.mul(1.3).add(1)).toVar(), gold = mix(vec3(1.62, 1.18, 0.50), vec3(0.76, 0.98, 1.26), smoothstep(0.12, 0.62, dot(lifted, vec3(0.3, 0.5, 0.2)).div(dot(day.skyLight, vec3(0.3, 0.5, 0.2)).max(0.02))));      // woods gold, sky blue
       const shine = mix(lifted.mul(gold), day.skyLight.mul(vec3(0.40, 0.57, 0.74)), crest).toVar();
       shine.mulAssign(mix(vec3(1), vec3(0.52, 0.60, 0.66), above));      // looked down into, a stream is dark and deep
+      if (sad) shine.assign(mix(shine, country.pall.water(shine), sad));
       const bed = groundHeight(P).sub(P.y), depth = max(bed.negate(), 0).div(max(Vd.y, 0.25));
-      const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(-1)), murk = day.skyLight.mul(vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
+      const clear = exp(vec3(2.6, 1.55, 1.7).mul(depth).mul(sad ? sad.mul(-2.2).sub(1) : -1)), murk = day.skyLight.mul(sad ? mix(vec3(0.095, 0.09, 0.055), vec3(0.150, 0.047, 0.026), sad) : vec3(0.095, 0.09, 0.055)), T = clear.y.mul(smoothstep(0.0, 0.02, bed.negate()).mul(0.12).oneMinus());
       const body = murk.mul(T.oneMinus()).mul(fresnel.oneMinus());
       // White water where it falls.
-      const churn = c1.z.mul(0.55).add(c2.z.mul(0.45)), foam = max(smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85), smoothstep(churn.mul(1.15).add(0.02), churn.mul(1.15).add(0.46), wave.z.mul(live)).mul(0.86));
+      const churn = c1.z.mul(0.55).add(c2.z.mul(0.45)), foam = less(max(smoothstep(0.62, 0.30, churn.add(fall.oneMinus().mul(0.42))).mul(smoothstep(0.05, 0.5, fall)).mul(0.85), smoothstep(churn.mul(1.15).add(0.02), churn.mul(1.15).add(0.46), wave.z.mul(live)).mul(0.86)), 0.8);
       // The sun breaks into sparks on the ripples that happen to face it.
-      const spark = normalize(vec3(tilt.x.mul(1.9), 1, tilt.y.mul(1.9))), glint = pow(clamp(dot(Vd.negate().reflect(spark), day.toSun)), 90).mul(churnless(c2.z)).mul(1.1).mul(ice.oneMinus());
+      const spark = normalize(vec3(tilt.x.mul(1.9), 1, tilt.y.mul(1.9))), glint = pow(clamp(dot(Vd.negate().reflect(spark), day.toSun)), 90).mul(churnless(c2.z)).mul(1.1).mul(ice.oneMinus()).mul(sad ? sad.oneMinus() : 1);
       const lit = day.skyLight.mul(0.55).add(day.sun.mul(0.10));
       const cracks = smoothstep(0.045, 0.0, abs(c1.z.sub(0.5))).mul(0.5), sheet = day.skyLight.mul(vec3(0.40, 0.50, 0.54)).add(day.sun.mul(0.045)).mul(cracks.add(c2.z.mul(0.35)).add(0.72)).add(shine.mul(0.35));
       const air = hazeNode(), cover = max(max(clamp(T.mul(fresnel.oneMinus()).oneMinus()), foam), ice.mul(0.94));

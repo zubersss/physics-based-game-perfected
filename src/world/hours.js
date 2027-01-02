@@ -32,7 +32,9 @@ export class Hours {
       day.sun.value.multiplyScalar(1 - 0.94 * g); dull(day.skyLight, 0.36 * s, 0.45 * s, 0.62 * s, g * 0.92); dull(day.bounce, 0.17 * s, 0.18 * s, 0.21 * s, g * 0.92); dull(day.hazeNear, 0.085 * s, 0.105 * s, 0.14 * s, g * 0.95); dull(day.skyLow, 0.20 * s, 0.25 * s, 0.32 * s, g * 0.94); dull(day.skyTint, 0.78, 0.90, 1.08, g * 0.8); day.haze.value += 0.0045 * g; day.skyGain.value *= 1 - 0.76 * g; this.stage.exposure.value *= 1 + 0.16 * g;
       if (w > 0) { day.skyLight.value.r += 2.2 * w; day.skyLight.value.g += 2.6 * w; day.skyLight.value.b += 3.6 * w; day.skyGain.value += 1.5 * w; day.hazeNear.value.r += 0.5 * w; day.hazeNear.value.g += 0.6 * w; day.hazeNear.value.b += 0.85 * w; }
     }
-    const L = this.V.layout.light, bright = Math.min(1, (sun[0] + sun[1]) / 9), gd = g * (0.3 + 0.7 * bright), T = [1 - 0.80 * gd + w * 1.1, 1 - 0.73 * gd + w * 1.3, 1 - 0.60 * gd + w * 1.8]; for (const o of ['ground', 'air']) tables[o].array.forEach((v, q) => { const x = L[o][a][q], y = L[o][b][q]; v.set(mix(x[0], y[0], k) * T[0], mix(x[1], y[1], k) * T[1], mix(x[2], y[2], k) * T[2], 0); });
+    // In the Pall it is as if the day had been left out in the rain.
+    const dim2 = this.country?.pall?.apply(day, this.stage, this.stage.moonlit.value, to) ?? [1, 1, 1];
+    const L = this.V.layout.light, bright = Math.min(1, (sun[0] + sun[1]) / 9), gd = g * (0.3 + 0.7 * bright), T = [1 - 0.80 * gd + w * 1.1, 1 - 0.73 * gd + w * 1.3, 1 - 0.60 * gd + w * 1.8].map((v, q) => v * dim2[q]); for (const o of ['ground', 'air']) tables[o].array.forEach((v, q) => { const x = L[o][a][q], y = L[o][b][q]; v.set(mix(x[0], y[0], k) * T[0], mix(x[1], y[1], k) * T[1], mix(x[2], y[2], k) * T[2], 0); });
     // In a country with a light of its own, as much of that as the eye has come into it.
     // Halfway there the light is neither as strong as here nor as there, and each film is given the light it was made for.
     if (this.country) { const strong = () => { const q = (v) => v.r * 0.3 + v.g * 0.59 + v.b * 0.11; return q(day.sun.value) * 0.55 + q(day.skyLight.value) + 1e-3; }, was = strong(), { here, even } = this.country; this.country.apply({ day, tables, night: this.stage.moonlit.value, fit: this.fit ??= this.measure() }); const { x, y, z } = day.toSun.value, w = here.value, now = strong(), there = w > 0.01 ? Math.max(1e-3, was + (now - was) / w) : now; even.value.set(was / now, there / now); to = [x, y, z]; }
@@ -42,6 +44,6 @@ export class Hours {
   // What the baked light says of a place with nothing at all around it.
   measure() { const { ground, air } = this.V.atlas.fit, open = (w, at) => [0, 1, 2, 3].map((k) => Math.min(1, Math.max(0, w[at + k * 8]))); return { ground: open(ground, 0), air: open(air, 64) }; }
   // How far the eye has come into the other country.
-  enter(w) { const { here } = this.country; if (Math.abs(w - here.value) < 0.004 && (w === here.value || (w > 0 && w < 1))) return; here.value = w; this.apply(); }
+  enter(w, p = 0) { const near = (v, { value: u }) => Math.abs(v - u) < 0.004 && (v === u || (v > 0 && v < 1)), { here, pall } = this.country; if (near(w, here) && (!pall || near(p, pall.here))) return; here.value = w; if (pall) pall.here.value = p; this.apply(); }
   update(dt) { if (this.speed) { this.time = (this.time + dt * this.speed) % 24; this.apply(); } }
 }

@@ -1,4 +1,6 @@
 // Brings in everything the asset tools packed: shapes, maps, layout, textures.
+import { lendRuins } from './ruins.js';
+import { lendRemains } from './remains.js';
 import * as THREE from 'three/webgpu';
 import { KTX2Loader } from '../engine/ktx2.js';
 import { unstep } from './heights.js';
@@ -56,7 +58,10 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   if (layout.crags) info.cliff = [...info.cliff.slice(0, 2), ...layout.crags];      // rocks of this map's own, after the kit's two
   // Towns of hundreds of houses come as numbers: which plan, where, how high, how turned, and whose.
   if (land?.index.homes) { const a = array('homes'), b = array('things'); layout.houses = Array.from({ length: a.length / 6 }, (_, i) => { const o = i * 6; return { plan: a[o], x: a[o + 1], z: a[o + 2], y: a[o + 3], yaw: a[o + 4], hamlet: layout.hamlets[a[o + 5]]?.name ?? '' }; }); layout.props = Array.from({ length: b.length / 7 }, (_, i) => { const o = i * 7; return { kind: b[o], x: b[o + 1], z: b[o + 2], y: b[o + 3], yaw: b[o + 4], scale: b[o + 5], lean: b[o + 6] }; }); }
+  const self = { layout, array };
   info.houses.forEach((h) => { h.solid ??= [[0, 0, h.size[0] / 2, h.size[1] / 2]]; });
+  // What the Pall has made of its villages.
+  if (layout.biomes) { const B = array('biomes'), m = Math.round(Math.sqrt(B.length / 2)); lendRemains(self); lendRuins(self, (x, z) => B[(Math.min(m - 1, Math.max(0, Math.floor((z / size + 0.5) * m))) * m + Math.min(m - 1, Math.max(0, Math.floor((x / size + 0.5) * m)))) * 2 + 1] / 255); }
   // Mountains, on a net of their own, in whole centimetres. The valley of The Overlook lies on such a net as well, but it is no mountain: nothing there is laid open or lit as up on the heights.
   const valley = (p) => { const { inset, grid } = layout, [x, z] = (inset?.at ?? [1e9, 1e9]).map((v) => (v + grid.edge) / grid.cell); return x > p.i && z > p.j && x < p.i + p.w && z < p.j + p.h; };
   const peaks = layout.peaks?.map((p, q) => ({ ...p, rough: layout.relief ?? 1, H: heights(`peak${q}`, p.w, p.h, -50, 605.35), ...(land?.index[`rock${q}`] && !valley(p) ? { rock: array(`rock${q}`).slice(), open: array(`open${q}`).slice() } : {}) }));
@@ -74,5 +79,5 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   if (layout.portrait) { const { size: [w, h], file, light } = layout.portrait, sheet = Object.assign(document.createElement('canvas'), { width: w, height: h * 2 }), pen = sheet.getContext('2d'); (await Promise.all([file, light].map(async (f) => createImageBitmap(await (await fetch(base + f)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })))).forEach((b, i) => pen.drawImage(b, 0, i * h)); const t = tex.portrait = new THREE.CanvasTexture(sheet); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; }
   const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, ...shared, home, ...(peaks ? { peaks, grid: layout.grid, relief: layout.relief ?? 1 } : {}), ...more };
   const rocks = info.rockLayer.map((_, q) => [0, 1, 2, 3].map((L) => Object.fromEntries(['p', 'n', 'u', 'i'].map((a) => [a, array(`rock${q}_${L}.${a}`).slice()]))));
-  return { layout, tex, format, array, attr, shape, atlas, rocks, dispose() { for (const t of Object.values(tex)) t.dispose(); } };
+  return { layout, tex, format, array: self.array, attr, shape, atlas, rocks, dispose() { for (const t of Object.values(tex)) t.dispose(); } };
 }

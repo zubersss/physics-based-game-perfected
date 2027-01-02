@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 export const BED = 40, WHEEL = 41, FENCE = 42, WOOD = 12;      // kinds after those that were scanned, and the sheet their wood is cut from
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
 
-class Shape {
+export class Shape {
   constructor() { this.p = []; this.n = []; this.u = []; this.i = []; }
   // A plank: its size, its middle, how it is turned. The grain runs along its longest side.
   plank(sx, sy, sz, x, y, z, turn = [0, 0, 0], luck = 0) {

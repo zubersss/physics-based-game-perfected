@@ -81,17 +81,17 @@ export class Atlas {
   native(A, out) { const { n, half: R } = this.inset, u = clamp(out.x + R, 0, n - 1.001), v = clamp(out.z + R, 0, n - 1.001), i = u | 0, j = v | 0, a = u - i, o = j * n + i; return mix(mix(A[o], A[o + 1], a), mix(A[o + n], A[o + n + 1], a), v - j); }
   into(x, z, out) { const { at, turn: T, home, half } = this.inset, e = x - at[0], s = z - at[1]; out.x = T[0] * e + T[2] * s + home[0]; out.z = T[1] * e + T[3] * s + home[1]; out.deep = half - Math.max(Math.abs(out.x), Math.abs(out.z)); return out; }
   way(x, z, out) {
-    out.d = 1e4; const c = this.wayBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
+    out.d = 1e4; out.half = 0; const c = this.wayBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
     for (let k = 0; k < c.length; k += 2) {
       const L = this.ways[c[k]], i = c[k + 1], o = i * 2, ax = L[o], az = L[o + 1], bx = L[o + 2] - ax, bz = L[o + 3] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), dx = x - ax - bx * t, dz = z - az - bz * t, d = Math.sqrt(dx * dx + dz * dz) - (this.wide?.[c[k]] ?? 0);      // `wide`: how much broader than a footpath it is, to either side
-      if (d < out.d) { out.d = d; out.y = mix(this.wayHeights[c[k]][i], this.wayHeights[c[k]][i + 1], t); }
+      if (d < out.d) { out.d = d; out.half = this.wide?.[c[k]] ?? 0; out.y = mix(this.wayHeights[c[k]][i], this.wayHeights[c[k]][i + 1], t); }
     }
     return out;
   }
   // How far a place is from the nearest street or square of a town (below 0 on it), and how well that is paved.
   street(g, x, z, out) {
-    out.d = 1e4; out.paved = 0; if (!g.streets) return out; const [sx, sz, sr] = g.square, q = Math.hypot(x - sx, z - sz) - sr; out.d = q; out.paved = g.kind === 'city' ? 1 : g.kind === 'village' ? 0 : 0.96;
-    for (const [ax, az, ex, ez, half, paved] of g.streets) { const bx = ex - ax, bz = ez - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), d = Math.hypot(x - ax - bx * t, z - az - bz * t) - half; if (d < out.d) { out.d = d; out.paved = paved; } }
+    out.d = 1e4; out.half = 0; out.paved = 0; if (!g.streets) return out; const [sx, sz, sr] = g.square, q = Math.hypot(x - sx, z - sz) - sr; out.d = q; out.paved = g.kind === 'city' ? 1 : g.kind === 'village' ? 0 : 0.96;
+    for (const [ax, az, ex, ez, half, paved] of g.streets) { const bx = ex - ax, bz = ez - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), d = Math.hypot(x - ax - bx * t, z - az - bz * t) - half; if (d < out.d) { out.d = d; out.half = half; out.paved = paved; } }
     return out;
   }
   // A tree of the open woods, one for each square of a grid. Wider grids give
@@ -101,8 +101,12 @@ export class Atlas {
     if (Math.abs(x) > this.size / 2 - 4 || Math.abs(z) > this.size / 2 - 4 || a > this.cover(x, z, 0) * 1.04) return null;
     if (this.biomes && this.region(x, z, 0) > c) return this.planted ? this.winterTree(x, z, b, d, e, f) : null;
     const hue = this.cover(x, z, 2) + (b - 0.5) * 0.62, spread = c < 0.14, tone = f < 0.055 ? 3 : hue < 0.43 ? 0 : hue < 0.72 ? 1 : 2;
-    return { kind: spread ? 'spread' : 'maple', x, z, scale: spread ? 0.42 + d * 0.2 : 1.9 + d * 1.2, yaw: e * 6.283, a: tone, b: tone === 0 ? 1 : tone === 2 ? 1 : f < 0.5 ? 0 : 2, mix: 0.35, wide: 0.86 + b * 0.25, tilt: (d * 7 % 1) * 0.07, to: e * 19 };
+    return { ...this.fate(x, z, e), kind: spread ? 'spread' : 'maple', x, z, scale: spread ? 0.42 + d * 0.2 : 1.9 + d * 1.2, yaw: e * 6.283, a: tone, b: tone === 0 ? 1 : tone === 2 ? 1 : f < 0.5 ? 0 : 2, mix: 0.35, wide: 0.86 + b * 0.25, tilt: (d * 7 % 1) * 0.07, to: e * 19 };
   }
+  // In the Pall a tree is dead. Toward its border some still are not, and some hold a few last leaves.
+  // Near the kiln every tree leans away from it.
+  splay(x, z, tilt, to) { const K = this.heart === undefined ? (this.heart = this.biomes ? this.houses.find((h) => h.plan === 20) ?? null : null) : this.heart; if (!K) return { tilt, to }; const dx = x - K.x, dz = z - K.z, d = Math.hypot(dx, dz); return d < 260 ? { tilt: tilt + 0.46 * smooth(150, 12, d) + 0.10 * smooth(260, 90, d), to: Math.atan2(dx, -dz) + (tilt - 0.03) * 6 } : { tilt, to }; }
+  fate(x, z, e) { const p = this.biomes ? this.region(x, z, 1) : 0, a = e * 7.31 % 1; return p > 0.1 + a * 0.55 ? { dead: p > 0.8 || a < 0.4 ? 1 : 0.9 } : null; }
   // One that grows by itself in the winter country: firs on the heights and in stands of their own,
   // ash, maple and a few oaks among them lower down, in the shares The Overlook has them. None on a
   // wall of rock, none where its own trees or those of a picture stand, and fewer toward a summit.
@@ -121,7 +125,7 @@ export class Atlas {
   // The same for trees that stand by themselves: by a road, in a yard, in an orchard. In the winter country they are of that country.
   lonely(k) {
     const P = this.lone, x = P[k], z = P[k + 1], size = P[k + 2], fresh = P[k + 3], r = chance(Math.round(x * 4), Math.round(z * 4), 23), a = r(), b = r(), c = r(), d = r(); if (this.region(x, z, 0) > 0.25 + b * 0.5) return this.grown(a < 0.5 ? 2 : a < 0.8 ? 4 : a < 0.92 ? 3 : 1, x, z, c * 6.283, size * 0.95, d);
-    return { kind: 'maple', x, z, scale: size * 2.3, yaw: c * 6.283, a: a < 0.45 ? 0 : a < 0.75 ? 1 : a < 0.93 ? 2 : 3, b: b < 0.5 ? 1 : 0, mix: 0.35, wide: 0.9 + d * 0.3, tilt: d * 0.06, to: c * 19, ...(fresh > 0 && { fresh }) };
+    return { ...this.fate(x, z, c), kind: 'maple', x, z, scale: size * 2.3, yaw: c * 6.283, a: a < 0.45 ? 0 : a < 0.75 ? 1 : a < 0.93 ? 2 : 3, b: b < 0.5 ? 1 : 0, mix: 0.35, wide: 0.9 + d * 0.3, ...this.splay(x, z, d * 0.06, c * 19), ...(fresh > 0 && { fresh }) };
   }
   loneIn(x0, z0, x1, z1, fn) { if (!this.lone) return; for (let i = Math.floor(x0 / TILE); i <= Math.floor((x1 - 1e-4) / TILE); i++) for (let j = Math.floor(z0 / TILE); j <= Math.floor((z1 - 1e-4) / TILE); j++) for (const k of this.loneBins.get(i * 4096 + j) ?? []) { const x = this.lone[k], z = this.lone[k + 1]; if (x >= x0 && x < x1 && z >= z0 && z < z1) fn(this.lonely(k), k / 4); } }
   // Hedges round the fields: bushes one after another, with gaps, and a tree in them now and then.
@@ -181,16 +185,16 @@ export class TileMaker {
     A.loneIn?.(x0, z0, x0 + TILE, z0 + TILE, (t) => { if (clear(t.x, t.z, 0.5)) list.push(t); });
     if (A.hedges) A.hedge(x0, z0, x0 + TILE, z0 + TILE, (x, z, r, tall) => {
       if (!clear(x, z, 0.3)) return; if (A.region(x, z, 0) > 0.3 + r() * 0.4) { if (tall) list.push(A.grown(r() < 0.5 ? 2 : 4, x, z, r() * 6.283, 0.45 + r() * 0.35, r())); return; } const a = r();
-      if (tall && a < 0.35) list.push({ kind: 'maple', x, z, scale: 1.3 + r() * 0.9, yaw: r() * 6.283, a: r() < 0.5 ? 0 : 1, b: 1, mix: 0.35, wide: 1, tilt: 0.04, to: r() * 19 }); else list.push({ kind: a < 0.6 ? 'shrub' : 'shrub2', x, z, scale: 0.62 + r() * 0.42, yaw: r() * 6.283, a: r() < 0.5 ? 0 : r() < 0.6 ? 3 : 1, b: 1, mix: 0.35, wide: 1 });
+      if (tall && a < 0.35) list.push({ ...A.fate(x, z, r()), kind: 'maple', x, z, scale: 1.3 + r() * 0.9, yaw: r() * 6.283, a: r() < 0.5 ? 0 : 1, b: 1, mix: 0.35, wide: 1, tilt: 0.04, to: r() * 19 }); else list.push({ ...A.fate(x, z, a), kind: a < 0.6 ? 'shrub' : 'shrub2', x, z, scale: 0.62 + r() * 0.42, yaw: r() * 6.283, a: r() < 0.5 ? 0 : r() < 0.6 ? 3 : 1, b: 1, mix: 0.35, wide: 1 });
     });
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const t = A.tree(i * n + a, j * n + b, C); if (!t || (A.home && Math.abs(t.x) < 125 && Math.abs(t.z) < 125) || !clear(t.x, t.z, t.kind === 'spread' ? 2.4 : 1.2)) continue;
       if (chance(i * n + a, j * n + b, 11)() < 0.66 * smooth(30, 8, this.edge(t.x, t.z))) continue;      // woods open up along the streams, so the hills show
       list.push(t); const r = chance(i * n + a, j * n + b, 9); if (r() > 0.27 || t.tone !== undefined) continue;
       const w = r() * 6.283, q = 1 + r() * 2.5, x = t.x + Math.cos(w) * q, z = t.z + Math.sin(w) * q; if (!clear(x, z, 0.3)) continue;
-      list.push({ kind: r() < 0.5 ? 'shrub' : 'shrub2', x, z, scale: 0.5 + r() * 0.5, yaw: r() * 6.283, a: r() < 0.6 ? t.a : r() < 0.5 ? 1 : 2, b: 1, mix: 0.35, wide: 1 });
+      list.push({ ...A.fate(x, z, q), kind: r() < 0.5 ? 'shrub' : 'shrub2', x, z, scale: 0.5 + r() * 0.5, yaw: r() * 6.283, a: r() < 0.6 ? t.a : r() < 0.5 ? 1 : 2, b: 1, mix: 0.35, wide: 1 });
     }
-    for (const g of greens) if (g.tree && g.tree[0] >= x0 && g.tree[0] < x0 + TILE && g.tree[1] >= z0 && g.tree[1] < z0 + TILE) list.push(A.region(...g.tree, 0) > 0.5 ? A.grown(3, ...g.tree, g.x, 1.15, 0.5) : { kind: 'spread', x: g.tree[0], z: g.tree[1], scale: 0.62, yaw: g.x, a: Math.abs(Math.round(g.x)) % 3, b: 1, mix: 0.42, wide: 2.6, hero: true });
+    for (const g of greens) if (g.tree && g.tree[0] >= x0 && g.tree[0] < x0 + TILE && g.tree[1] >= z0 && g.tree[1] < z0 + TILE) list.push(A.region(...g.tree, 0) > 0.5 ? A.grown(3, ...g.tree, g.x, 1.15, 0.5) : { ...A.fate(...g.tree, 0.5), kind: 'spread', x: g.tree[0], z: g.tree[1], scale: 0.62, yaw: g.x, a: Math.abs(Math.round(g.x)) % 3, b: 1, mix: 0.42, wide: 2.6, hero: true });
     this.woods.set(key, list); if (this.woods.size > 400) this.woods.delete(this.woods.keys().next().value);
     return list;
   }
@@ -222,11 +226,18 @@ export class TileMaker {
             if (g.fire) worn = Math.max(worn, smooth(7, 3, Math.hypot(g.fire[0] - x, g.fire[1] - z) + 0.8 * A.noise(x, z, 3, 4)) * 0.8);
             if (g.streets) { const R = A.street(g, x, z, this.R), rag = R.d + 0.22 * A.noise(x, z, 1.4, 5) + 0.12 * n4; worn = Math.max(worn, smooth(1.0, -0.2, rag)); if (R.paved > 0) laid = Math.max(laid, smooth(0.3, -0.15, rag) * smooth(1.05, 1.3, R.paved + 0.3 + 0.20 * A.noise(x, z, 6, 8))); }
           }
-          for (const b of houses) worn = Math.max(worn, smooth(1.25, 0.35, this.far(x, z, b) + 0.25 * A.noise(x, z, 1.7, 3)));
+          for (const b of houses) {
+            let d = this.far(x, z, b), reach = 1.25; if (b.plan >= 20) { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = x - b.x, dz = z - b.z, [w, l] = A.info.houses[b.plan].size; d = Math.min(d, Math.hypot(Math.max(Math.abs(dx * c - dz * s) - w / 2, 0), Math.max(Math.abs(dx * s + dz * c) - l / 2, 0))) + (b.was === undefined ? 1.1 * A.noise(x, z, 3, 4) : 0); if (b.was === undefined) reach = b.plan === 20 ? 9 : 4.5; }      // nothing grows on the floor of a ruin, nor round the kiln
+            worn = Math.max(worn, smooth(reach, reach * 0.28, d + 0.25 * A.noise(x, z, 1.7, 3)));
+          }
         }
         litter = clamp(shade * 1.12 + 0.30 * A.noise(x, z, 5, 6) + 0.14 * A.noise(x, z, 1.5, 7) - 0.24) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
         meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
-        if (A.biomes) litter *= 1 - A.region(x, z, 0);
+        if (A.biomes) {
+          litter *= 1 - A.region(x, z, 0);
+          // In the Pall the same number says how near the middle of a road or a street a place lies: 1 on it, 0 from four metres off. The ruts are drawn by that.
+          const p = A.region(x, z, 1); if (p > 0.02) { let off = Y.d + Y.half; for (const g of greens) if (g.streets) { const R = A.street(g, x, z, this.R); if (R.half) off = Math.min(off, R.d + R.half); } litter = mix(litter, clamp(1 - off / 4), smooth(0.02, 0.3, p)); }
+        }
       }
       if (own > 0) { const G = A.home.ground, p = ho * 4; e = mix(clamp(e, -4, 4), (G[p] / 255 - 0.5) * 8, own); litter = mix(litter, G[p + 1] / 255, own); meadow = mix(meadow, G[p + 2] / 255, own); worn = mix(worn, A.home.worn[ho] / 255, own); }
       E[k] = e; ground[q] = clamp(e / 8 + 0.5) * 255 + 0.5; ground[q + 1] = litter * 255 + 0.5; ground[q + 2] = meadow * 255 + 0.5; ground[q + 3] = shade * 255 + 0.5; slope[q + 3] = (laid > 0 ? mix(worn * LAID, 1, laid) : worn * LAID) * 255 + 0.5;
@@ -244,7 +255,7 @@ export class TileMaker {
     for (const t of trees) {
       if (t.kind.startsWith('shrub')) continue;
       const R = t.scale * (t.kind === 'spread' ? 12 : 1.7), r = R * 1.9, a = Math.max(0, Math.ceil((t.x - r - x0) / step + pad - 0.5)), b = Math.min(n - 1, Math.floor((t.x + r - x0) / step + pad - 0.5)), c = Math.max(0, Math.ceil((t.z - r - z0) / step + pad - 0.5)), d = Math.min(n - 1, Math.floor((t.z + r - z0) / step + pad - 0.5));
-      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u - pad + 0.5) * step - t.x, dz = z0 + (v - pad + 0.5) * step - t.z, g = Math.exp(-(dx * dx + dz * dz) / (R * R)) * (BARE[t.kind] ? 0.4 : 1), o = v * n + u; if (g > out[o]) out[o] = g; }
+      for (let v = c; v <= d; v++) for (let u = a; u <= b; u++) { const dx = x0 + (u - pad + 0.5) * step - t.x, dz = z0 + (v - pad + 0.5) * step - t.z, g = Math.exp(-(dx * dx + dz * dz) / (R * R)) * (BARE[t.kind] || t.dead ? 0.4 : 1), o = v * n + u; if (g > out[o]) out[o] = g; }
     }
     return out;
   }
@@ -334,10 +345,10 @@ export class TileMaker {
     // from afar it is that ragged outline on the grass that makes a tree stand there.
     for (const t of trees) {
       const I = size[t.kind], s = t.scale, R = I.reach * s, T = I.height * s;
-      if (t.kind.startsWith('shrub')) { cast(t.x, t.z, T * 0.5, R * 0.86, T * 0.42, 0.7, 0.6); continue; }
+      if (t.kind.startsWith('shrub')) { cast(t.x, t.z, T * 0.5, R * 0.86, T * 0.42, t.dead ? 0.3 : 0.7, 0.6); continue; }
       if (Math.max(Math.abs(t.x - x0 - TILE / 2), Math.abs(t.z - z0 - TILE / 2)) > TILE / 2 + R + T * cot + 2) continue;
       // A fir is a spire of boughs, and a bare tree lets most of the light through.
-      if (t.tone !== undefined) { const bare = BARE[t.kind]; for (let k = 0; k < 6; k++) { const a = t.yaw + k * 2.4, u = (k + 0.6) / 6; cast(t.x + (bare ? Math.cos(a) * R * 0.4 : 0), t.z + (bare ? Math.sin(a) * R * 0.4 : 0), T * (0.12 + u * 0.78), R * (bare ? 0.45 : 0.92 * (1 - u) + 0.08), T * 0.15, bare ? 0.24 : 0.62, 0.5); } cast(t.x, t.z, T * 0.2, 0.3, T * 0.2, 0.5, 0.5); continue; }
+      if (t.tone !== undefined || t.dead) { const bare = t.dead || BARE[t.kind]; for (let k = 0; k < 6; k++) { const a = t.yaw + k * 2.4, u = (k + 0.6) / 6; cast(t.x + (bare ? Math.cos(a) * R * 0.4 : 0), t.z + (bare ? Math.sin(a) * R * 0.4 : 0), T * (0.12 + u * 0.78), R * (bare ? 0.45 : 0.92 * (1 - u) + 0.08), T * 0.15, bare ? 0.24 : 0.62, 0.5); } cast(t.x, t.z, T * 0.2, 0.3, T * 0.2, 0.5, 0.5); continue; }
       cast(t.x, t.z, T * 0.66, R * 0.46, T * 0.24, 0.62, 0.55); const m = 7, r0 = Math.abs(Math.sin(t.x * 12.9 + t.z * 78.2)) * 6.283;
       for (let k = 0; k < m; k++) { const a = r0 + k * 6.283 / m, v = Math.abs(Math.sin(r0 * 31.7 + k * 4.71)), w = 0.60 + v * 0.20; cast(t.x + Math.cos(a) * R * w, t.z + Math.sin(a) * R * w, T * (0.50 + ((k * 3) % m) / m * 0.34), R * (0.27 + v * 0.13), T * 0.13, 0.66, 0.62); }
       for (let k = 0; k < 3; k++) cast(t.x, t.z, T * (0.06 + k * 0.13), 0.34 + s * 0.12, T * 0.09, 0.5, 0.5);
