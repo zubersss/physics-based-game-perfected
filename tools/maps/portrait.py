@@ -12,8 +12,8 @@ import split_crown as crown
 from ground import smooth, take
 
 ICE = [(526, 372, 582, 462), (905, 352, 1000, 540)]           # the two icefalls
-MIST = [330, 480, 560, 640, 720, 760, 900], [470, 560, 610, 660, 700, 860, 941]      # below this line it is lost in the mist
-BLUFF, RIGHT = 330, 1672                                      # left of this the picture shows what stands close by
+MIST = [300, 400, 480, 560, 640, 720, 760, 900], [520, 580, 610, 640, 670, 710, 860, 941]      # below this line it is lost in the mist
+BLUFF, RIGHT = 296, 1672                                      # left of this the picture shows what stands close by
 
 
 def soft(a, r):
@@ -41,9 +41,14 @@ def make(picture):
     ice = np.zeros((h, w)); cold = np.clip((a[..., 2] - a[..., 0] - 14) / 16, 0, 1) * np.clip((a[..., 1] - a[..., 0] - 2) / 10, 0, 1)
     for x0, y0, x1, y1 in ICE: ice = np.maximum(ice, cold * np.clip(np.minimum(np.minimum(x - x0, x1 - x), np.minimum(y - y0, y1 - y)) / 6, 0, 1))
     ice = np.clip(fast(ice, 2.2) * 1.7, 0, 1); top = crown_line(a)
-    trust = np.clip((y - top - 1) / 4, 0, 1) * smooth(BLUFF, BLUFF + 60, x) * smooth(RIGHT, RIGHT - 24, x) * smooth(880, 780, y); trust *= smooth(10, -70, y - np.interp(x, MIST[0], MIST[1]))
+    rock, ice = beyond(rock, top), beyond(ice, top); trust = np.clip((y - top + 34) / 22, 0, 1) * smooth(BLUFF, BLUFF + 26, x) * smooth(RIGHT, RIGHT - 24, x) * smooth(880, 780, y); trust *= smooth(10, -70, y - np.interp(x, MIST[0], MIST[1]))
     q = lambda v, n: np.round(np.clip(v, 0, 1) * n) * (255 / n)
     return np.dstack([q(rock, 31), q(ice, 31), q(trust, 31)]).round().astype(np.uint8)
+
+
+def beyond(a, top, reach=34):
+    """The rock's own edge, mirrored a little way out over the sky, so that the rim of the real mountain wears it too."""
+    h, w = a.shape[:2]; y, x = np.mgrid[0:h, 0:w]; t = np.round(top).astype(int) + 2; up = np.clip(t - y, 0, reach); return a[np.clip(np.where(up > 0, t + (up * 0.6).astype(int), y), 0, h - 1), x]
 
 
 def crown_line(a):

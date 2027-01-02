@@ -53,6 +53,7 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   // What the ground workers need to know: the whole map, coarsely, and the
   // hand-made plot in the middle of it.
   const { size, low, high, info } = layout, heights = (name, wide, rows, low, high, from = array) => unstep(from(`${name}.low`), from(`${name}.high`), wide, rows, low, high), n = Math.round(Math.sqrt(array('top.low').length)), height = heights('top', n, n, low, high);
+  if (layout.crags) info.cliff = [...info.cliff.slice(0, 2), ...layout.crags];      // rocks of this map's own, after the kit's two
   info.houses.forEach((h) => { h.solid ??= [[0, 0, h.size[0] / 2, h.size[1] / 2]]; });
   // Mountains, on a net of their own, in whole centimetres.
   const peaks = layout.peaks?.map((p, q) => ({ ...p, rough: layout.relief ?? 1, H: heights(`peak${q}`, p.w, p.h, -50, 605.35), ...(land?.index[`rock${q}`] ? { rock: array(`rock${q}`).slice(), open: array(`open${q}`).slice() } : {}) }));
@@ -64,7 +65,8 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   if (layout.biomes) more.biomes = array('biomes').slice(); if (layout.lakes) Object.assign(more, { lakes: layout.lakes, shore: array('shore').slice() });
   if (layout.inset) { const { low: a, high: b } = layout.inset, H = Float32Array.from(array('inset.h'), (v) => a + v * (b - a) / 65535), D = Float32Array.from(array('inset.d'), (v) => (v - 16000) / 1000); more.inset = { ...layout.inset, H, D, n: Math.round(Math.sqrt(H.length)) }; }
   if (layout.guest) { const k = Math.round(Math.sqrt(lent('top.low').length)); more.guest = { ...layout.guest, land: { ...shared, size: basic.size, height: heights('top', k, k, basic.low, basic.high, lent), covers: lent('cover').slice(), rough: lent('rough').slice(), rivers: each('river', basic.rivers, lent), ways: each('way', basic.ways, lent), hamlets: basic.hamlets, houses: basic.houses, cliffs: basic.cliffs, home: plot(basic, lent) } }; }
-  if (land?.index.planted) more.planted = array('planted').slice();
+  if (layout.portrait) more.bare = [layout.portrait.eye[0], layout.portrait.eye[2]];      // round here every stone is where a picture has it
+  for (const n of ['planted', 'laid', 'mist']) if (land?.index[n]) more[n] = array(n).slice();
   // What a picture shows of a mountain more finely than its net (see tools/maps/portrait.py).
   if (layout.portrait) { const { size: [w, h], file, light } = layout.portrait, sheet = Object.assign(document.createElement('canvas'), { width: w, height: h * 2 }), pen = sheet.getContext('2d'); (await Promise.all([file, light].map(async (f) => createImageBitmap(await (await fetch(base + f)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })))).forEach((b, i) => pen.drawImage(b, 0, i * h)); const t = tex.portrait = new THREE.CanvasTexture(sheet); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; }
   const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, ...shared, home, ...(peaks ? { peaks, grid: layout.grid, relief: layout.relief ?? 1 } : {}), ...more };

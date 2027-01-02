@@ -12,6 +12,7 @@ import numpy as np
 from ground import noise, fbm, ridged, fill, smooth, take, along, tiers
 
 F, CX, Y0, WIDE, TALL = 1355.0, 836.0, 290.0, 1672, 941      # the lens of the picture: 38.3 degrees, as in the game, and where its horizon lies
+FOG = [300, 400, 480, 560, 640, 720, 760, 900, 1672], [500, 560, 590, 620, 655, 700, 790, 800, 830]      # below this line the picture's mountain is lost in the mist
 SUMMIT = (3.1, 300.0)                                         # r, d of the highest point
 EYE = 260.0                                                   # how high the eye is above the foot of the mountain; the summit is 55 m higher still
 
@@ -132,6 +133,19 @@ def turn(east, south):
     a = np.radians(YAW); n = -south; return east * np.cos(a) - n * np.sin(a) + SUMMIT[0], east * np.sin(a) + n * np.cos(a) + SUMMIT[1]
 
 
+def shelf(H, east, south):
+    """The shelf he stands on, as the picture measures it: how wide the snow is at each step, the bank on its left, the drop on its right, and a spur below for the white trees of the right corner."""
+    r, d = turn(east, south); eye = H.max() - 54.9; y = H - eye; L = np.interp(d, [-10, 5.8, 8, 10, 12, 14.5, 17], [-3.6, -3.15, -4.2, -5.06, -5.9, -8.6, -13]); R = np.interp(d, [-10, 5.75, 7.9, 10, 12.3, 14.5, 17], [0.4, 0.0, -0.9, -1.9, -4.3, -7.0, -11]); deep = -2.8
+    bank = deep + np.minimum(1.7 * np.maximum(L - r, 0), 1.3 + 0.10 * np.maximum(L - r - 2, 0)); fall = np.maximum(np.minimum(y, deep - 0.1), deep - 2.6 * np.maximum(r - R, 0)); s = np.where(r < L, bank, np.where(r > R, fall, deep))
+    q, h, _ = along(r, d, [(4, 2, -10), (9, 12, -14.5), (14, 24, -18), (19, 32, -19.5)]); s = np.maximum(s, np.where(r > R, h - 1.6 * np.maximum(q - 4.5, 0), -1e9)); s = np.maximum(s, np.where(r < L - 0.3, -0.35 - 1.5 * np.maximum(np.hypot(r + 7.2, d - 10.9) - 1.3, 0), -1e9)); k = smooth(-9, -4, d) * smooth(-17, -12, r) * np.maximum(smooth(19, 15.5, d), smooth(3, 6, r)) * (r < 40) * (d < 46)
+    return eye + y + (s - y) * k
+
+
+def outline(H, east, south):
+    """Nothing of the mountain may stand out over the edge it has in the picture."""
+    r, d = turn(east, south); u = CX + F * r / np.maximum(d, 1); eye = H.max() - 54.9; xs = np.arange(300, WIDE, 2.0); edge = np.interp(u, xs, [SKY['y'](x) for x in xs]); return np.where((d > 90) & (u > 302) & (u < WIDE - 2), np.minimum(H, eye + (Y0 - edge + 1.0) / F * d), H)
+
+
 def back(r, d):
     a = np.radians(YAW); r, d = np.subtract(r, SUMMIT[0]), np.subtract(d, SUMMIT[1]); return r * np.cos(a) + d * np.sin(a), -(-r * np.sin(a) + d * np.cos(a))
 
@@ -152,7 +166,7 @@ def mountain(east, south, picture=None):
     body = np.maximum(body, 0); body = tiers(body - EYE, r, d, TIERS, 0.92 * smooth(0.12, 0.35, t) * smooth(-0.32, 0.18, fbm(r, d, 150, 2, 77))) + fbm(r, d, 22, 3, 31) * 2.0 * np.clip(t * 2.2, 0, 1)
     # his ledge: a shelf of snow that comes round from behind a bluff on the left, with a steep drop to its right
     q, wide, run = along(r, d, [(-30, 24, 1.8), (-17, 18.5, 1.6), (-10.5, 16.8, 1.3), (-6.9, 14.6, 1.1), (-5.3, 11.8, 1.1), (-4.2, 8.6, 1.6), (-2.7, 5, 2.2), (-1.9, 2, 2.3), (-1.3, -6, 2.3), (-5, -20, 2.3), (-20, -36, 2.3)]); edge = np.interp(d, [-36, -20, -6, 2, 5, 8.6, 11.8, 14.6, 16.8, 18.5, 24], [-20, -5, -1.3, -1.9, -2.7, -4.2, -5.3, -6.9, -10.5, -17, -30]); right = (r > edge) | (d > 19); flat = -2.75 - 0.05 * np.maximum(d - 9, 0) - 0.06 * np.maximum(-d - 8, 0); near = (d > -34) & (d < 44) & (r > -60)
-    bluff = np.minimum(flat + 3.2 * np.maximum(q - wide, 0), 1.9 + 1.0 * noise(r, d, 5, 61) - 0.9 * np.maximum(d - 13.5, 0) - 0.05 * np.maximum(-edge + r - 9, 0)) * smooth(6.5, 9.5, d) + (1 - smooth(6.5, 9.5, d)) * np.minimum(flat + 0.50 * np.maximum(q - wide, 0), 3.5 - 0.3 * np.maximum(q - 14, 0))
+    bluff = np.minimum(flat + 0.55 * np.maximum(q - wide, 0), -1.35 + 0.35 * noise(r, d, 5, 61) - 0.9 * np.maximum(d - 15.5, 0) - 0.05 * np.maximum(-edge + r - 9, 0)) * smooth(6.5, 9.5, d) + (1 - smooth(6.5, 9.5, d)) * np.minimum(flat + 0.50 * np.maximum(q - wide, 0), 3.5 - 0.3 * np.maximum(q - 14, 0))
     k = smooth(wide + 2.2, wide, q); drop = flat - 1.5 * np.maximum(q - wide, 0) * smooth(-34, -8, d); beside = np.where(right, np.minimum(body, drop), np.maximum(body * smooth(18, 40, q) + np.minimum(body, 0) * (1 - smooth(18, 40, q)), bluff) * smooth(40, 24, q) + body * smooth(24, 40, q)); body = np.where(near, beside + (flat - beside) * k, body)
     # the two are joined by spreading their difference over what the picture does not show
     hold = mine | (rho > 1.03); body = np.where(rho > 1.03, -EYE, body); h = body + fill(np.where(mine, seen - body, 0), hold, 40) * np.where(mine, 1, smooth(8, 60, d) * (1 - 0.0 * d))
@@ -160,7 +174,7 @@ def mountain(east, south, picture=None):
     off = np.maximum(np.maximum(300 - u, u - WIDE + 1), 0) / F; e = np.clip(u, 300, WIDE - 1); sky = (Y0 - np.interp(e, xs, [SKY['y'](x) for x in xs])) / F * d + off * d * 1.6; dsky = np.interp(e, xs, [SKY['d'](x) for x in xs]); past = d - dsky; h = np.where((d > 1) & (past > 0) & ~mine, np.minimum(h, sky - np.minimum(past * 0.55, 1.5 + past * 0.1)), h)
     low = np.interp(u, [-400, 40, 170, 200, 300, 430, 480, 540, 700, 1150, 1180, 1672, 2300], [200, 330, 430, 590, 610, 640, 700, 860, 960, 1000, 940, 930, 500]); h = np.where((d > 17) & (d < 330) & (u < 560) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(12, 24, d)), h); h = np.where((d > 12) & (d < 142) & (u >= 560) & (u < 2300) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(8, 22, d)), h)
     rock = np.zeros(h.shape)
-    if picture is not None: k = rocks(picture); rock = np.where(mine, take(k, np.clip(u, 0, WIDE - 1), np.clip(Y0 - h / np.maximum(d, 1) * F, 0, TALL - 1)), 0)
+    if picture is not None: k = rocks(picture); rock = np.where(mine, take(k, np.clip(u, 0, WIDE - 1), np.clip(Y0 - h / np.maximum(d, 1) * F, 0, TALL - 1)), 0); rock = np.where(mine & (Y0 - h / np.maximum(d, 1) * F > np.interp(u, *FOG)), -1, rock)      # what the mist hides is left for the slope to tell
     return np.maximum(h + EYE, 0), mine, rho, rock
 
 

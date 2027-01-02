@@ -24,7 +24,7 @@ export function server() {
     if (q.relit) { const t = maker.relit(...q.relit, q.lost); return [{ relit: t }, t.glow ? [t.glow.buffer, t.up.buffer, t.down.buffer] : []]; }
     if (q.coarse) { for (const [k, h] of q.coarse) atlas.height[k] = h; return [{}]; }
     if (q.hills) { const s = hillShade(atlas, q.sun); return [{ hills: s }, [s.buffer]]; }
-    if (q.stones) { const g = joinStones(q.stones, q.level, rocks, layer, q.x, q.z); return [{ stones: g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]]; }
+    if (q.stones) { const g = joinStones(q.stones, q.level, rocks, layer, q.x, q.z); return [{ stones: g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer, ...(g.dye ? [g.dye.buffer] : [])]]; }
     return [{}];
   };
 }

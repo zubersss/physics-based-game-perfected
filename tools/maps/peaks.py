@@ -3,7 +3,7 @@ import os
 import numpy as np
 from plan import PLAN, UNIT, SIZE, N, CELL, ROOT, wx, wz, line
 from ground import noise, fbm, ridged, blur, smooth, take, along, tread, tiers, openness, way as footpath
-import split_crown as crown, portrait, firs
+import split_crown as crown, portrait, firs, dress
 
 FINE = 1.5625; EDGE = SIZE / 2; GRID = dict(edge=EDGE, n=int(SIZE / FINE) + 1, cell=FINE)
 PICTURE = os.path.join(ROOT, 'assets/kingdom/03_Split_Crown.jpg')
@@ -55,7 +55,7 @@ def raise_one(name, land, say=print):
         rel, mine, rho, rock = crown.mountain(E, S, np.array(Image.open(PICTURE).convert('RGB')))
     else: rel, rho = (crows_tooth if name == 'crows_tooth' else white_watch)(E, S); mine = np.zeros(E.shape, bool); rock = np.zeros(E.shape)
     # bare rock: what the picture shows, and elsewhere whatever is too steep for snow to lie on, with ledges that hold some
-    gz, gx = np.gradient(rel, FINE / 2); own = smooth(0.95, 1.45, np.hypot(gx, gz) + 0.5 * noise(E, S, 7, 91) + 0.35 * noise(E * 0.4, rel, 5, 92)); rock = np.where(mine, np.maximum(rock, own * 0.75), own); rock = (rock[::2, ::2] * 2 + np.roll(rock, 1, 0)[::2, ::2] + np.roll(rock, 1, 1)[::2, ::2]) / 4
+    gz, gx = np.gradient(rel, FINE / 2); own = smooth(0.95, 1.45, np.hypot(gx, gz) + 0.5 * noise(E, S, 7, 91) + 0.35 * noise(E * 0.4, rel, 5, 92)); steep = np.hypot(gx, gz) + 0.5 * noise(E, S, 7, 91); rock = np.where(rock < 0, smooth(0.5, 0.95, steep), np.where(mine, np.maximum(rock, own * 0.75), own)); rock = (rock[::2, ::2] * 2 + np.roll(rock, 1, 0)[::2, ::2] + np.roll(rock, 1, 1)[::2, ::2]) / 4
     rel = np.maximum(rel, 0) * smooth(1.05, 0.97, rho); k = np.array([1, 4, 6, 4, 1]) / 16; q = np.pad(rel, 2, mode='edge'); q = sum(q[n:q.shape[0] - 4 + n] * k[n] for n in range(5)); rel = sum(q[:, n:q.shape[1] - 4 + n] * k[n] for n in range(5))[::2, ::2]; rho = rho[::2, ::2]
     X, Z = np.meshgrid(x[::2], z[::2]); foot = rounded(land, X, Z); mid = float(rounded(land, np.array([[cx]]), np.array([[cz]]))[0, 0]); return dict(name=name, i=i0, j=j0, H=foot + (mid - foot) * smooth(0.98, 0.55, rho) + rel, X=X, Z=Z, cx=cx, cz=cz, rho=rho, rock=rock)
 
@@ -86,8 +86,9 @@ def climb(job):
     else: legs = [(at(*plan((800, 858))), led)]
     for l in legs[:1] if quick and name == 'split_crown' else [] if quick else legs:
         way = l if isinstance(l, list) else footpath(H, FINE, l[0], l[1], 0.36, 3, None if name != 'split_crown' else ledge * 40); H, near, Y = tread(H, FINE, way, 1.5, 4.5, 0.5); p['rock'] *= smooth(1.6, 4.0, near); trails.append(np.stack([Y[::3, 0] * FINE + x0, Y[::3, 1] * FINE + z0], 1)); told.append(f'way of {len(Y)} m from {Y[0, 2]:.0f} to {Y[-1, 2]:.0f} m, steepest {np.abs(np.diff(Y[:, 2])).max():.2f}')
+    if name == 'split_crown': H = crown.outline(crown.shelf(H, p['X'] - p['cx'], p['Z'] - p['cz']), p['X'] - p['cx'], p['Z'] - p['cz']); gz, gx = np.gradient(H, FINE); r_, d_ = crown.turn(p['X'] - p['cx'], p['Z'] - p['cz']); near = (np.hypot(r_, d_ - 8) < 44) & (r_ > -4); p['rock'] = np.where(near, np.maximum(p['rock'], smooth(0.75, 1.3, np.hypot(gx, gz))), p['rock'])
     p['H'] = H; p['open'] = openness(H[::2, ::2], FINE * 2)
-    if name == 'split_crown': p['seen'] = portrait.seen(H[::2, ::2], x0, z0, FINE * 2, eye := (mark['view'][0], float(H.max()) - 54.9, mark['view'][1])); p['portrait'] = portrait.lens(eye); p['firs'] = firs.pictured(H, x0, z0, FINE, p['portrait'])
+    if name == 'split_crown': p['seen'] = portrait.seen(H[::2, ::2], x0, z0, FINE * 2, eye := (mark['view'][0], float(H.max()) - 54.9, mark['view'][1])); p['portrait'] = portrait.lens(eye); p['firs'] = firs.pictured(H, x0, z0, FINE, p['portrait']); p['before'] = dress.before(p['portrait'], H, x0, z0, FINE, take); p['mist'] = dress.mist(H, x0, z0, FINE, p['portrait'], take)
     return p, trails, mark, told
 
 

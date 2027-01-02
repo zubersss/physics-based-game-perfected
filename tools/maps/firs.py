@@ -31,6 +31,10 @@ FIRS = np.array([
 ], float)
 
 
+# The wood that is lost in the mist below the pictured slope: across, top, foot.
+_r = np.random.default_rng(12); FIRS = np.concatenate([FIRS, [(u, f - h, f) for u, f, h in ((1165 + k * 13 + _r.uniform(-9, 9), 812 + _r.uniform(-22, 62), _r.uniform(62, 104)) for k in range(36))]])
+
+
 def pictured(H, x0, z0, cell, lens):
     """Each fir of the picture, set down where the line of sight to its foot meets the mountain."""
     ex, ey, ez = lens['eye']; a = math.radians(lens['yaw']); f = lens['f']; cx, cy = lens['at']; rng = np.random.default_rng(7); rows = []; d = np.arange(24, 620, 0.5)

@@ -8,7 +8,7 @@ together. What stands before the mountain in the picture is left out and filled 
 import os, sys
 import numpy as np
 from PIL import Image
-import firs
+import firs, portrait
 from plan import ROOT
 
 MAP = os.path.join(ROOT, 'public/maps/kingdom'); LIGHT = os.path.join(MAP, 'crown_light.webp'); WIDE, TALL = 1672, 941
@@ -47,7 +47,7 @@ def filled(new, good, kinds):
 if sys.argv[1] == '--new': Image.new('RGB', (WIDE, TALL), (128, 128, 128)).save(LIGHT, quality=92); sys.exit()
 game = load(sys.argv[1]); game = game[361:361 + TALL]; picture = load(os.path.join(ROOT, 'assets/kingdom/03_Split_Crown.jpg')); sheet = load(os.path.join(MAP, 'crown.webp')); trust = sheet[..., 2]; old = (load(LIGHT) - 128 / 255) * 4; fresh = np.abs(old).max() < 0.05
 a, b = undeveloped(picture, True), undeveloped(game); off = np.log2((a + 0.006) / (b + 0.006)); off = off if fresh else blur(off, 2)
-fir = standing_before(); near = np.clip(blur(fir[..., None], 9)[..., 0] * 4, 0, 1); dark = np.clip((166 - picture[..., 2] * 255) / 20, 0, 1) * (sheet[..., 0] < 0.45) * near      # parts of a fir that stick out of its outline
-hid = np.clip(blur(np.maximum(fir, dark)[..., None], 1)[..., 0] * 3, 0, 1); bare = trust * (1 - hid); print('off by', np.abs((game - picture) * 255)[bare > 0.8].mean().round(2), 'of 255 where the mountain shows, before this')
+top = portrait.crown_line(picture); inside = np.mgrid[0:TALL, 0:WIDE][0] > top + 2; fir = standing_before(); near = np.clip(blur(fir[..., None], 9)[..., 0] * 4, 0, 1); dark = np.clip((166 - picture[..., 2] * 255) / 20, 0, 1) * (sheet[..., 0] < 0.45) * near      # parts of a fir that stick out of its outline
+hid = np.clip(blur(np.maximum(fir, dark)[..., None], 1)[..., 0] * 3, 0, 1); bare = trust * (1 - hid) * inside; print('off by', np.abs((game - picture) * 255)[bare > 0.8].mean().round(2), 'of 255 where the mountain shows, before this')
 new = np.clip(old + off * (1 if fresh else 0.85), -2, 2); new, have = filled(new, np.where(bare > 0.5, 1.0, 0.0), [sheet[..., 0], 1 - sheet[..., 0]])
-new *= np.clip(blur(have, 6) * 1.2, 0, 1); Image.fromarray((np.clip(new / 4 + 128 / 255, 0, 1) * 255).round().astype(np.uint8)).save(LIGHT, quality=92, method=6); print(round(os.path.getsize(LIGHT) / 1e3), 'kB')
+new *= np.clip(blur(have, 6) * 1.2, 0, 1); new = portrait.beyond(new, top); Image.fromarray((np.clip(new / 4 + 128 / 255, 0, 1) * 255).round().astype(np.uint8)).save(LIGHT, quality=92, method=6); print(round(os.path.getsize(LIGHT) / 1e3), 'kB')

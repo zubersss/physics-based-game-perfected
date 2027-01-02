@@ -10,6 +10,7 @@ import { attribute, texture, textureLoad, ivec2, int, vec2, vec3, vec4, float, m
 import { surface, bump, shaped, placed, airLight, day, groundHeight, finer } from './light.js';
 import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
+import { coldWall } from './dressing.js';
 import { detail } from '../engine/detail.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
@@ -143,9 +144,9 @@ export function buildPlaces(stage, V, ground) {
     const nn = normalize(bump(Nw, uv, d.xy, float(1.2)).add(vec3(0, fine.y.sub(0.5), fine.x.sub(0.5)).mul(0.5))), damp = smoothstep(0.55, 0.86, nn.y.add(fine.x.sub(0.5).mul(0.5)).add(smoothstep(1.2, 0, low).mul(0.35)));
     const grey = mix(c.rgb, vec3(dot(c.rgb, vec3(0.33, 0.45, 0.22))).mul(vec3(1.06, 0.98, 0.95)), 0.35).mul(1.45);
     return surface({ colour: vec4(mix(grey, moss.rgb.mul(vec3(1.5, 1.3, 0.55)), damp.mul(0.85)), 1), normal: nn, smooth: Nw, wrap: 0.05, gloss: float(0.08), rough: d.z, sky: tex.sky, air: airLight(P), farShade: true });
-  })();
+  })(), iced = layout.crags ? coldWall(V, stage.country, uv.x) : null;
   const rockShape = info.cliff.map(() => []), rockAt = (k, L) => (rockShape[k][L] ??= join([{ ...raw(`cliff${k}_${L}`), m: zero, q: still, sheet: k }]));
-  const cliffs = layout.cliffs.map((c) => { const s = show('cliff', stone), size = info.cliff[c.kind].size; s.eye.layers.enable(2); return { ...c, q: spin(c.yaw), size1: c.scale, ...s, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(size[0], size[2]) * c.scale / 2), lift: new THREE.Vector3(0, size[2] * c.scale / 2, 0), level: -1 }; });
+  const cliffs = layout.cliffs.map((c) => { const s = show('cliff', c.cold ? iced : stone), size = info.cliff[c.kind].size; s.eye.layers.enable(2); return { ...c, q: spin(c.yaw), size1: c.scale, ...s, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(size[0], size[2]) * c.scale / 2), lift: new THREE.Vector3(0, size[2] * c.scale / 2, 0), level: -1 }; });
 
   const all = [...homes, ...stands, ...cliffs]; for (const o of all) place(o);
   // How far off a thing is, or will be once the land has been folded.

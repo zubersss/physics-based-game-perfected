@@ -106,13 +106,16 @@ export function buildTrees(stage, V, ground, wind) {
   const block = (w, L, i, j) => {
     const key = `${L},${i},${j}`; let b = blocks.get(key); if (b) return b;
     const rows = [], cold = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }, S = n * w.cell; let top = -1e9, low = 1e9;
+    const grown = V.woodland ? Math.max(1, w.cell / 11.5) ** 0.5 : Math.max(1, w.cell / 11.5) ** 0.92;      // one stands for several, and is drawn larger for it; on the large map, where they stand on the skyline, not by so much
+    // Far off the winter woods are painted groves, each of some thirty trees.
+    const grove1 = (t) => { const size = 24 * (0.85 + t.tone * 0.35), y = atlas.coarse(t.x, t.z) - size * 0.104; top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, 5 + Math.floor(t.tone * 2.99) + (L + 1) * 8, Math.floor(t.yaw / 6.2832 * 3.99), t.tone, 0); }, level = (t) => Math.max(Math.abs(atlas.coarse(t.x + 25, t.z) - atlas.coarse(t.x - 25, t.z)), Math.abs(atlas.coarse(t.x, t.z + 25) - atlas.coarse(t.x, t.z - 25))) < 11;
     const far1 = (t, grow) => { const size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z); top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, woodland.code(t.kind) + (L + 1) * 8, t.yaw, t.tone, t.hill * 2); };
     // Those that were planted: each of them while they can be told apart, and then one for several.
-    if (woodland) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 9 : 40; atlas.plantedIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, sure, k) => { if (k % one === 0 && (sure || atlas.water(t.x, t.z, W).d > W.half + 2.5)) far1(t, one ** 0.42); }); }
+    if (woodland) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 9 : 40; atlas.plantedIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, sure, k) => { if (k % one === 0 && (sure || atlas.water(t.x, t.z, W).d > W.half + 2.5)) far1(t, one ** 0.32); }); }
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
       const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || (atlas.home && Math.max(Math.abs(t.x), Math.abs(t.z)) < 124)) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
-      if (t.tone !== undefined) { far1(t, Math.max(1, w.cell / 11.5) ** 0.92); continue; }
-      const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * Math.max(1, w.cell / 11.5) ** 0.92, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
+      if (t.tone !== undefined) { if (w.cell > 40 && !t.hill && level(t)) grove1(t); else far1(t, grown); continue; }
+      const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * grown, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
       rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...grove(t.x, t.z, v, v * 7 % 1));
     }
     blocks.set(key, b = { rows: new Float32Array(rows), cold: new Float32Array(cold), y: (top + low) / 2, h: Math.max(0, top - low) }); if (blocks.size > 5000) for (const old of blocks.keys()) { blocks.delete(old); if (blocks.size < 4200) break; }

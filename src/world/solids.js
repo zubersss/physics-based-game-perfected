@@ -5,7 +5,7 @@ export const SLIM = 0.6;                                                        
 export class Solids {
   constructor(map) { this.map = map; this.posts = []; this.boxes = []; }
   gather(x, z) {
-    const { trees, places, stones, ground } = this.map, posts = this.posts = [], boxes = this.boxes = [];
+    const { trees, places, stones, ground, dressing } = this.map, posts = this.posts = [], boxes = this.boxes = []; dressing?.posts(x, z, posts);
     for (const p of trees.plants) if (p.picture && !p.gone && Math.abs(p.x - x) < 26 && Math.abs(p.z - z) < 26) posts.push({ x: p.x, z: p.z, r: p.t.kind === 'spread' ? 0.8 * p.t.scale : 0.24 * p.t.scale, y0: p.y - 1, y1: p.y + 4.5 * p.t.scale, of: p }); else if (p.gone && !p.hidden && Math.abs(p.x - x) < 26 && Math.abs(p.z - z) < 26) posts.push({ x: p.x, z: p.z, r: (p.t.kind === 'spread' ? 0.8 : 0.16) * p.t.scale, y0: p.y - 1, y1: p.y + p.cut[1] * p.t.scale, of: p });
     for (const c of stones.cells.values()) if (Math.abs(c.cx - ground.ox - x) < 32 && Math.abs(c.cz - ground.oz - z) < 32) for (const s of c.stones) { const r = stones.size(s); if (r > 0.34) posts.push({ x: s.x - ground.ox, z: s.z - ground.oz, r: r * 0.8, y0: s.y - 2, y1: s.y + r * 0.8, of: s }); }
     const box = (o, hx, hz, h, u = 0, v = 0) => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw); boxes.push({ x: o.lx + u * c + v * s, z: o.lz - u * s + v * c, c, s, hx, hz, y0: o.y - 2, y1: o.y + h, of: o }); };

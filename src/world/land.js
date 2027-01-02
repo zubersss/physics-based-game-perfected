@@ -6,6 +6,7 @@ import { buildMassifs, dive } from './massif.js';
 import { bend, lies } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { detail } from '../engine/detail.js';
+import { coldStone } from './dressing.js';
 
 // One sheet of squares around the eye, half a metre across at your feet and
 // twice as wide with every ring, out to four kilometres. It is cut into eight
@@ -155,14 +156,16 @@ export function buildStones(stage, V, ground) {
   const stone = mix(vec3(grey).mul(vec3(1.26, 1.01, 0.82)), c.rgb, 0.45).mul(1.95).mul(wet.mul(0.5).oneMinus());
   const mat = surface({ colour: vec4(stone, 1), normal: bump(N, uv, d.xy, float(1.1)), smooth: N, gloss: wet.mul(1.0).add(0.12), rough: mix(d.z, 0.22, wet), sky: V.tex.sky, open: mix(1, 0.4, under), air: airLight(P) });
   const place = (cell) => { for (const o of [cell.mesh, cell.plain]) { o.matrix.makeTranslation(cell.wx - ground.ox, 0, cell.wz - ground.oz); o.matrixWorldNeedsUpdate = true; } };
+  // Those of the winter country are another rock, under snow. A square of stones is all of one or all of the other.
+  const cold = V.coldRocks ? coldStone(V, stage.country) : null, isCold = (s) => !!cold && s.kind >= V.coldRocks;
   let waiting = 0;
 
   ground.on('tile', (t) => {
-    const mine = []; for (const s of t.stones) { const a = Math.floor(s.x / CELL), b = Math.floor(s.z / CELL), k = a * 65536 + b; let cell = cells.get(k); if (!cell) { cells.set(k, cell = { wx: a * CELL, wz: b * CELL, stones: [], levels: [], level: -1 }); mine.push(k); } cell.stones.push(s); }
+    const mine = []; for (const s of t.stones) { const a = Math.floor(s.x / CELL), b = Math.floor(s.z / CELL), k = (a * 65536 + b) * 2 + (isCold(s) ? 1 : 0); let cell = cells.get(k); if (!cell) { cells.set(k, cell = { wx: a * CELL, wz: b * CELL, stones: [], levels: [], level: -1 }); mine.push(k); } cell.stones.push(s); }
     for (const k of mine) {
       const cell = cells.get(k); cell.cx = cell.stones.reduce((a, s) => a + s.x, 0) / cell.stones.length; cell.cz = cell.stones.reduce((a, s) => a + s.z, 0) / cell.stones.length; cell.cy = cell.stones[0].y;
       // The mirror and the shadows get a plainer copy; the detail would be lost there.
-      cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.plain = new THREE.Mesh(new THREE.BufferGeometry(), mat); cell.mesh.receiveShadow = cell.plain.castShadow = cell.plain.receiveShadow = true;
+      const own = k & 1 ? cold : mat; cell.big = Math.max(1, ...cell.stones.map((s) => s.scale)); cell.mesh = new THREE.Mesh(new THREE.BufferGeometry(), own); cell.plain = new THREE.Mesh(new THREE.BufferGeometry(), own); cell.mesh.receiveShadow = cell.plain.castShadow = cell.plain.receiveShadow = true;
       for (const o of [cell.mesh, cell.plain]) { o.matrixAutoUpdate = false; o.visible = false; group.add(o); } cell.plain.layers.set(SHADOW_LAYER); place(cell);
     }
     t.cells = mine;
@@ -175,19 +178,19 @@ export function buildStones(stage, V, ground) {
     cell.levels[L] = true; waiting++;
     ground.crew.ask({ stones: cell.stones, level: L, x: cell.wx, z: cell.wz }, rank).then(({ stones: q }) => {
       waiting--; if (cell.gone) return; const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(q.pos, 3)); g.setAttribute('norm', new THREE.BufferAttribute(q.nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(q.uv, 2)); g.setIndex(new THREE.BufferAttribute(q.idx, 1)); g.computeBoundingSphere(); cell.levels[L] = g; cell.level = -1; api.stale = true;
+      g.setAttribute('position', new THREE.BufferAttribute(q.pos, 3)); g.setAttribute('norm', new THREE.BufferAttribute(q.nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(q.uv, 2)); if (q.dye) g.setAttribute('dye', new THREE.BufferAttribute(q.dye, 4, true)); g.setIndex(new THREE.BufferAttribute(q.idx, 1)); g.computeBoundingSphere(); cell.levels[L] = g; cell.level = -1; api.stale = true;
     });
     return null;
   };
   // How far a stone reaches from its middle.
   const reach = V.rocks.map((r) => { let m = 0; const { p } = r[3]; for (let i = 0; i < p.length; i += 3) m = Math.max(m, Math.hypot(p[i], p[i + 2])); return m * 0.85; });
   const api = {
-    mat, size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
+    mat, matOf: (kind) => (V.coldRocks && kind >= V.coldRocks ? cold : mat), size: (s) => reach[s.kind] * s.scale, group, cells, stale: false, get busy() { return waiting > 0; },
     pick(x, z) {
       this.stale = false; const more = detail.now.reach;
       for (const c of cells.values()) {
         const m = bend.moved(c.cx - ground.ox, c.cz - ground.oz), d = Math.max(0, Math.hypot(c.cx - ground.ox - x - bend.fx * m, c.cz - ground.oz - z - bend.fz * m) - CELL * 0.45), L = NEAR.findIndex((n) => d < n * more), lv = L < 0 ? 3 : L;
-        if (d > 95 * more) { c.mesh.visible = c.plain.visible = false; continue; }
+        if (d > 95 * more * c.big) { c.mesh.visible = c.plain.visible = false; continue; }
         const g = fetch(c, lv, d), rough = Math.max(2, lv), h = d < 32 * more ? fetch(c, rough, d + 5) : null; if (g) { c.mesh.geometry = g; c.shown = true; } if (h) { c.plain.geometry = h; c.shaded = true; }
         c.mesh.visible = !!c.shown; c.plain.visible = !!c.shaded && d < 30 * more; if (d < 26) c.plain.layers.enable(2); else c.plain.layers.disable(2);
       }

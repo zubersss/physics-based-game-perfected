@@ -7,8 +7,8 @@
 // the map's own metres. The hand-made plot, where a map has one, is in the middle.
 export const TILE = 128, RES = 256, STEP = TILE / RES, HOME = 128, LIGHT = 128, AIR = 32, HEIGHTS = [0.25, 1.6, 4, 8, 14];
 // The trees of the winter country (see woodland.js). Their models are measured in units of `UNIT` metres.
-export const WINTER = ['fir', 'fir2', 'ash', 'oak', 'acer'], UNIT = 2.5;
-const BARE = { ash: 1, oak: 1, acer: 1 };
+export const WINTER = ['fir', 'fir2', 'ash', 'oak', 'acer', 'hero'], UNIT = 2.5, STONES = 13;      // its stones come first in the list of what lies about there, see tools/maps/dress.py
+const BARE = { ash: 1, oak: 1, acer: 1, hero: 1 };
 const BRIDGE = 5, LAID = 0.8, LAKE = 24;                               // plan 5 is the footbridge; worn earth fills the scale up to LAID, and paving the rest of it
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
@@ -30,6 +30,7 @@ export class Atlas {
       return map;
     };
     // Trees that stand where somebody put them, by the 128 m square they are in.
+    if (m.laid) { const P = m.laid, sets = this.laidBins = new Map(); for (let k = 0; k < P.length; k += 7) if (P[k + 6] < STONES) { const key = Math.floor(P[k] / TILE) * 4096 + Math.floor(P[k + 1] / TILE); let c = sets.get(key); if (!c) sets.set(key, c = []); c.push(k); } }
     if (m.planted) { const P = m.planted, sets = this.plantBins = new Map(); for (let k = 0; k < P.length; k += 6) { const key = Math.floor(P[k] / TILE) * 4096 + Math.floor(P[k + 1] / TILE); let c = sets.get(key); if (!c) sets.set(key, c = []); c.push(k); } }
     this.riverBins = bins(m.rivers, 4); this.wayBins = bins(m.ways, 2);
     for (const l of this.lakes ?? []) { const x = l.ring.map((q) => q[0]), z = l.ring.map((q) => q[1]); l.box = [Math.min(...x) - 60, Math.min(...z) - 60, Math.max(...x) + 60, Math.max(...z) + 60]; }
@@ -226,7 +227,9 @@ export class TileMaker {
   }
 
   stones(i, j, E, at, home) {
-    const A = this.atlas, inTown = (x, z) => A.hamlets.some((g) => g.kind && Math.hypot(g.x - x, g.z - z) < g.r + 4), x0 = i * TILE, z0 = j * TILE, out = [], N = A.inset && this.N, add = (r, x, z, m, sink) => (!N || A.into(x, z, N).deep < 0) && out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
+    const A = this.atlas, inTown = (x, z) => A.hamlets.some((g) => g.kind && Math.hypot(g.x - x, g.z - z) < g.r + 4), x0 = i * TILE, z0 = j * TILE, out = [], N = A.inset && this.N, add = (r, x, z, m, sink) => { if (N && (A.into(x, z, N).deep > 0 || (A.bare && Math.hypot(x - A.bare[0], z - A.bare[1]) < 40))) return; const k = Math.floor(r() * 13), cold = A.coldRocks && A.region(x, z, 0) > 0.5; out.push({ kind: cold ? A.coldRocks + k : k, x, z, y: at(x, z) - m * (cold ? sink * 0.5 : sink), scale: cold ? m * 1.25 : m, yaw: r() * 6.283 }); };
+    // The winter country's own, each where its scene or its picture has it.
+    for (const k of this.atlas.laidBins?.get(i * 4096 + j) ?? []) { const P = A.laid, x = P[k], z = P[k + 1]; out.push({ kind: A.coldRocks + P[k + 6], x, z, y: P[k + 2] < -900 ? at(x, z) + P[k + 2] + 999 : P[k + 2], scale: P[k + 4], yaw: P[k + 3] }); }
     if (home) for (const s of A.home.rocks) if (s.x >= x0 && s.x < x0 + TILE && s.z >= z0 && s.z < z0 + TILE) out.push(s);
     const inHome = (x, z) => A.home && Math.abs(x) < 125 && Math.abs(z) < 125;
     const r = chance(i, j, 21);                         // one long draw for the tile
@@ -330,9 +333,10 @@ export class TileMaker {
 // metres. Small stones get plainer shapes sooner, and far pebbles, less than a
 // dot wide by then, are left out.
 export function joinStones(stones, L, rocks, layer, ox, oz) {
-  const wide = (s) => s.scale * 2.4, least = [0, 0, 0.12, 0.24][L], seen = stones.filter((s) => wide(s) > least), parts = (seen.length ? seen : stones.slice(0, 1)).map((s) => { const size = wide(s), lv = Math.min(3, L + (size < 0.2 ? 3 : size < 0.42 ? 2 : size < 0.8 ? 1 : 0)); return { s, ...rocks[s.kind][lv], y: layer[s.kind] }; });
-  const nv = parts.reduce((a, p) => a + p.p.length / 3, 0), ni = parts.reduce((a, p) => a + p.i.length, 0), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, t = 0;
-  for (const { s, p, n, u, i, y } of parts) {
+  const wide = (s) => s.scale * 2.4, least = [0, 0, 0.12, 0.24][L], seen = stones.filter((s) => wide(s) > least), cold = !!rocks[stones[0].kind][0].c, parts = (seen.length ? seen : stones.slice(0, 1)).map((s) => { const size = wide(s), lv = Math.min(3, Math.max(0, L + (size < 0.2 ? 3 : size < 0.42 ? 2 : size < 0.8 ? 1 : size > 4 ? -1 : 0))); return { s, ...rocks[s.kind][lv], y: layer[s.kind] }; });
+  const nv = parts.reduce((a, p) => a + p.p.length / 3, 0), ni = parts.reduce((a, p) => a + p.i.length, 0), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), dye = cold ? new Uint8Array(nv * 4) : null; let v = 0, t = 0;
+  for (const { s, p, n, u, i, y, c } of parts) {
+    if (dye) dye.set(c, v * 4);
     const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw), m = p.length / 3;
     for (let q = 0; q < m; q++) {
       const x = p[q * 3], z = p[q * 3 + 2], a = v + q, nx = n[q * 4], nz = n[q * 4 + 2];
@@ -341,7 +345,7 @@ export function joinStones(stones, L, rocks, layer, ox, oz) {
     }
     uv.set(u, v * 2); for (let q = 0; q < i.length; q++) idx[t + q] = i[q] + v; v += m; t += i.length;
   }
-  return { pos, nor, uv, idx };
+  return { pos, nor, uv, idx, dye };
 }
 
 // Where hills keep the sun off the whole map, one look for each 16 m.

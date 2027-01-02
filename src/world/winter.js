@@ -91,7 +91,7 @@ export class Winter {
   portrait(P, base, seen) {
     const q = this.V.layout.portrait, T = this.V.tex.portrait; if (!q || !T) return null; const a = q.yaw * Math.PI / 180, [ex, ey, ez] = q.eye, v = vec3(P.x.add(lens.origin.x).sub(ex), P.y.sub(ey), P.z.add(lens.origin.y).sub(ez)).toVar(), d = v.x.mul(Math.sin(a)).sub(v.z.mul(Math.cos(a))).toVar(), r = v.x.mul(Math.cos(a)).add(v.z.mul(Math.sin(a))), far = d.max(1);
     const at = vec2(r.div(far).mul(q.f).add(q.at[0]).div(q.size[0]), v.y.div(far).mul(-q.f).add(q.at[1]).div(q.size[1])).toVar(), half = (k) => vec2(at.x, clamp(at.y, 0.004, 0.996).add(k).mul(0.5)), s = texture(T, half(0)).toVar(), like = texture(T, half(1)).rgb.sub(0.5).mul(4).toVar(), inside = at.sub(0.5).abs();
-    return { last: mix(float(0.4), smoothstep(12, 46, v.y).mul(0.85).add(0.28), smoothstep(1100, 900, v.xz.length())), rock: s.r, ice: s.g, like: exp2(mix(vec3(dot(like, vec3(0.3, 0.59, 0.11))).mul(0.35), like, this.u.late)), trust: s.b.mul(seen).mul(smoothstep(60, 90, d)).mul(smoothstep(0.02, 0.14, dot(base, normalize(v)).negate())).mul(select(inside.x.max(inside.y).lessThan(0.499), float(1), float(0))).toVar() };
+    return { last: mix(float(0.4), smoothstep(12, 46, v.y).mul(0.85).add(0.28), smoothstep(1100, 900, v.xz.length())), rock: s.r, ice: s.g, like: exp2(mix(vec3(dot(like, vec3(0.3, 0.59, 0.11))).mul(0.35), like, this.u.late)), trust: s.b.mul(seen).mul(smoothstep(60, 90, d)).mul(smoothstep(-0.12, 0.02, dot(base, normalize(v)).negate())).mul(select(inside.x.max(inside.y).lessThan(0.499), float(1), float(0))).toVar() };
   }
 
   // --- the ground ------------------------------------------------------------------------
