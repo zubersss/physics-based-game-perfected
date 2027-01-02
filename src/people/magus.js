@@ -23,7 +23,7 @@ export class Magus {
     const { pose } = this.me; pose.fresh = true; if (pose.cloth) pose.cloth.fresh = true; pose.x = this.pos.x; pose.y = this.pos.y; pose.z = this.pos.z; pose.yaw = this.face; pose.speed = 0; this.me.first = true; pose.update(0.001, this.ground, this.wind); this.focus.copy(this.pos); this.place(1);
   }
   // The ground under a foot, or the ice that has closed over the water.
-  ground = (x, z) => { const h = this.map.land.height(x, z), P = this.map.powers, ice = P?.frozen.length ? P.footing(x, z) : null, top = P?.cutter?.pieces.length ? P.cutter.top(x, z, this.pos.y + 0.9) : null, g = ice !== null && ice > h ? ice : h; return top !== null && top > g ? top : g; };
+  ground = (x, z) => { const h = this.map.land.height(x, z), P = this.map.powers, ice = P?.physics || P?.frozen.length ? P.footing(x, z) : null, top = P?.cutter?.pieces.length ? P.cutter.top(x, z, this.pos.y + 0.9) : null, g = ice !== null && ice > h ? ice : h; return top !== null && top > g ? top : g; };
   // Up in the air his feet find nothing.
   air = () => this.pos.y;
   // Somewhere else, at once.

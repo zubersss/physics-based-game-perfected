@@ -16,7 +16,7 @@ export class Bodies {
     // The engine's code is only made ready the first time it runs, so it runs once here rather than under the first blow.
     const far = -400, heap = Array.from({ length: 40 }, (_, i) => { const b = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation((i % 4) * 0.4, far + 0.3 + i * 0.16, (i % 3) * 0.4)); this.world.createCollider(i % 5 ? R.ColliderDesc.cuboid(0.3, 0.1, 0.2) : R.ColliderDesc.convexHull(new Float32Array([0, 0, 0, 0.3, 0, 0, 0, 0.3, 0, 0, 0, 0.3])), b); return b; }), pan = this.world.createCollider(R.ColliderDesc.heightfield(4, 4, new Float32Array(25), { x: 20, y: 1, z: 20 }).setTranslation(0, far, 0), this.rock); for (let i = 0; i < 45; i++) this.world.step(); for (const b of heap) this.world.removeRigidBody(b); this.world.removeCollider(pan, false);
   }
-  close() { this.closed = true; this.world?.free(); this.world = null; }
+  close() { this.closed = true; this.stasis?.held.clear(); this.world?.free(); this.world = null; }
   get full() { return this.things.length >= MOST; }
 
   // What stands still: trunks, big stones, houses as far as they still stand; and the ground, which only changes when you walk on.
@@ -32,7 +32,7 @@ export class Bodies {
     for (const c of map.places.cliffs) if (near(c.lx, c.lz, 60)) { const s = map.V.layout.info.cliff[c.kind].size; put(R.ColliderDesc.cuboid(s[0] * c.scale * 0.4, s[2] * c.scale * 0.46, s[1] * c.scale * 0.3).setTranslation(c.lx, c.y + s[2] * c.scale * 0.46, c.lz).setRotation(q.setFromAxisAngle(v.set(0, 1, 0), c.yaw))); }
   }
   // The standing parts of one house, put in afresh.
-  wall(h) { const old = this.homes.get(h); if (old) for (const c of old) if (this.fixed.delete(c)) this.world.removeCollider(c, false); const list = []; this.homes.set(h, list); this.house?.(h, (at, half, turn) => { const c = this.world.createCollider(R.ColliderDesc.cuboid(...half).setTranslation(...at).setRotation(turn).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); list.push(c); return c; }); }
+  wall(h) { const old = this.homes.get(h); if (old) for (const c of old) if (this.fixed.delete(c)) this.world.removeCollider(c, false); const list = []; this.homes.set(h, list); this.house?.(h, (at, half, turn) => { const c = this.world.createCollider(R.ColliderDesc.cuboid(...half).setTranslation(...at).setRotation(turn).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); list.push(c); this.impacts?.wall(c, h); return c; }); }
   // All of it laid out before play begins.
   // The engine makes parts of itself ready only when they are first needed, so
   // it is taken through what play will ask: moving house, and something falling.
@@ -42,7 +42,7 @@ export class Bodies {
     for (let i = 0; i < 4; i++) { this.settle(x, z); for (let k = 0; k < 3; k++) world.step(); }      // and laid anew on the spot, as after something has changed
   }
   // One trunk, as high as it still stands; and what is left of it once it has been cut.
-  post(p) { const s = p.t.scale, h = p.cut ? p.cut[1] * s * 0.5 : 2.2 * s, r = p.t.kind === 'spread' ? 0.85 * s : 0.09 * s, c = this.world.createCollider(R.ColliderDesc.cylinder(h, r).setTranslation(p.x, p.y + h, p.z).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); this.posts.set(p, c); }
+  post(p) { const s = p.t.scale, h = p.cut ? p.cut[1] * s * 0.5 : 2.2 * s, r = p.t.kind === 'spread' ? 0.85 * s : 0.09 * s, c = this.world.createCollider(R.ColliderDesc.cylinder(h, r).setTranslation(p.x, p.y + h, p.z).setFriction(0.8).setCollisionGroups(STILL), this.rock); this.fixed.add(c); this.posts.set(p, c); this.impacts?.post(c, p); }
   trunk(p) { if (!this.world) return; const c = this.posts.get(p); if (c) { this.unfix(c); this.posts.delete(p); } if (!p.hidden && this.floor && Math.abs(p.x - this.x) < 40 && Math.abs(p.z - this.z) < 40) this.post(p); }
   // One standing piece has gone; the rest stays as it is.
   unfix(c) { if (this.fixed.delete(c)) this.world.removeCollider(c, true); }
@@ -61,11 +61,21 @@ export class Bodies {
     for (const s of shapes) { const d = s.box ? R.ColliderDesc.cuboid(...s.box) : s.ball ? R.ColliderDesc.ball(s.ball) : s.rod ? R.ColliderDesc.capsule(s.rod[0], s.rod[1]) : R.ColliderDesc.convexHull(s.hull); if (!d) continue; if (s.at) d.setTranslation(...s.at); if (s.q) d.setRotation(s.q); this.world.createCollider(d.setDensity(density * (s.dense ?? 1)).setFriction(friction).setRestitution(bounce).setCollisionGroups(soft ? SOFT : HARD), body); }
     const t = { body, x, y, z, q: new Quaternion().copy(turn ?? { x: 0, y: 0, z: 0, w: 1 }), vx, vy, vz, pace: 1, heavy: 1, still: 0, age: 0, hits: 0, mass: body.mass(), size: 0.5, ...more }; this.things.push(t); return t;
   }
-  remove(t) { const i = this.things.indexOf(t); if (i < 0) return; this.things.splice(i, 1); this.world.removeRigidBody(t.body); t.body = null; }
+  remove(t) { const i = this.things.indexOf(t); if (i < 0) return; this.things.splice(i, 1); this.stasis?.held.delete(t); this.world.removeRigidBody(t.body); t.body = null; }
+  // Some spells run before the physics step. Capture the first one too.
+  suspended(t, pace = this.fields.pace(t.x, t.z)) {
+    return this.stasis.sync(t, pace, this.map.powers, R.RigidBodyType.Fixed);
+  }
   // A sudden change of speed.
-  kick(t, vx, vy, vz, spin = 0) { const b = t.body, l = b.linvel(), a = b.angvel(), k = t.pace, r = () => (Math.random() - 0.5) * spin * k; b.setLinvel({ x: l.x + vx * k, y: l.y + vy * k, z: l.z + vz * k }, true); if (spin) b.setAngvel({ x: a.x + r(), y: a.y + r(), z: a.z + r() }, true); t.still = 0; }
+  kick(t, vx, vy, vz, spin = 0) {
+    const held = this.stasis && this.suspended(t);
+    if (held) { t.still = 0; return held.kick(vx, vy, vz, spin); }
+    const b = t.body, l = b.linvel(), a = b.angvel(), k = t.pace, r = () => (Math.random() - 0.5) * spin * k; b.setLinvel({ x: l.x + vx * k, y: l.y + vy * k, z: l.z + vz * k }, true); if (spin) b.setAngvel({ x: a.x + r(), y: a.y + r(), z: a.z + r() }, true); t.still = 0; }
   // Draws a thing toward a speed; `k` from 0 to 1 is how firmly.
-  steer(t, vx, vy, vz, k, calm = 0) { const b = t.body, l = b.linvel(), p = t.pace; b.setLinvel({ x: l.x + (vx * p - l.x) * k, y: l.y + (vy * p - l.y) * k, z: l.z + (vz * p - l.z) * k }, true); if (calm) { const a = b.angvel(); b.setAngvel({ x: a.x * (1 - calm), y: a.y * (1 - calm), z: a.z * (1 - calm) }, true); } t.still = 0; }
+  steer(t, vx, vy, vz, k, calm = 0) {
+    const held = this.stasis && this.suspended(t);
+    if (held) { t.still = 0; return held.steer(vx, vy, vz, k, calm); }
+    const b = t.body, l = b.linvel(), p = t.pace; b.setLinvel({ x: l.x + (vx * p - l.x) * k, y: l.y + (vy * p - l.y) * k, z: l.z + (vz * p - l.z) * k }, true); if (calm) { const a = b.angvel(); b.setAngvel({ x: a.x * (1 - calm), y: a.y * (1 - calm), z: a.z * (1 - calm) }, true); } t.still = 0; }
   move(t, x, y, z) { t.body.setTranslation({ x, y, z }, true); t.x = x; t.y = y; t.z = z; }
 
   update(dt, me) {
@@ -76,13 +86,16 @@ export class Bodies {
     this.map.powers?.cutter?.solid(this, me);
     // Where time runs slowly a thing keeps its path and only takes longer over it.
     for (const t of things) {
-      const k = this.fields.pace(t.x, t.z), w = this.fields.weight(t.x, t.z, t.y) * (t.lift ?? 1); if (k !== t.pace) { const f = k / t.pace, l = t.body.linvel(), a = t.body.angvel(); t.body.setLinvel({ x: l.x * f, y: l.y * f, z: l.z * f }, true); t.body.setAngvel({ x: a.x * f, y: a.y * f, z: a.z * f }, true); t.pace = k; t.body.wakeUp(); } const g = w * k * k; if (g !== t.heavy) { t.body.setGravityScale(g, true); t.heavy = g; t.body.wakeUp(); } else if (g < 0.5) t.body.wakeUp();      // hanging in the air is not lying still
+      const k = this.fields.pace(t.x, t.z);
+      if (this.stasis && this.suspended(t, k)) continue;
+      const w = this.fields.weight(t.x, t.z, t.y) * (t.lift ?? 1); if (k !== t.pace) { const f = k / t.pace, l = t.body.linvel(), a = t.body.angvel(); t.body.setLinvel({ x: l.x * f, y: l.y * f, z: l.z * f }, true); t.body.setAngvel({ x: a.x * f, y: a.y * f, z: a.z * f }, true); t.pace = k; t.body.wakeUp(); } const g = w * k * k; if (g !== t.heavy) { t.body.setGravityScale(g, true); t.heavy = g; t.body.wakeUp(); } else if (g < 0.5) t.body.wakeUp();      // hanging in the air is not lying still
       // Water bears wood up and slows everything.
       const s = this.map.stream.surface(t.x, t.z); if (s !== null && t.y < s + 0.1) { const l = t.body.linvel(), deep = Math.min(1, (s + 0.1 - t.y) / Math.max(0.2, t.size)), f = this.map.stream.current(t.x, t.z); if (!t.wet && l.y < -1.5) { const p = Math.min(4, t.size * 3); this.map.stream.drop(t.x, t.z, 0.5 + t.size, -2.2, 0.9); this.map.splash?.(t.x, s, t.z, p); } t.wet = true; const up = t.floats ? 19 : 5; t.body.setLinvel({ x: l.x + (f[0] - l.x) * deep * 0.08, y: l.y * (1 - deep * 0.12) + up * deep * dt, z: l.z + (f[1] - l.z) * deep * 0.08 }, true); } else t.wet = false;
     }
-    this.left = Math.min(0.05, this.left + dt); const crowd = things.length > 30, h = crowd ? 1 / 30 : 1 / 60; world.timestep = h; while (this.left >= h * 0.98) { world.step(); this.left -= h; }
+    this.left = Math.min(0.05, this.left + dt); const crowd = things.length > 30, h = crowd ? 1 / 30 : 1 / 60; world.timestep = h; while (this.left >= h * 0.98) { world.step(); this.impacts?.collect(h); this.left -= h; }
     this.awake = 0;
     for (const t of things) {
+      if (this.stasis?.held.has(t)) continue;
       t.age += dt; if (t.body.isSleeping()) { t.still += dt; t.moved = false; continue; } this.awake++; t.moved = true; const p = t.body.translation(), r = t.body.rotation(), l = t.body.linvel(), k = 1 / t.pace, dv = Math.hypot(l.x * k - t.vx, l.y * k - t.vy + 9.81 * t.heavy * k * k * dt, l.z * k - t.vz); t.x = p.x; t.y = p.y; t.z = p.z; t.q.set(r.x, r.y, r.z, r.w); if (dv > 1.3 && t.age > 0.07) t.hit?.(dv, l); t.vx = l.x * k; t.vy = l.y * k; t.vz = l.z * k; const fast = Math.hypot(l.x, l.y, l.z); t.still = fast < 0.08 ? t.still + dt : 0;
       // Past the edge of the ground the engine knows, or once pressed through it, it comes to rest on the real ground.
       const g = this.map.ground.height(p.x, p.z), off = Math.max(Math.abs(p.x - this.x), Math.abs(p.z - this.z)) > SPAN / 2 - 1; if (p.y < (off ? g + t.size * 0.6 : g - 1)) { this.move(t, p.x, g + t.size * (off ? 0.6 : 1), p.z); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); if (off) { t.body.setAngvel({ x: 0, y: 0, z: 0 }, true); t.body.sleep(); } }

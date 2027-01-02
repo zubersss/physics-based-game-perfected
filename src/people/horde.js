@@ -29,7 +29,7 @@ export class Horde {
   drowsy(b) { return (1 - this.night) * (1 - this.map.land.pall(b.x, b.z)) * 0.999; }
   say(b, what) { this.voices.dead(b, what, b.near, this.seen(b), this.night > 0.4 || this.pall > 0.5); }
   seen(b) { return this.map.frustum.intersectsSphere(b.it.ball); }
-  iced(b) { return this.map.powers.frozen.some((f) => f.live && len(f.x - b.x, f.z - b.z) < f.r * 0.92); }
+  iced(b) { return !this.map.powers.physics?.thawed(b.x, b.z) && this.map.powers.frozen.some((f) => f.live && len(f.x - b.x, f.z - b.z) < f.r * 0.92); }
   // Nothing between two places that one could not see past.
   clear(x0, y0, z0, x1, y1, z1, solids = this.map.solids) { const d = len(x1 - x0, z1 - z0), n = Math.ceil(d / 0.5), { land } = this.map; for (let i = 1; i < n; i++) { const k = i / n, x = x0 + (x1 - x0) * k, y = y0 + (y1 - y0) * k, z = z0 + (z1 - z0) * k; if (land.height(x, z) > y || solids.hit(x, y, z, 0.02)) return false; } return true; }
   sees(b, T) { const d = b.d; if (d > 12 - 3 * this.night) return false; const a = Math.abs(Math.atan2(Math.sin(Math.atan2(T.x - b.x, T.z - b.z) - b.yaw), Math.cos(Math.atan2(T.x - b.x, T.z - b.z) - b.yaw))); if (a > 0.95 && d > 2) return false; if (b.looked > this.t) return b.saw; b.looked = this.t + 0.25; return b.saw = this.clear(b.x, b.y + 1.5, b.z, T.x, T.y + 1.3, T.z, this.solid(b)); }

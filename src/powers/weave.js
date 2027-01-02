@@ -62,6 +62,7 @@ export const weave = {
   // --- lightning in water ------------------------------------------------------------------
   // It runs along the stream both ways, and through whoever stands in it.
   course(x, z, power = 1) {
+    if (this.physics) return this.physics.charge.strike(x, z, power);
     const { map, show, stage } = this, y = this.wet(x, z); if (y === null) return; if ((this.coursed ?? 0) > this.t) return; this.coursed = this.t + 0.5; const at = { x, z }, had = new Set(), far = 9 + 8 * power;
     // Points on the water, the nearest first, along the way it lies.
     const run = map.water.reaches.map(([px, py, pz, w]) => ({ x: px, y: py + 0.07, z: pz, w, d: Math.hypot(px - x, pz - z) })).filter((q) => q.d < far).sort((a, b) => a.d - b.d); if (!run.length) return; stage.sound?.crackle('fire', 1.4, at); let next = 0;

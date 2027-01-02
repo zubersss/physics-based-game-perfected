@@ -38,6 +38,7 @@ export const blade = {
   cleave(L, held = 0) {
     const B = this.edge; if (!this.cutter || this.t < B.next) return null; B.next = this.t + AGAIN; B.made = L; B.cuts++; const was = this.on, { camera } = this.stage; this.act(SLASH); if (was) this.calm = Math.max(this.calm, 0.5); camera.updateMatrixWorld();
     const dir = (x, y) => new Vector3(x * 2 - 1, 1 - y * 2, 0.5).unproject(camera).sub(camera.position).normalize(), hit = this.cutter.strike(dir(L.x0, L.y0), dir(L.x1, L.y1), clamp((this.size(held) - 20) / 90, 0, 3)); this.stage.shear?.(L); this.stage.sound?.shake(14);
+    this.physics?.cut(hit);
     const { x, y, z } = this.palmAt, g = this.map.ground; for (let i = 0; i < 10; i++) this.cutter.threads.spark({ x: x + g.ox + rnd(0.3), y: y + rnd(0.3), z: z + g.oz + rnd(0.3) }, { x: rnd(1), y: Math.random() * 2, z: rnd(1) }, 0.7, 0.4); return hit;
   },
 };
