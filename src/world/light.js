@@ -111,6 +111,8 @@ const farShade = (corner = false) => {
 let drift = null;
 const drifting = () => { const w = positionWorld.xz.mul(0.7); return vec2(sin(w.x.add(sway.x)).add(sin(w.y.mul(1.7).sub(sway.x.mul(1.3)))), sin(w.y.add(sway.x.mul(0.8))).add(sin(w.x.mul(1.9).add(sway.x.mul(1.6))))).mul(sway.y); };
 const hillShade = () => texture(air.hills, onMap(positionWorld)).level(0).r;
+// How much of the sun gets down to a place, for what does not stand in the live shadows: hills and woods only.
+export const sunThrough = (P) => texture(air.hills, onMap(P)).level(0).r.mul(mix(float(1), texture(air.slope, onWindow(P)).level(0).b, inReach(P)));
 
 export const skyStep = uniform(0);                    // a sharper sky has this many levels more than the first one
 export const skyAt = (sheet, dir, level = null) => {

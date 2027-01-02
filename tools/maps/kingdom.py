@@ -63,9 +63,9 @@ for name, top, a, b in (('Lake outlet', MERE, 3.0, 4.2), ('Mill outlet', POND - 
 # The stream of the autumn patch comes from a spring in the south and goes on to the head of the Greycut spring, so it is one water.
 own = aut.rivers[0]; k = np.flatnonzero((own[:, 0] > aut.lo - 90) & (own[:, 0] < aut.hi + 90) & (own[:, 1] > aut.lo - 90) & (own[:, 1] < aut.hi + 90)); beck = own[k[0]:k[-1] + 1].copy(); beck[:, 0] += aut.DX; beck[:, 1] += aut.DZ; beck[:, 3] += aut.UP
 head = river(np.vstack([line([[150, 451], [146, 441], [141, 431]]), beck[0, :2]]), beck[0, 3] + 2.4, beck[0, 3], 1.6, beck[0, 2]); end, at = join(W['Greycut spring']); tail = river(np.vstack([beck[-1, :2], line([[161, 314], [176, 297], [186, 276], [214, 262], [238, 236], [272, 205], [312, 172], [346, 168], [367, 184]]), W['Greycut spring'], at]), beck[-1, 3], end, beck[-1, 2], 3.6); rivers.append(np.vstack([head[:-1], beck, tail[1:]]))
-# The river of The Overlook: what lies inside the scene is drawn by its own water. Here are its way in and its way out to the Vey.
+# The river of The Overlook: its way in and its way out to the Vey. Inside the scene the land is that game's own, so what runs there is only joined in at the end.
 def mouth(x, z): return np.array([float(v) for v in look.out(x, z)])
-LEVEL = look.UP; up, down = mouth(176, -27), mouth(-150, 176); rivers.append(river(np.vstack([line([[411, 711], [423, 715], [436, 721], [446, 728]]), up]), LEVEL + 1.2, LEVEL, 2.2, 8.0)); end, at = join([line([[647, 826]])[0]]); rivers.append(river(np.vstack([down, line([[480, 785], [505, 791], [538, 797], [572, 808], [610, 820]]), at]), LEVEL, end, 8.0, 5.0))
+LEVEL = look.UP; up, down = mouth(176, -27), mouth(-150, 176); rivers.append(river(np.vstack([line([[500, 736], [490, 737.4], [479, 736.8], [468, 734.4], [460, 733.2], [455, 733.6]]), up]), LEVEL + 1.2, LEVEL, 2.2, 8.0)); end, at = join([line([[647, 826]])[0]]); rivers.append(river(np.vstack([down, line([[480, 785], [505, 791], [538, 797], [572, 808], [610, 820]]), at]), LEVEL, end, 8.0, 5.0))
 say('water:', [(len(r), r[0, 3].round(1), r[-1, 3].round(1)) for r in rivers])
 lakes = [dict(ring=line(s['ring']), level=l) for s, l in zip(PLAN['stillWater'], (MERE, POND))]
 
@@ -93,7 +93,11 @@ field = np.zeros((N, N))
 for q in PLAN['fieldParcels']: field = np.maximum(field, inside(q, PX, PY).astype(float))
 town = np.zeros((N, N)); TOWNS = {'Rookhold': 640, 'Bellwick': 230, 'Barleycross': 250, 'Greycut': 200, 'Cinderwood': 270, 'Reedbank': 150, 'Sheepfold': 130}
 for n, r in TOWNS.items(): x, y = PLAN['anchors'][n]; town = np.maximum(town, smooth(r * 1.5, r * 0.8, np.hypot(X - wx(x), Z - wz(y))))
-roads = [dict(id=r['id'], kind=r['kind'], line=evenly(line(r['points']), 8.0)) for r in PLAN['roads']]; road = np.full((N, N), 1e9)
+# Inside The Overlook the plan's lines only say where its roads are bound (see planOverrides). The way north keeps to the level floor of that valley,
+# west of its river all the way, so he leaves it dry-shod, and meets the plan's road again where it turns for Bellwick.
+NORTH = np.column_stack(look.out(*np.array([(-109.0, 4.2), (-93, 14), (-70, 17), (-57, 5), (-11, 2), (39, -6), (89, -21), (139, -31), (168, -40), (186, -44)]).T)); NORTH = np.vstack([NORTH, line([[450.6, 731.6], [454, 729]])])
+def course(r): p = r['points']; L = line(p); k = [i for i, (x, y) in enumerate(p) if 727.5 < y <= 771 and 440 < x < 462]; return L if r['id'] not in ('Kingsway', 'Chapel') else np.vstack([L[:k[0]], NORTH, L[k[-1] + 1:]])
+roads = [dict(id=r['id'], kind=r['kind'], line=evenly(course(r), 8.0)) for r in PLAN['roads']]; road = np.full((N, N), 1e9)
 for r in roads: road = np.minimum(road, near_line(np.column_stack([r['line'], r['line'][:, 0] * 0]), 200)[0])
 calm = np.maximum.reduce([smooth(160, 20, shore), town, blur(field, 3) * 0.85, smooth(130, 20, road) * 0.72]); wild = blur(forest, 9); high = smooth(70, 150, base)
 hills = (ridged(X + 90 * noise(X, Z, 700, 3), Z + 90 * noise(X, Z, 700, 4), 620, 5, 11) - 0.56) * (34 + 74 * high) * (0.35 + 0.65 * wild) + fbm(X, Z, 420, 4, 21) * (7 + 9 * wild) + fbm(X, Z, 90, 3, 25) * (1.2 + 2.2 * wild)
@@ -127,6 +131,7 @@ biomes = (np.clip(np.stack([soft['winter'], soft['pall']], -1), 0, 1) * 255).ast
 # --- write ---------------------------------------------------------------------------------------
 lo, hi = float(np.floor(min(land.min(), 0)) - 1), float(np.ceil(land.max()) + 1); walkways = [r for r in roads if r['kind'] != 'lane']
 parts = dict(cover=(cover8, 4), biomes=(biomes, 2), shore=((np.clip(-lake, -32, 31.7) * 4 + 128).astype(np.uint8), 1)); heights = dict(top=(land, lo, hi))
+own = __import__('beck').course(folder, (174, -27), (-150, 174)); rivers[-2:] = [np.vstack([rivers[-2][:-1], np.column_stack([*look.out(own[:, 0], own[:, 1]), own[:, 2], np.full(len(own), LEVEL)])[1:-1], rivers[-1][1:]])]; say('The Overlook\'s river is one water,', len(rivers[-1]), 'points')
 for i, r in enumerate(rivers): parts[f'river{i}'] = (r.astype(np.float32), 4)
 lines = [r['line'] for r in walkways] + trails
 for i, r in enumerate(lines): parts[f'way{i}'] = (np.asarray(r)[:, :2].astype(np.float32), 2)

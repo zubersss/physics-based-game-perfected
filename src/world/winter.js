@@ -10,6 +10,8 @@ import {
   Fn, If, uniform, uniformArray, vec2, vec3, vec4, float, int, uv, texture, mix, max, min, abs, dot, pow, cross, normalize, smoothstep, clamp, sqrt, sin, cos, asin, acos, atan, exp, exp2, select, cameraPosition, dFdx, dFdy, sRGBTransferEOTF,
 } from 'three/tsl';
 import { lens, keen } from './light.js';
+import { ripples, runOf } from './icewater.js';
+import { unpack } from './load.js';
 
 // The hours, as The Overlook has them: its evening and its night.
 const DAY = { ambient: [0.79, 0.905, 1.09], fill: 0, tint: [0.40, 0.60, 0.92], glow: 0.45, haze: 0.00062, far: 2.2, veil: 0.045, shadow: [0.190, 0.172, 0.236], light: [1.0, 0.99, 0.97], sat: 1.18, contrast: 1.2, bloom: 0.07, calm: 0, mist: [0.72, 0.77, 0.84], vignette: 0.20, up: [0.388, 0.427, 0.491], down: [0.916, 0.773, 0.631] };
@@ -33,7 +35,7 @@ export class Winter {
       for (let j = Math.floor(h * 0.16); j < h * 0.46; j += 4) for (let i = 0; i < w; i += 8) { const o = (j * w + i) * 4, a = i / w * Math.PI * 2, x = Math.sin(a), z = -Math.cos(a), k = size[s[o + 3]]; n0++; for (let c = 0; c < 3; c++) { const v = Math.min(s[o + c] * k, 0.5); low[0][c] += v; low[1][c] += v * x * 2; low[2][c] += v * z * 2; } }
       const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return { info, t, low: low.map((v) => v.map((x) => x / n0)) };
     };
-    return new Winter(stage, V, await Promise.all(['sunset', 'night'].map(sky)));
+    const [skies, run] = await Promise.all([Promise.all(['sunset', 'night'].map(sky)), unpack(`${dir}land/flow.bin`)]), it = new Winter(stage, V, skies); it.water = { wave: ripples(), flow: runOf(new Uint8Array(run)), blow: uniform(new THREE.Vector2()) }; return it;
   }
   constructor(stage, V, skies) {
     this.stage = stage; this.V = V; this.skies = skies; const { at, turn: T, home, up } = V.layout.inset, [a] = skies, three = (v) => uniform(new THREE.Vector3(...v)), S = a.t.image;
@@ -173,5 +175,5 @@ export class Winter {
     // The baked light says how open a place is; here that openness is given this country's light.
     for (const [k, list] of [['ground', [up]], ['air', [up]]]) { const T = tables[k].array, lum = (v) => v.x * 0.3 + v.y * 0.59 + v.z * 0.11, L = T.map(lum), open = L[0] + L.slice(1).reduce((s, v, i) => s + v * fit[k][i], 0) || 1; T.forEach((v, i) => { const own = L[i] / open; v.set(...[v.x, v.y, v.z].map((x, c) => x + (own * list[0][c] - x) * w), 0); }); }
   }
-  close() { this.rt.dispose(); for (const s of this.skies) s.t.dispose(); }
+  close() { this.rt.dispose(); this.water?.wave.dispose(); this.water?.flow.dispose(); for (const s of this.skies) s.t.dispose(); }
 }

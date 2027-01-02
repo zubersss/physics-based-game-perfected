@@ -72,7 +72,7 @@ export class Bits {
   // The trees and the reaches of water that leaves come from, a few of each, near the player.
   pick(trees, river) {
     let n = 0; for (const p of [...trees].filter((p) => p.picture && !p.gone && p.bare < 0.6 && p.t.tone === undefined).sort(() => 0.5 - Math.random()).slice(0, CROWNS)) this.crowns.list[n++].set(p.x, p.y, p.z, p.t.scale * (p.t.kind === 'spread' ? 21 : 4.6)); this.nCrown.value = n;
-    n = 0; for (const r of river.slice(0, 16)) this.reach.list[n++].set(...r); this.nReach.value = n;
+    n = 0; for (const r of river.filter((r) => !this.cold || this.cold(r[0], r[2]) < 0.4).slice(0, 16)) this.reach.list[n++].set(...r); this.nReach.value = n;
   }
   update(dt) {
     this.frame.value = (this.frame.value + 1) % 65521; const run = [];

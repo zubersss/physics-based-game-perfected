@@ -3,14 +3,15 @@
 // your side is a real mirror; those farther off reflect the sky and the woods
 // as a whole.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, reflector, texture, positionWorld, positionGeometry, cameraPosition, vec2, vec3, vec4, float, normalize, dot, clamp, pow, mix, exp, max, smoothstep, uniform, screenUV, length, abs, varying } from 'three/tsl';
-import { hazeNode, groundHeight, skyAt, shaped, lens, day, marksAt } from './light.js';
+import { Fn, If, attribute, reflector, texture, positionWorld, positionGeometry, cameraPosition, vec2, vec3, vec4, float, normalize, dot, clamp, pow, mix, exp, max, smoothstep, uniform, screenUV, length, abs, varying } from 'three/tsl';
+import { hazeNode, groundHeight, skyAt, shaped, lens, day, marksAt, onMap } from './light.js';
+import { coldWater } from './icewater.js';
 
 const churnless = (n) => smoothstep(0.42, 0.72, n);          // only some ripples catch the light
 const CLOSE = 120;                                          // metres of stream drawn with a real mirror
 
 export function buildWater(stage, V, ground, wind, stream) {
-  const { time } = wind, level = uniform(0), P = positionWorld;
+  const { time } = wind, level = uniform(0), P = positionWorld, { country } = V;
   const mirror = reflector({ resolutionScale: 0.4, bounces: false });
   mirror.target.rotateX(-Math.PI / 2); stage.scene.add(mirror.target);
   mirror.reflector.getVirtualCamera(stage.camera).layers.set(2);          // the mirror sees only what is marked for it
@@ -19,7 +20,7 @@ export function buildWater(stage, V, ground, wind, stream) {
     const m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = true; m.side = THREE.DoubleSide; m.premultipliedAlpha = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
     m.lights = false; m.fog = false; m.colorNode = vec4(0, 0, 0, 1);
     const fall = varying(attribute('fall', 'float')), span = varying(attribute('span', 'vec2')), raised = varying(smoothstep(lens.reach.sub(30), lens.reach.add(10), length(positionGeometry.xz.sub(lens.eye.xz))));
-    m.outputNode = Fn(() => {
+    const warm = Fn(() => {
       // The live square of water around the player: waves, currents and foam.
       const off = P.xz.sub(lens.eye.xz).abs(), live = real ? smoothstep(29, 24, max(off.x, off.y)).toVar() : float(0);
       const drift = real ? mix(vec2(0.05, 0.22), stream.flowAt(P.xz).xy, live).toVar() : vec2(0.05, 0.22);
@@ -60,6 +61,16 @@ export function buildWater(stage, V, ground, wind, stream) {
       // drawn in here: ragged, and wet mud where it thins out.
       const rag = texture(V.tex.ripples, P.xz.mul(0.037)).z.mul(1.5).add(texture(V.tex.ripples, P.xz.mul(0.0093)).z.mul(2.2)), inside = span.y.sub(abs(span.x)).sub(rag.mul(0.9)).sub(0.4), shore = mix(smoothstep(0.05, -0.03, bed), smoothstep(0, 0.7, inside), raised), wet = shore.mul(mix(1, smoothstep(0.2, 1.7, inside).mul(0.45).add(0.55), raised));
       return vec4(mix(mix(mix(shine.mul(fresnel).add(body).mul(wet).add(day.sun.mul(glint)), lit.mul(churn.mul(churn).mul(1.2).add(0.55)), foam), sheet, ice), air.rgb.mul(cover), air.a).mul(shore), cover.mul(shore));
+    });
+    // In the winter country the water is The Overlook's own. Over the border the one goes over into the other.
+    const cold = country && (() => {
+      const off = P.xz.sub(lens.eye.xz).abs(), live = real ? smoothstep(29, 24, max(off.x, off.y)).toVar() : float(0), wave = real ? stream.waves.at(P.xz).toVar() : null, dx = stream.waves.cell;
+      const slope = real ? vec2(wave.x.sub(stream.waves.at(P.xz.add(vec2(dx, 0))).x), wave.x.sub(stream.waves.at(P.xz.add(vec2(0, dx))).x)).div(dx).clamp(-1.4, 1.4).mul(live).toVar() : null, drift = real ? mix(vec2(0.05, 0.22), stream.flowAt(P.xz).xy, live).toVar() : vec2(0.05, 0.22);
+      return coldWater(country, { time, real, span, fall: max(fall, 0), frozen: smoothstep(-0.3, -0.9, fall), drift, slope, foam: real ? wave.z.mul(live) : null, wind: wind.speed, raised, mirror: (at) => mirror.sample(at).rgb, holds: smoothstep(0.30, 0.05, abs(P.y.sub(level))) });
+    });
+    m.outputNode = !country ? warm() : Fn(() => {
+      const w = smoothstep(0.30, 0.70, texture(ground.maps.lie, onMap(P)).level(0).b).toVar(), out = vec4(0).toVar();
+      If(w.lessThan(0.995), () => { out.assign(warm()); }); If(w.greaterThan(0.005), () => { out.assign(mix(out, cold(), w)); }); return out;
     })();
     // Past the fine ground the coarse one stands a little higher, so the far
     // water is raised to stay in sight.
@@ -92,7 +103,7 @@ export function buildWater(stage, V, ground, wind, stream) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('fall', new THREE.Float32BufferAttribute(fall, 1)); g.setAttribute('span', new THREE.Float32BufferAttribute(spans, 2)); g.setAttribute('home', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx);
     return { nearest, at, reaches, falls };
   }, this_ = { end: -1 };
-  let bx = 1e9, bz = 0, distance = 1e9; const box = new THREE.Vector3();
+  let bx = 1e9, bz = 0, distance = 1e9, then = 0; const box = new THREE.Vector3();
   return {
     fit(now) { mirror.reflector.resolutionScale = now.mirror; },                // the reflection sharpens with the picture
     mesh: near, far, mirror, level, reaches: [], falls: [], get distance() { return distance; },
@@ -103,6 +114,7 @@ export function buildWater(stage, V, ground, wind, stream) {
     },
     // The mirror is a second look at the scene, so it is drawn only when near water is in view.
     show(camera, frustum) {
+      if (country) { const t = time.value, dt = Math.min(0.1, Math.max(0, t - then)), D = wind.dir.value, { blow } = country.water, v = wind.speed.value, [a, , b] = country.inTurn([D.x, 0, D.y]); then = t; blow.value.x += a * v * dt; blow.value.y += b * v * dt; }
       if (!near.geometry.index) { near.visible = false; return; } const p = near.geometry.getAttribute('position'); let seen = false;
       for (let i = 0; i < p.count && !seen; i += 11) { box.fromBufferAttribute(p, i); seen = frustum.containsPoint(box) || box.distanceToSquared(camera.position) < 100; }
       near.visible = seen;

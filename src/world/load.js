@@ -10,7 +10,7 @@ const SHEETS = {
 };
 const KINDS = { f32: Float32Array, u32: Uint32Array, u16: Uint16Array, i8: Int8Array, u8: Uint8Array, f16: Uint16Array };
 
-async function unpack(url) {
+export async function unpack(url) {
   const raw = new Uint8Array(await (await fetch(url)).arrayBuffer());
   if (raw[0] !== 0x1f || raw[1] !== 0x8b) return raw.buffer;          // the server already unpacked it
   return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
