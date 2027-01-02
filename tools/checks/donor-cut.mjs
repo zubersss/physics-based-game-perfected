@@ -4,6 +4,8 @@
 // is written to. One file it asks for is handed over with a seed that can be
 // set, so that a run can be repeated.
 //   node tools/checks/donor-cut.mjs <folder of phsyicsbased> [out folder] [phone]
+//   ONLY=tilt,level   only these strokes
+//   PICS=0,3,15,45    a picture as well so many thirtieths of a second after the stroke, from where it was made
 import { createRequire } from 'node:module';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -42,18 +44,19 @@ const open = async () => {
 };
 
 // What is done in the donor's page: stand off, draw the line, and write down every step.
-const stroke = async ([x0, z0], s) => {
+const stroke = async ([x0, z0], s, pics) => {
   const g = window.game, P = g.player, T = g.terrain, B = g.blade, K = B.peaks, V = (x, y, z) => P.p.clone().set(x, y, z), step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) g.update(dt); };
   const { ST } = await import('./src/world/stage.js'), { EN, EC } = await import('./src/world/earth.js'), { CELL, EDGE, N } = await import('./src/world/terrain.js');
   P.teleport(V(x0, 60, z0 + 100), 0); g.travel(true); step(10);
   let x = x0, z = z0, h = -99; for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) { const y = T.height(x0 + i * 1.5, z0 + j * 1.5); if (y > h) { h = y; x = x0 + i * 1.5; z = z0 + j * 1.5; } }
   const pz = z + s.off, foot = T.height(x, pz), y = foot + (h - foot) * s.part; P.soaring = true; P.teleport(V(x, y, pz), 0); P.cy = P.yaw = Math.PI; P.cp = 0; g.travel(true); step(16);
   const c = g.R.cam, o = V(x, y + 2, pz); c.position.copy(o); c.lookAt(x, y, z); c.updateMatrixWorld(true);
+  const snap = (i) => { const fov = c.fov; c.position.copy(o); c.up.set(0, 1, 0); c.fov = R.fov; c.lookAt(x, y, z); c.updateProjectionMatrix(); c.updateMatrixWorld(true); g.render(); R.pics.push([i, g.R.gl.domElement.toDataURL('image/png')]); c.fov = fov; c.updateProjectionMatrix(); };
   const a = c.aspect, r = s.deg * Math.PI / 180, at = (u, v) => V(u * 2 - 1, 1 - v * 2, 0.5).unproject(c).sub(o).normalize(), e0 = at(0.5 - Math.cos(r) * 0.42, 0.5 + Math.sin(r) * 0.42 * a), e1 = at(0.5 + Math.cos(r) * 0.42, 0.5 - Math.sin(r) * 0.42 * a), n = K.list.length, before = T.h.slice();
   // the stroke, and then each thirtieth of a second of what follows
-  globalThis.__seed(99); const t0 = g.clock.t, q = B.strike(o, e0, e1, s.k, s.near), R = { stroke: s, eye: o.toArray(), a: e0.toArray(), b: e1.toArray(), summit: [x, z, h], foot, n: q.n.toArray(), d: q.d, land: q.land.map((r) => [r.i, r.t, r.p.x, r.p.y, r.p.z]), sky: q.sky.length, mobile: !!g.mobile, pieces: [], path: [], hillPath: [], slow: 0 };
+  globalThis.__seed(99); const t0 = g.clock.t, q = B.strike(o, e0, e1, s.k, s.near), R = { stroke: s, eye: o.toArray(), a: e0.toArray(), b: e1.toArray(), summit: [x, z, h], foot, n: q.n.toArray(), d: q.d, land: q.land.map((r) => [r.i, r.t, r.p.x, r.p.y, r.p.z]), sky: q.sky.length, mobile: !!g.mobile, pieces: [], path: [], hillPath: [], slow: 0, pics: [], fov: c.fov, aspect: a }; if (pics.length) { R.pics = []; for (let i = 0; i < 3; i++) snap(-1); R.pics = R.pics.slice(-1); }
   let seen = 0; for (let i = 0; i < s.run; i++) {
-    const t = performance.now(); g.update(1 / 30); R.slow = Math.max(R.slow, performance.now() - t);
+    const t = performance.now(); g.update(1 / 30); R.slow = Math.max(R.slow, performance.now() - t); if (pics.includes(i)) snap(i);
     for (; seen < K.list.length - n; seen++) { const b = K.list[n + seen], G = b.giant; R.pieces.push({ step: i, vol: b.vol, mass: G.m, R: G.R, c: G.c.toArray(), J: G.J, p: b.p.toArray(), q: b.q.toArray(), pts: [...G.pts], solids: b.cols.map((k) => k.shape.vertices?.length / 3), verts: b.geom.attributes.position.count, box: (b.geom.computeBoundingBox(), [b.geom.boundingBox.min.toArray(), b.geom.boundingBox.max.toArray()]) }); }
     const H = q.hill(); if (H) { R.slab ??= { step: i, vol: H.vol, mass: H.rb.mass(), L: H.L, p: H.p.toArray(), verts: H.geom.attributes.position.count, solids: H.cols.length, home: H.home.elements.slice(12, 15), box: (H.geom.computeBoundingBox(), [...H.geom.boundingBox.min.toArray(), ...H.geom.boundingBox.max.toArray()]) }; R.hillPath.push([H.p.x, H.p.y, H.p.z, H.q.x, H.q.y, H.q.z, H.q.w, H.v.length(), H.fixed ? 0 : 1].map((v) => +v.toFixed(5))); }
     R.path.push(K.list.slice(n).map((b) => [b.p.x, b.p.y, b.p.z, b.q.x, b.q.y, b.q.z, b.q.w, b.giant.v.length(), b.giant.live ? 1 : 0, b.giant.slick, b.enabled ? 1 : 0].map((v) => +v.toFixed(5))));
@@ -72,7 +75,7 @@ const only = (process.env.ONLY ?? '').split(',').filter(Boolean), todo = Object.
 await Promise.all(Array.from({ length: 3 }, async () => {
   for (let next; (next = todo.shift());) {
     const [name, s] = next, page = await open(); if (name === 'tilt') await writeFile(join(out, 'land.u16'), Buffer.from(await page.evaluate(dump), 'base64'));
-    const r = await page.evaluate(([src, at, s]) => (0, eval)(`(${src})`)(at, s), [stroke.toString(), AT, s]); await writeFile(join(out, `${name}${phone ? '-phone' : ''}.json`), JSON.stringify(r)); await page.close();
+    const r = await page.evaluate(([src, at, s, pics]) => (0, eval)(`(${src})`)(at, s, pics), [stroke.toString(), AT, s, (process.env.PICS ?? '').split(',').filter(Boolean).map(Number)]); for (const [i, url] of r.pics) await writeFile(join(out, `${name}_${i < 0 ? 'before' : i}.png`), Buffer.from(url.split(',')[1], 'base64')); delete r.pics; await writeFile(join(out, `${name}${phone ? '-phone' : ''}.json`), JSON.stringify(r)); await page.close();
     const last = r.path.at(-1) ?? [], b = r.pieces[0]; console.log(name.padEnd(8), `tops ${r.tops.length}`, r.tops.map((t) => `${t.points} points, ${Math.round(t.vol)} m3`).join('; '), `| pieces ${r.pieces.length}`, b ? `mass ${(b.mass / 1e6).toFixed(1)} kt, ${b.solids.length} solids, ${b.verts} corners, moved ${Math.hypot(...[0, 1, 2].map((k) => last[0][k] - b.p[k])).toFixed(1)} m, live ${last[0][8]}` : '', `| land points lowered ${r.low.length / 3} | hill ${r.hill} | slowest step ${r.slow.toFixed(0)} ms`);
   }
 }));

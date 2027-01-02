@@ -1,0 +1,41 @@
+// The strokes that were recorded in the original Verdigris, made in the running
+// game with the real button: the same eye, the same line on the glass, and
+// everything that follows from it. Then the same mountain is put back with Time
+// Back, and cut once more while time stands still. Nothing is drawn.
+//   node tools/checks/donor-cut.mjs <folder of phsyicsbased>      (once)
+//   npm run build && MAP=trial node tools/check.mjs eval .cache/trial tools/checks/cut-live.js
+//   ARGS=tilt,level   only these strokes, so that two halves can run side by side
+(async () => {
+  const { game, walker, powers, valley, stage } = __magus, cut = powers.cutter, { camera } = stage, E = cut.earth, P0 = E.peaks[0].H.slice(), still = { x: 0, y: 0, look: { x: 0, y: 0 } }, bad = [], say = {}, far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), must = (what, ok) => { if (!ok) bad.push(what); return ok; };
+  document.getElementById('hands').hidden = false; __magus.controls.sync(0.03); must('the Cut button is there', !document.querySelector(".deed[data-i='3']").hidden);
+  // He hangs where the original hung, and looks along the same lines.
+  let hold = null; const real = game.step; game.step = (...a) => { if (hold) hold(); real.apply(game, a); if (hold) hold(); __magus.controls.sync(a[0]); };
+  const step = (n, f) => { let slow = 0; for (let i = 0; i < n; i++) { const t = performance.now(); game.step(1 / 30, still); slow = Math.max(slow, performance.now() - t); if (f?.(i)) break; } return slow; };
+  const lens = [camera.fov, camera.aspect], stand = async (D) => {
+    const [x, y, z] = D.eye, [sx, sz] = D.summit, yaw = Math.atan2(x - sx, z - sz); hold = null; await walker.travel(x, z, yaw, 0); const k = valley.ground, aim = { x: sx - k.ox, y: y - 2, z: sz - k.oz };
+    hold = () => { const q = valley.ground; walker.pos.set(x - q.ox, y - 2, z - q.oz); walker.pos.yV = 0; walker.vel.set(0, 0, 0); walker.feet.reset(); camera.position.set(x - q.ox, y, z - q.oz); camera.up.set(0, 1, 0); camera.fov = D.fov ?? 60.64467451295859; camera.aspect = D.aspect ?? 960 / 540; camera.updateProjectionMatrix(); camera.lookAt(sx - q.ox, aim.y, sz - q.oz); camera.updateMatrixWorld(true); }; step(6);
+  };
+  const line = (s) => { const r = s.deg * Math.PI / 180, a = 960 / 540; return [0.5 - Math.cos(r) * 0.42, 0.5 + Math.sin(r) * 0.42 * a, 0.5 + Math.cos(r) * 0.42, 0.5 - Math.sin(r) * 0.42 * a]; }, glass = () => [stage.canvas.clientWidth, stage.canvas.clientHeight];
+  // The button is held until the stroke has grown as large as theirs, and a second finger draws the line.
+  const stroke = (D) => { const [u0, v0, u1, v1] = line(D.stroke), [W, H] = glass(), was = cut.strike; let q = null; cut.strike = function (...a) { return (q = was.apply(this, a)); }; powers.choose('space'); powers.press('cut'); const t = 0.3 + 2.1 * Math.log((20 + 90 * D.stroke.k) / 24) / Math.log(300 / 24); step(Math.round(t * 30)); powers.draw(u0 * W, v0 * H, u1 * W, v1 * H, true); powers.unpress(); cut.strike = was; return q; };
+  const back = () => { powers.choose('time'); powers.press('back'); let n = 0; const slow = step(400, (i) => { n = i + 1; return cut.blade.cuts.every((c) => c.undone); }); powers.unpress(); step(10); let left = 0; for (let k = 0; k < P0.length; k++) if (E.peaks[0].H[k] !== P0[k]) left++; return { seconds: +(n / 30).toFixed(1), left, pieces: cut.pieces.length, slow: Math.round(slow) }; };
+  const names = globalThis.__args?.length ? globalThis.__args : ['tilt', 'level', 'steep', 'upright', 'glance', 'far'];
+  for (const name of names) {
+    const D = await (await fetch(`/.cache/donor/${name}.json`)).json(), s = D.stroke, R = say[name] = {}; await stand(D); const q = stroke(D); if (!must(`${name}: it cuts`, !!q)) continue;
+    // The ends of a line drawn by a finger lie on whole points of the glass, so the plane may be a few centimetres off at the summit.
+    { const [sx, sz, sy] = D.summit, n = q.n.toArray(), up = n[0] * D.n[0] + n[1] * D.n[1] + n[2] * D.n[2] < 0 ? -1 : 1, at = (m, d) => m[0] * sx + m[1] * sy + m[2] * sz - d; R.planeAtSummit = `${(Math.abs(at(n, q.d) * up - at(D.n, D.d)) * 100).toFixed(1)} cm`; must(`${name}: the plane`, far(n.map((v) => v * up), D.n) < 5e-4 && parseFloat(R.planeAtSummit) < 8); }
+    const tracks = new Map(), slow = step(s.run, (i) => { for (const b of cut.blade.peaks.list) { let t = tracks.get(b); if (!t) tracks.set(b, t = { from: b.p.toArray(), made: i, first: null, most: 0, rest: null }); const v = b.giant.v.length(); if (v > 0.05) { t.first ??= (i + 1) / 30; t.most = Math.max(t.most, v); } if (b.giant.live) t.rest = null; else t.rest ??= (i + 1) / 30; t.at = b.p.toArray(); } });
+    R.tops = q.tops.map((t) => `${t.on.size} points, ${t.vol.toFixed(1)} m3`); R.theirTops = D.tops.map((t) => `${t.points} points, ${t.vol.toFixed(1)} m3`); must(`${name}: what comes off`, q.tops.length === D.tops.length && q.tops.every((t, i) => Math.abs(t.on.size - D.tops[i].points) <= D.tops[i].points * 0.005 && Math.abs(t.vol / D.tops[i].vol - 1) < 0.005)); must(`${name}: the hillside`, !!q.hill() === D.hill);
+    R.pieces = [...tracks].map(([b, t]) => { const p = D.pieces.find((p) => Math.abs(p.mass / b.giant.m - 1) < 0.02 && far(p.p, t.from) < 1); if (!p) { must(`${name}: a piece of ${Math.round(b.vol)} m3 has its match`, q.hill() === b); return { m3: Math.round(b.vol), hillside: q.hill() === b }; } const i = D.pieces.indexOf(p), path = D.path.map((r) => r[i]).filter(Boolean), end = path.at(-1), gone = far(t.at, t.from), theirs = far(end.slice(0, 3), p.p), first = D.path.findIndex((r) => r[i]?.[7] > 0.05), way = (a, o) => Math.atan2(a[0] - o[0], a[2] - o[2]) * 57.3; let turn = theirs > 2 ? Math.abs(((way(t.at, t.from) - way(end, p.p) + 540) % 360) - 180) : 0;
+      must(`${name}: how far it goes (${gone.toFixed(1)} and ${theirs.toFixed(1)} m)`, Math.abs(gone - theirs) < Math.max(1.5, theirs * 0.5)); must(`${name}: which way it goes`, turn < (name === 'steep' ? 60 : 12));      // off the steep cut it tumbles, and cut.mjs finds ways up to 50 degrees apart from one and the same start
+       must(`${name}: whether it moves`, (t.first === null) === (first < 0)); return { m3: Math.round(b.vol), setsOff: [t.first, first < 0 ? null : +((first + 1) / 30).toFixed(2)], fastest: [+t.most.toFixed(1), +Math.max(...path.map((r) => r[7])).toFixed(1)], metres: [+gone.toFixed(1), +theirs.toFixed(1)], degreesApart: +turn.toFixed(1), rests: [t.rest, +(D.path.findLastIndex((r) => r[i]?.[8]) / 30).toFixed(1)] }; });
+    let low = 0, same = 0, off = 0; const Q = E.peaks[0], theirs = new Map(); for (let i = 0; i < D.low.length; i += 3) theirs.set(D.low[i], D.low[i + 2]); for (let k = 0; k < P0.length; k++) if (Q.H[k] !== P0[k]) { low++; const h = theirs.get((Q.j + Math.floor(k / Q.w)) * E.N + Q.i + k % Q.w); if (h !== undefined) { same++; off = Math.max(off, Math.abs(h - Q.H[k])); } } R.land = `${low} points lowered, theirs ${theirs.size}, ${same} the same ones, at most ${(off * 1000).toFixed(0)} mm apart`; must(`${name}: the land`, Math.abs(low - theirs.size) <= theirs.size * 0.005 && off < 0.045);
+    R.slowestStep = Math.round(slow); R.back = back(); must(`${name}: Time Back puts all of it back`, !R.back.left && !R.back.pieces);
+  }
+  // Cut while time stands still: it comes off, and does not move until time goes on.
+  if (names.includes('tilt')) {
+    const D = await (await fetch('/.cache/donor/tilt.json')).json(); await stand(D); powers.choose('time'); powers.press('stop'); powers.unpress(); step(8); stroke(D); step(90); const b = [...cut.blade.peaks.list].sort((p, q) => q.vol - p.vol)[0], from = b?.p.clone(); step(60); const R = say.stopped = { pieces: cut.pieces.length, moved: b ? +b.p.distanceTo(from).toFixed(3) : null }; must('time stands still: it is cut, and stays', !!b && R.moved < 0.3);
+    powers.choose('time'); powers.press('stop'); powers.unpress(); step(240); R.after = b ? +b.p.distanceTo(from).toFixed(1) : null; must('time goes on: it slides', R.after > 20); R.back = back(); must('and it goes back', !R.back.left && !R.back.pieces);
+  }
+  hold = null; game.step = real; [camera.fov, camera.aspect] = lens; camera.updateProjectionMatrix(); return { ...say, result: bad.length ? `${bad.length} failed: ${bad.join('; ')}` : 'all passed' };
+})()

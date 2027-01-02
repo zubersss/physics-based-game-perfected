@@ -15,7 +15,7 @@ await mkdir(out, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2' };
 const server = createServer(async (q, s) => {
   const path = decodeURIComponent(new URL(q.url, 'http://x').pathname);
-  try { const f = await readFile(join(process.env.DIST ?? 'dist', path === '/' ? 'index.html' : path)); s.writeHead(200, { 'content-type': types[extname(path || '.html')] ?? 'text/html' }); s.end(f); }
+  try { const f = await readFile(path.startsWith('/.cache/') ? path.slice(1) : join(process.env.DIST ?? 'dist', path === '/' ? 'index.html' : path)); s.writeHead(200, { 'content-type': types[extname(path || '.html')] ?? 'text/html' }); s.end(f); }
   catch { s.writeHead(404); s.end(); }
 }).listen(0);
 const url = `http://localhost:${server.address().port}/${process.env.MAP ? `?map=${process.env.MAP}` : ''}${mode === 'webgl' ? '#webgl' : mode === 'eval' ? '#full' : ''}`;
@@ -28,7 +28,7 @@ const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('console', (m) => { if (m.type() === 'debug') console.log(at(), m.text()); });
 page.on('pageerror', (e) => problems.push(`crash: ${e.message}\n${(e.stack ?? '').slice(0, 500)}`));
-await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = { share }; }, process.env.SHARE?.split('/').map(Number));   // SHARE=0/3 runs a third of the speed test
+await page.addInitScript((share) => { globalThis.__testTimes = { share, warmMs: 0, runMs: 50, probeMs: 50, heatMs: 9000, sampleMs: 1500, probeEveryMs: 3000, minFrames: 1 }; if (location.hash === '#full') globalThis.__testTimes = { share }; }, process.env.SHARE?.split('/').map(Number)); await page.addInitScript((a) => { globalThis.__args = a; }, (process.env.ARGS ?? '').split(',').filter(Boolean));   // SHARE=0/3 runs a third of the speed test
 
 await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());   // no outside sites
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
