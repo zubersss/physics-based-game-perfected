@@ -8,6 +8,7 @@ import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
 import { readWoodland, shelf } from './woodland.js';
 import { readDressing, buildDressing } from './dressing.js';
+import { readFarms, buildFarms } from './farms.js';
 import { buildFrostAir } from './frostair.js';
 import { buildTreeShadows } from './shadows.js';
 import { buildGrass, buildFallen } from './grass.js';
@@ -31,13 +32,13 @@ fr.intersectsSphere = function (ball) { if (!bend.on) return THREE.Frustum.proto
 
 export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } = {}) {
   const V = await loadMap(stage, dir, { kit, sheets }), before = new Set(stage.scene.children);
-  const cold = V.layout.inset ? V.winter = shelf(stage) : null, country = cold ? (await Promise.all([Winter.open(stage, V), readWoodland(stage, V, cold), readDressing(stage, V, cold)]))[0] : null; cold?.done(); useCountry(country); stage.country = V.country = country; stage.dropPipelines();
+  const cold = V.layout.inset ? V.winter = shelf(stage) : null, country = cold ? (await Promise.all([Winter.open(stage, V), readWoodland(stage, V, cold), readDressing(stage, V, cold), readFarms(V, cold)]))[0] : null; cold?.done(); useCountry(country); stage.country = V.country = country; stage.dropPipelines();
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky, V.tex.ground_c);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
   const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.country = country; hours.set('day');
   const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind, ground), fallen = buildFallen(stage, V, land, wind, ground), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
   light.casts(buildTreeShadows(stage, V, trees));
-  const dressing = cold ? buildDressing(stage, V, ground, wind, trees.woodland.pixel) : null, frostAir = cold ? buildFrostAir(stage, V, ground, wind) : null;
+  const dressing = cold ? buildDressing(stage, V, ground, wind, trees.woodland.pixel) : null, frostAir = cold ? buildFrostAir(stage, V, ground, wind) : null, farms = V.winter?.farms ? buildFarms(stage, V, ground) : null; hearths.own(V, ground, country);
   const [ex, ez, ey] = V.layout.eye, home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
   ground.on('shift', (dx, dz) => { bend.move(dx, dz); grass.field.shift(dx, dz); fallen.field.shift(dx, dz); water.shift(dx, dz); light.shift(dx, dz); places.shift(); it.solids.shift(dx, dz); wind.shift(dx, dz); stream.shift(dx, dz); bits.shift(dx, dz); for (const f of it.onShift) f(dx, dz); });
   ground.on('tile', (t) => { const { x, z } = stage.camera.position; if (Math.abs(t.x + 64 - x) < 200 && Math.abs(t.z + 64 - z) < 200) { grass.field.again(); fallen.field.again(); } });
@@ -48,7 +49,7 @@ export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } =
     stream: (x, z, all) => stream.pick(x, z, stones, !!all), bits: (x, z, all) => { if (all || (tick++ & 3) === 0) bits.pick(trees.close, water.reaches); },
   }, todo = new Set(); let leapt = false, whole = false;
   const it = {
-    light, frustum: fr, land, stones, dressing, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, flicker, haze: day.haze, onShift: new Set(),
+    light, frustum: fr, land, stones, dressing, farms, trees, grass, fallen, water, places, wind, stream, bits, home, V, ground, hours, day, flicker, haze: day.haze, onShift: new Set(),
     // A place on the map, in the scene's metres, and back.
     here: (wx, wz) => ({ x: wx - ground.ox, z: wz - ground.oz }), where: (p) => ({ x: p.x + ground.ox, z: p.z + ground.oz }),
     changed: false, shade: false,               // trees have broken; the shade is out of date
@@ -67,7 +68,7 @@ export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } =
       }
       leapt = false; it.shade ||= it.changed; it.changed = false;
       camera.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); e.setFromQuaternion(camera.quaternion);
-      it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr); dressing?.show(fr); frostAir?.update(dt * it.flow, camera);
+      it.sway = trees.blow(dt * it.flow); land.show(camera); water.show(camera, fr); trees.show(camera, fr, e.y, e.x); places.show(camera, fr); dressing?.show(fr); farms?.show(camera, fr, dt * it.flow); frostAir?.update(dt * it.flow, camera);
       // While the screen is covered there is time for all of it, also behind the player.
       sowing.until = performance.now() + (force ? 2500 : 5); for (const f of [grass.field, fallen.field]) { if (force) f.again(); f.fill(camera, e.y, e.x); if (force) f.round(x, z); }
       const way = 2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.dot(looked)))) + Math.hypot(x - from.x, z - from.z) * 0.06; looked.copy(camera.quaternion); from.set(x, 0, z);      // how fast the view goes by

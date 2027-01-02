@@ -347,6 +347,7 @@ export class TileMaker {
       const { solid, size: [, , tall] } = A.info.houses[h.plan], c = Math.cos(h.yaw), s = Math.sin(h.yaw); if (tall < 3) continue;
       for (const [mu, mv, hu, hv] of solid) { const n = Math.max(1, Math.round(hu / hv)), m = Math.max(1, Math.round(hv / hu)); for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) { const u = mu + ((a + 0.5) / n * 2 - 1) * hu, v = mv + ((b + 0.5) / m * 2 - 1) * hv, r = Math.max(hu / n, hv / m); cast(h.x + u * c + v * s, h.z - u * s + v * c, tall * 0.42, r * 1.15, tall * 0.44, 0.95); } }
     }
+    for (const h of A.farms ?? []) { if (Math.hypot(h.x - x0 - TILE / 2, h.z - z0 - TILE / 2) > TILE + 20) continue; const c = Math.cos(h.yaw), s = Math.sin(h.yaw), hu = h.size[0] / 2, hv = h.size[1] / 2, n = Math.max(1, Math.round(hu / hv)), tall = 7.5 * h.scale[1]; for (let a = 0; a < n; a++) { const u = ((a + 0.5) / n * 2 - 1) * hu; cast(h.x + u * c, h.z - u * s, tall * 0.42, hv * 1.15, tall * 0.44, 0.95); } }
     const b = new Uint8Array(RES * RES); for (let k = 0; k < b.length; k++) b[k] = out[k] * 255 + 0.5;
     return b;
   }

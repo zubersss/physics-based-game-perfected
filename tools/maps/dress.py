@@ -12,10 +12,15 @@ SINK = dict(stump=0.05, root0=0.05, root1=0.05, idol=0.3, litter0=0, litter1=0, 
 number = {n: i for i, n in enumerate(KINDS)}
 
 
+# How tall a stone of each kind is. That game draws the stones of its stream over the water, so even those too low for it are seen; here they are set high enough to stand out of it.
+TALL = dict(rockA0=1.43, rockA1=1.27, rockA2=1.19, rockA3=1.65, rockA4=1.22, rockA5=1.27, rockB2=.9, rockB3=1.3, rockB4=.9, rockB5=1.4, rockB6=.89)
+
+
 def overlook(folder, home, at, turn, up):
     """The Overlook's own, in the metres of this map."""
-    scene = os.path.join(folder, 'scene'); items = json.load(open(os.path.join(scene, 'place.json')))['items']; S = np.frombuffer(open(os.path.join(scene, 'place.bin'), 'rb').read(), np.float32).reshape(-1, 6); T = np.ravel(turn); swing = math.atan2(T[1], T[0]); out = []
+    scene = os.path.join(folder, 'scene'); place = json.load(open(os.path.join(scene, 'place.json'))); items = place['items']; S = np.frombuffer(open(os.path.join(scene, 'place.bin'), 'rb').read(), np.float32).reshape(-1, 6).copy(); T = np.ravel(turn); swing = math.atan2(T[1], T[0]); out = []
     def put(x, z, y, yaw, scale, tone, kind): dx, dz = np.subtract(x, home[0]), np.subtract(z, home[1]); out.append(np.stack(np.broadcast_arrays(at[0] + T[0] * dx + T[1] * dz, at[1] + T[2] * dx + T[3] * dz, y, (np.asarray(yaw) + swing) % 6.28319, scale, tone, float(kind)), -1).reshape(-1, 7))
+    for name, n in place['river'].items(): a, k = items[name]; q = S[a + k - n:a + k]; q[:, 1] = np.maximum(q[:, 1], -0.35 * TALL[name] * q[:, 4])
     for name in KINDS:
         if name not in items: continue
         a, n = items[name]; q = S[a:a + n]; put(q[:, 0], q[:, 2], q[:, 1] + up - SINK.get(name, 0.05 if name in STONES else 0.02 if name[:4] != 'bush' else 0.03) * q[:, 4], q[:, 3], q[:, 4], q[:, 5], number[name])
@@ -23,6 +28,18 @@ def overlook(folder, home, at, turn, up):
     for x, z, deg in dress['posts']: put(x, z, ON, math.radians(-deg), 1, 0.5, number['post'])
     for x, z in dress['fires']: put(x, z, ON, 0, 1, 0.5, number['pit'])
     return np.concatenate(out).astype(np.float32)
+
+
+def farms(folder, home, at, turn, up):
+    """Its four farmhouses and the granary, and every light it has: lanterns, the fire and the lit windows."""
+    scene = os.path.join(folder, 'scene'); T = np.ravel(turn); swing = math.atan2(T[1], T[0]); place = json.load(open(os.path.join(scene, 'place.json')))['houses']; dress = json.load(open(os.path.join(scene, 'dress.json'))); there = lambda x, z: (round(float(at[0] + T[0] * (x - home[0]) + T[1] * (z - home[1])), 3), round(float(at[1] + T[2] * (x - home[0]) + T[3] * (z - home[1])), 3)); homes, fires = [], []
+    for i, h in enumerate(place): x, z = there(*h['at']); homes.append(dict(kind=h['kind'], x=x, z=z, y=round(h['y'] + up - 0.08, 3), yaw=round(math.radians(-h['turn']) + swing, 4), scale=h['scale'], size=h['size'], lit=dress['windows'][i] if i < len(dress['windows']) else []))
+    # A light: x, z, height (below -900: over the ground), red, green, blue, how far it reaches, how restless, and where it looks (0, 0: all round).
+    for x, z, deg in dress['posts']: a = math.radians(-deg); fires.append([*there(x + .582 * math.cos(a), z - .582 * math.sin(a)), ON + 1.979, 5.6, 2.1, .56, 18, .16, 0, 0])
+    for x, z in dress['fires']: fires.append([*there(x, z), ON + .62, 21, 7.6, 1.7, 30, 1, 0, 0])
+    for h, g in zip(place, homes):
+        for k in g['lit']: X, Y, Z = np.multiply([[-1.9, 1.9, 4.6], [4.7, 1.9, 4.6], [-6.4, 1.6, 4.5], [7.5, 1.4, 4.4]][k], h['scale']); a = g['yaw']; fires.append([round(g['x'] + X * math.cos(a) + Z * math.sin(a), 3), round(g['z'] + Z * math.cos(a) - X * math.sin(a), 3), round(g['y'] + .08 + Y, 3), 6.2, 2.4, .66, 18, .05, round(math.sin(a), 4), round(math.cos(a), 4)])
+    return homes, fires
 
 
 def oak(folder, home, at, turn):

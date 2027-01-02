@@ -52,7 +52,9 @@ export function coldWater(country, it) {
     const skyward = country.look(r).mul(mix(vec3(0.52, 0.69, 0.88), vec3(0.72, 0.87, 0.99), smoothstep(0, 0.5, r.y))).toVar(), refl = skyward.toVar(), air = hazeNode().toVar();
     if (real) {
       const q = P.add(country.outward(vec3(s.x, 0, s.y)).mul(min(far.mul(0.15).add(0.35), 4))), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(q.x, P.y, q.z, 1))), n = c.xy.div(c.w), e = vec2(n.x.mul(-0.5).add(0.5), n.y.mul(-0.5).add(0.5));
-      refl.assign(mix(refl, it.mirror(clamp(e, vec2(0.002), vec2(0.998))).mul(vec3(0.66, 0.85, 1.0)), it.holds));
+      // The mirror holds the sky as well, but one flat picture of it: where it shows nothing but sky, every wave looks its own piece of it up instead.
+      const seen1 = it.mirror(clamp(e, vec2(0.002), vec2(0.998))).toVar(), flat = country.inward(normalize(q.sub(cameraPosition))).toVar(), bare = country.look(vec3(flat.x, flat.y.negate().max(0.002), flat.z)).toVar(), off = seen1.sub(bare).abs(), sky = smoothstep(0.16, 0.05, max(off.x, max(off.y, off.z)).div(dot(bare, vec3(0.333)).add(0.02)));
+      refl.assign(mix(refl, mix(seen1.mul(vec3(0.66, 0.85, 1.0)), skyward, sky), it.holds));
     } else {
       // From far away a short march over the lie of the land is enough.
       const R = country.outward(r).toVar(), over = float(-1).toVar(), when = float(60).toVar(); Loop(7, ({ i }) => { const t = float(i).add(0.6).pow(1.8).mul(2.6), q = P.add(R.mul(t)), o = groundHeight(q).add(5).sub(q.y).div(t.mul(0.05).add(2)); If(o.greaterThan(over), () => { over.assign(o); when.assign(t); }); If(o.greaterThan(1), () => { Break(); }); });
