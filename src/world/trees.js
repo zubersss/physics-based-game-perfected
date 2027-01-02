@@ -104,7 +104,7 @@ export function buildTrees(stage, V, ground, wind) {
     const key = `${L},${i},${j}`; let b = blocks.get(key); if (b) return b;
     const rows = [], n = 8, { atlas } = ground, W = { d: 0, half: 0, level: 0 }; let top = -1e9, low = 1e9;
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
-      const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || Math.max(Math.abs(t.x), Math.abs(t.z)) < 124) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
+      const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || (atlas.home && Math.max(Math.abs(t.x), Math.abs(t.z)) < 124)) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
       const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * Math.max(1, w.cell / 11.5) ** 0.92, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1; top = Math.max(top, y + size); low = Math.min(low, y);
       rows.push(t.x - i * n * w.cell, y, t.z - j * n * w.cell, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...grove(t.x, t.z, v, v * 7 % 1));
     }
