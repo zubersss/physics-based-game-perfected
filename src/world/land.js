@@ -42,7 +42,7 @@ export function groundSkin(V, ground, P, given = null) {
   // Five scanned grounds, the last of them cobbles. Each point shows the two that belong there most,
   // and the taller one (pebble over mud, leaf over grass) wins at the seam.
   // The colour is worked out first and leaves the rest here for the lighting.
-  const pick = { n: property('vec4', 'landDetail'), wet: property('float', 'landWet'), lean: property('vec3', 'landLean') };
+  const pick = { n: property('vec4', 'landDetail'), wet: property('float', 'landWet'), lean: property('vec3', 'landLean'), sun: property('vec3', 'landSun'), open: property('float', 'landOpen') };
   const colour = Fn(() => {
     const g = (given ? given.ground : texture(m.ground, here)).toVar(), edge = g.r.sub(0.5).mul(8), uv = P.xz.sub(flat.mul(P.y).mul(0.6)).mul(213 / 512), crag = peak ? float(0) : lie.a.mul(smoothstep(0.94, 0.78, base.y));
     const pebble = max(smoothstep(-0.20, 0.16, edge).oneMinus(), crag.mul(0.92)), mud = smoothstep(-0.15, 0.05, edge).mul(smoothstep(0.15, 0.75, edge).oneMinus()).mul(0.95);
@@ -86,6 +86,18 @@ export function groundSkin(V, ground, P, given = null) {
     });
     return vec4(all, 1);
   });
+  const winter = V.country && m.lie ? wide.b.toVar('landWinter') : null; if (winter) {
+    // Where it is winter the ground is the other country's. Over the border both lie side by side.
+    const both = Fn(() => {
+      const all = vec4(0, 0, 0, 1).toVar(); pick.sun.assign(vec3(1)); pick.open.assign(1); pick.n.assign(vec4(0.5, 0.5, 0.9, 1)); pick.wet.assign(0); pick.lean.assign(vec3(0));
+      If(winter.lessThan(0.996), () => { all.assign(colour()); });
+      If(winter.greaterThan(0.004), () => {
+        const g = given ? given.ground : texture(m.ground, here), edge = mix(float(4), g.r.sub(0.5).mul(8), near).toVar(), bare = crest && !given ? mix(crest.b.mul(peak.z), g.a, near) : g.a.mul(near), cut = smoothstep(0.985, 1, bare).toVar();
+        const q = V.country.skin(V, { P, base, worn: s.a.div(0.8).min(1).mul(near), edge, shade: g.a.mul(near).mul(cut.oneMinus()), w: winter, cut, natural: given ? given.natural : float(1), off: length((given ? given.at : P).sub(cameraPosition)).toVar(), pick, known: crest ? vec3(crest.b.div(0.667).min(1), peak.z, ground.massifs.sky ? texture(ground.massifs.sky, peak.xy).r : 1) : null });
+        const t = smoothstep(0.30, 0.62, winter).toVar(); all.assign(vec4(mix(all.rgb, q.colour, t), 1)); pick.lean.assign(mix(pick.lean, q.normal.sub(base), t)); pick.n.assign(mix(pick.n, vec4(0.5, 0.5, q.rough, 1), t)); pick.sun.assign(mix(vec3(1), pick.sun, t)); pick.open.assign(mix(float(1), pick.open, t)); pick.wet.assign(mix(pick.wet, smoothstep(0.35, -0.10, edge).mul(near), t));
+      }); return all;
+    }); const c = both(); return { colour: c, normal: normalize(base.add(pick.lean)), base, wet: pick.wet, rough: pick.n.z.mul(0.55).add(0.1), sunny: pick.sun, open: pick.open, hill: crest && !given ? vec2(crest.a, peak.z.mul(smoothstep(4, 24, peak.w))) : undefined };
+  }
   const c = colour(), nn = pick.n.xy.mul(2).sub(1).mul(0.9); return { colour: c, normal: normalize(base.add(peak ? pick.lean : vec3(nn.x, 0, nn.y.negate()))), base, wet: pick.wet, rough: pick.n.z.mul(0.55).add(0.1) };
 }
 // Bare rock, looked at from whichever two sides show it best, so that nothing is
@@ -103,8 +115,8 @@ function rock(V, P, N, gx, gy, off, cut) {
 }
 
 export function buildLand(stage, V, ground) {
-  const P = positionWorld, { colour, normal, base, wet, rough } = groundSkin(V, ground, P);
-  const paint = () => surface({ colour, normal, smooth: base, light: groundLight(P), farShade: true, gloss: wet.mul(0.9), rough, sky: V.tex.sky }), mat = paint(), mountains = ground.massifs ? buildMassifs(stage, ground, paint) : null;
+  const P = positionWorld, { colour, normal, base, wet, rough, sunny, open, hill } = groundSkin(V, ground, P);
+  const paint = () => surface({ colour, normal, smooth: base, light: groundLight(P), farShade: true, gloss: wet.mul(0.9), rough, sky: V.tex.sky, ...(sunny ? { sunny, open, hill } : {}) }), mat = paint(), mountains = ground.massifs ? buildMassifs(stage, ground, paint) : null;
   // Rings step from one size to the next without a crack: toward a ring's rim
   // every other corner slides onto its neighbour.
   mat.positionNode = placed(Fn(() => {

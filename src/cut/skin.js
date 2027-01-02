@@ -4,17 +4,17 @@
 // the rock run on across a cut, and a mountain top that has come down still
 // carries the pattern of the mountain it stood on.
 import * as THREE from 'three/webgpu';
-import { attribute, varying, vec3, vec4, normalize, normalGeometry, positionWorld, modelWorldMatrix, smoothstep, mix, max } from 'three/tsl';
-import { surface, airLight, lens, inReach } from '../world/light.js';
+import { attribute, varying, vec3, vec4, float, texture, normalize, normalGeometry, positionWorld, modelWorldMatrix, smoothstep, mix, max } from 'three/tsl';
+import { surface, airLight, lens, inReach, onMap } from '../world/light.js';
 import { groundSkin } from '../world/land.js';
 import { SHADOW_LAYER } from '../world/shadows.js';
 
 // One material for all of them. How much soil there is before the rock begins: about two metres.
 export function skinOf(V, ground) {
   const home = varying(attribute('aO', 'vec4')), seen = varying(attribute('aS', 'vec4')), P = vec3(home.x.sub(lens.origin.x), home.y, home.z.sub(lens.origin.y)), deep = home.w, N = normalize(varying(normalGeometry));
-  const soil = smoothstep(0.03, 0.14, deep), stone = smoothstep(1.7, 2.6, deep), given = { near: inReach(positionWorld), normal: N, slope: vec4(0.5, 0.5, 1, max(seen.a, soil.mul(0.74))), ground: vec4(seen.rgb, mix(soil.mul(0.98), 1, stone)), at: positionWorld, natural: soil.oneMinus() };
-  const { colour, normal, base, wet, rough } = groundSkin(V, ground, P, given), turn = (v) => normalize(modelWorldMatrix.mul(vec4(v, 0)).xyz);
-  return surface({ colour, normal: turn(normal), smooth: turn(base), air: airLight(positionWorld), farShade: true, gloss: wet.mul(0.9), rough, sky: V.tex.sky });
+  const soil = smoothstep(0.03, 0.14, deep), cold = V.country ? texture(ground.maps.lie, onMap(P)).b : float(0), stone = smoothstep(mix(float(1.7), float(0.25), cold), mix(float(2.6), float(0.6), cold), deep), given = { near: inReach(positionWorld), normal: N, slope: vec4(0.5, 0.5, 1, max(seen.a, soil.mul(0.74))), ground: vec4(seen.rgb, mix(soil.mul(0.98), 1, stone)), at: positionWorld, natural: soil.oneMinus() };
+  const { colour, normal, base, wet, rough, sunny, open } = groundSkin(V, ground, P, given), turn = (v) => normalize(modelWorldMatrix.mul(vec4(v, 0)).xyz);
+  return surface({ colour, normal: turn(normal), smooth: turn(base), air: airLight(positionWorld), farShade: true, gloss: wet.mul(0.9), rough, sky: V.tex.sky, ...(sunny ? { sunny, open } : {}) });
 }
 
 const _a = new THREE.Matrix4(), _b = new THREE.Matrix4(), _n = new THREE.Matrix3();

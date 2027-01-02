@@ -40,6 +40,16 @@ def fill(known, mask, rounds=60):
     return f
 
 
+def openness(h, cell, ways=12, far=420):
+    """How much of the sky each place sees, 0 to 1: how high the land stands all round it."""
+    j, i = np.mgrid[0:h.shape[0], 0:h.shape[1]].astype(np.float32); s = np.zeros(h.shape)
+    for k in range(ways):
+        a = (k + 0.5) / ways * 2 * np.pi; t = np.zeros(h.shape); d = 1.5 * cell
+        while d < far: t = np.maximum(t, (take(h, i + np.cos(a) * d / cell, j + np.sin(a) * d / cell) - h) / d); d *= 1.45
+        s += 1 / (1 + t * t)
+    return s / ways
+
+
 def blur(a, r):
     """A soft average over about r cells each way."""
     for _ in range(2):

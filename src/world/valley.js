@@ -2,7 +2,7 @@
 // grows and stands on it, its water and its light.
 import * as THREE from 'three/webgpu';
 import { loadMap } from './load.js';
-import { buildLight, useGround, day, flicker, sway, lens, keen } from './light.js';
+import { buildLight, useGround, useCountry, day, flicker, sway, lens, keen } from './light.js';
 import { Ground } from './window.js';
 import { buildLand, buildStones } from './land.js';
 import { buildTrees } from './trees.js';
@@ -12,6 +12,7 @@ import { sowing } from './scatter.js';
 import { buildWater } from './water.js';
 import { buildPlaces } from './places.js';
 import { Hours } from './hours.js';
+import { Winter } from './winter.js';
 import { Hearths } from './hearths.js';
 import { Solids } from './solids.js';
 import { Earth } from '../cut/earth.js';
@@ -27,9 +28,10 @@ fr.intersectsSphere = function (ball) { if (!bend.on) return THREE.Frustum.proto
 
 export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } = {}) {
   const V = await loadMap(stage, dir, { kit, sheets }), before = new Set(stage.scene.children);
+  const country = V.layout.inset ? await Winter.open(stage, V) : null; useCountry(country); stage.country = V.country = country; stage.dropPipelines();
   const ground = new Ground(stage, V); useGround(ground.maps, V.tex.sky, V.tex.ground_c);
   const wind = new Wind(stage, ground), stream = new Stream(stage, ground, wind);
-  const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.set('day');
+  const hours = new Hours(stage, V, ground), light = buildLight(stage, V.tex.sky); hours.light = light; hours.country = country; hours.set('day');
   const land = buildLand(stage, V, ground), stones = buildStones(stage, V, ground), trees = buildTrees(stage, V, ground, wind), grass = buildGrass(stage, V, land, wind, ground), fallen = buildFallen(stage, V, land, wind, ground), water = buildWater(stage, V, ground, wind, stream), places = buildPlaces(stage, V, ground), bits = new Bits(stage, V, wind, stream), hearths = new Hearths(stage, places);
   light.casts(buildTreeShadows(stage, V, trees));
   const [ex, ez, ey] = V.layout.eye, home = { x: ex, z: ez, y: ey + 1.62, yaw: 0, pitch: -Math.atan(112 / 1475) };
@@ -65,7 +67,7 @@ export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } =
       sowing.until = performance.now() + (force ? 2500 : 5); for (const f of [grass.field, fallen.field]) { if (force) f.again(); f.fill(camera, e.y, e.x); if (force) f.round(x, z); }
       const way = 2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.dot(looked)))) + Math.hypot(x - from.x, z - from.z) * 0.06; looked.copy(camera.quaternion); from.set(x, 0, z);      // how fast the view goes by
       swing += (Math.min(1, Math.max(0, way * (1 / 30) / Math.max(dt, 1 / 120) - 0.002) / 0.03) - swing) * (1 - Math.exp(-dt * 12)); keen.value = Math.max(-0.5, Math.min(0.5, Math.log2(stage.renderScale / 0.65))) + swing * 0.7;
-      hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;
+      if (country) hours.enter(land.winter(x, z)); hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;
     },
     // What bodies bump into has changed.
     set late(v) { if (v) todo.add('solids'); },
@@ -97,7 +99,7 @@ export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } =
     close() {
       it.unfit(); ground.close(); light.close(); for (const t of [places.pieces.mids, places.pieces.now, places.pieces.before]) t.dispose(); water.mirror.dispose?.(); wind.dispose(); stream.dispose(); bits.dispose();
       for (const o of [...stage.scene.children]) if (!before.has(o)) { o.traverse((q) => { q.geometry?.dispose(); for (const m of [q.material ?? []].flat()) m.dispose(); }); stage.scene.remove(o); }
-      stage.scene.backgroundNode = stage.scene.fogNode = null; V.dispose(); stage.dropPipelines();
+      stage.scene.backgroundNode = stage.scene.fogNode = null; country?.close(); useCountry(null); stage.country = null; V.dispose(); stage.dropPipelines();
     },
   };
   const fit = (now) => { trees.fit(now); light.fit(now); water.fit(now); grass.field.fit(now.grass); fallen.field.fit(now.fallen); lx = 1e9; }; it.unfit = detail.on(fit); fit(detail.now);

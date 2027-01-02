@@ -33,8 +33,14 @@ export class Hours {
       if (w > 0) { day.skyLight.value.r += 2.2 * w; day.skyLight.value.g += 2.6 * w; day.skyLight.value.b += 3.6 * w; day.skyGain.value += 1.5 * w; day.hazeNear.value.r += 0.5 * w; day.hazeNear.value.g += 0.6 * w; day.hazeNear.value.b += 0.85 * w; }
     }
     const L = this.V.layout.light, bright = Math.min(1, (sun[0] + sun[1]) / 9), gd = g * (0.3 + 0.7 * bright), T = [1 - 0.80 * gd + w * 1.1, 1 - 0.73 * gd + w * 1.3, 1 - 0.60 * gd + w * 1.8]; for (const o of ['ground', 'air']) tables[o].array.forEach((v, q) => { const x = L[o][a][q], y = L[o][b][q]; v.set(mix(x[0], y[0], k) * T[0], mix(x[1], y[1], k) * T[1], mix(x[2], y[2], k) * T[2], 0); });
+    // In a country with a light of its own, as much of that as the eye has come into it.
+    if (this.country) { this.country.apply({ day, tables, night: this.stage.moonlit.value, fit: this.fit ??= this.measure() }); const { x, y, z } = day.toSun.value; to = [x, y, z]; }
     // The far shade is worked out again only when the sun has moved a little way.
     if (!this.last || this.last[0] * to[0] + this.last[1] * to[1] + this.last[2] * to[2] < 0.9996) { this.last = to; this.ground.sun = to; this.moved = true; if (this.ground.tiles.size) this.ground.relight(); }
   }
+  // What the baked light says of a place with nothing at all around it.
+  measure() { const { ground, air } = this.V.atlas.fit, open = (w, at) => [0, 1, 2, 3].map((k) => Math.min(1, Math.max(0, w[at + k * 8]))); return { ground: open(ground, 0), air: open(air, 64) }; }
+  // How far the eye has come into the other country.
+  enter(w) { const { here } = this.country; if (Math.abs(w - here.value) < 0.004 && (w === here.value || (w > 0 && w < 1))) return; here.value = w; this.apply(); }
   update(dt) { if (this.speed) { this.time = (this.time + dt * this.speed) % 24; this.apply(); } }
 }

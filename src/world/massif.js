@@ -24,31 +24,49 @@ const NEAR = [24, 30, 36, 48], hand = uniform(2.1);
 // other: how high it is, and which way it faces, how bare it is and what lies on it.
 export class Massifs {
   constructor(ground) {
-    const { peaks, grid } = ground.atlas; this.ground = ground; this.edge = grid.edge; this.rows = []; let w = 0, h = 0; for (const P of peaks) { this.rows.push(h); w = Math.max(w, up(P.w)); h += up(P.h); } this.w = w; this.h = h;
+    const { peaks, grid } = ground.atlas; this.ground = ground; this.edge = grid.edge; this.rows = []; let w = 0, h = 0; for (const P of peaks) { this.rows.push(h); w = Math.max(w, up(P.w)); h += up(P.h); } this.w = w; this.h = h; this.tall = peaks.map((P) => new Float32Array(P.w * P.h)); this.sunny = peaks.map((P) => new Uint8Array(P.w * P.h).fill(255)); this.dim = new Set();
     this.high = new Uint16Array(B * B * 2); this.flat = new Float32Array(B * B); this.lies = Array.from({ length: LEVELS }, (_, l) => new Uint8Array((B >> l) ** 2 * 4)); this.staging = new Map();
-    const H = new Uint16Array(w * h * 2), R = Array.from({ length: LEVELS }, (_, l) => new Uint8Array((w >> l) * (h >> l) * 4)); this.spans = peaks.map((P) => this.measure(P));
+    const H = new Uint16Array(w * h * 2), R = this.R = Array.from({ length: LEVELS }, (_, l) => new Uint8Array((w >> l) * (h >> l) * 4)); this.spans = peaks.map((P) => this.measure(P));
     peaks.forEach((P, q) => { for (let b = 0; b * B < P.h; b++) for (let a = 0; a * B < P.w; a++) {
       this.square(P, a, b); for (let v = 0; v < B; v++) H.set(this.high.subarray(v * B * 2, (v + 1) * B * 2), ((this.rows[q] + b * B + v) * w + a * B) * 2);
-      for (let l = 0; l < LEVELS; l++) { const n = B >> l; for (let v = 0; v < n; v++) R[l].set(this.lies[l].subarray(v * n * 4, (v + 1) * n * 4), (((this.rows[q] >> l) + b * n + v) * (w >> l) + a * n) * 4); }
+      this.keep(q, a, b);
     } });
     const edge = THREE.ClampToEdgeWrapping, make = (data, format, type) => { const t = new THREE.DataTexture(data, w, h, format, type); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = edge; t.needsUpdate = true; return t; };
     this.peak = make(H, THREE.RGFormat, THREE.HalfFloatType); this.ridge = make(R[0], THREE.RGBAFormat, THREE.UnsignedByteType); this.ridge.mipmaps = R.map((data, l) => ({ data, width: w >> l, height: h >> l })); this.ridge.minFilter = THREE.LinearMipmapLinearFilter; this.ridge.anisotropy = 4;
+    // How much of the sky each place sees, at half the fineness.
+    if (peaks.some((P) => P.open)) { const O = new Uint8Array((w >> 1) * (h >> 1)).fill(255); peaks.forEach((P, q) => { const n = (P.w + 1) >> 1; for (let j = 0; j < (P.h + 1) >> 1 && P.open; j++) O.set(P.open.subarray(j * n, (j + 1) * n), ((this.rows[q] >> 1) + j) * (w >> 1)); }); this.sky = make(O, THREE.RedFormat, THREE.UnsignedByteType); this.sky.image.width = w >> 1; this.sky.image.height = h >> 1; }
     ranges.count = peaks.length; ranges.size.value.set(w, h); peaks.forEach((P, q) => { ranges.edge.array[q].set(this.X(P.i), this.X(P.j), this.X(P.i + P.w - 1), this.X(P.j + P.h - 1)); ranges.row.array[q] = this.rows[q]; });
   }
   X(i) { return i * CELL - this.edge; }
+  keep(q, a, b) { for (let l = 0; l < LEVELS; l++) { const n = B >> l, W = this.w >> l; for (let v = 0; v < n; v++) this.R[l].set(this.lies[l].subarray(v * n * 4, (v + 1) * n * 4), (((this.rows[q] >> l) + b * n + v) * W + a * n) * 4); } }
+  // Where the sun gets to on the mountains themselves. The shadow is drawn along from
+  // place to place, away from the sun, sinking as it goes: once over the net and it is done.
+  shine(q, sun) {
+    const P = this.ground.atlas.peaks[q], { w, h } = P, H = this.tall[q], out = this.sunny[q], far = Math.hypot(sun[0], sun[2]), ax = Math.abs(sun[0]), az = Math.abs(sun[2]), swap = ax > az, rows = swap ? w : h, n = swap ? h : w, sr = Math.sign(swap ? sun[0] : sun[2]) || 1, lean = (swap ? sun[2] : sun[0]) / Math.max(ax, az), drop = CELL * Math.max(sun[1], 0.05) / Math.max(ax, az) , at = swap ? (r, k) => k * w + r : (r, k) => r * w + k;
+    let past = new Float32Array(n).fill(-1e9), now = new Float32Array(n);
+    for (let c = 0, r = sr > 0 ? rows - 1 : 0; c < rows; c++, r -= sr) {
+      for (let k = 0; k < n; k++) { const u = Math.min(n - 1.001, Math.max(0, k + lean)), a = u | 0, f = u - a, s = past[a] + (past[a + 1] - past[a]) * f - drop, o = at(r, k), y = H[o], over = s - y; now[k] = over > 0 ? s : y; out[o] = over <= -0.6 ? 255 : over >= 1.6 ? 0 : 255 * (1.6 - over) / 2.2; }
+      [past, now] = [now, past];
+    }
+    for (let j = 0; j < h; j++) for (let i = 0, o = ((this.rows[q] + j) * this.w) * 4 + 3; i < w; i++, o += 4) this.R[0][o] = out[j * w + i];
+    for (let l = 1; l < LEVELS; l++) { const A = this.R[l - 1], D = this.R[l], W = this.w >> l, V = this.w >> (l - 1); for (let j = this.rows[q] >> l, e = j + (h >> l); j < e; j++) for (let i = 0; i < w >> l; i++) { const o = (j * 2 * V + i * 2) * 4 + 3; D[(j * W + i) * 4 + 3] = (A[o] + A[o + 4] + A[o + V * 4] + A[o + V * 4 + 4] + 2) >> 2; } }
+  }
+  // One mountain a picture, until all of them are lit anew. At the start: all at once.
+  relight(all = false) { for (const q of this.tall.keys()) this.dim.add(q); if (all) while (this.dim.size) this.light(false); }
+  light(send = true) { const q = this.dim.values().next().value; if (q === undefined) return; this.dim.delete(q); this.shine(q, this.ground.sun); if (send || !this.dim.size) this.ridge.needsUpdate = true; }
   // One square of a mountain, for both pictures, with each of its smaller versions.
   square(P, a, b) {
-    const { earth } = this.ground, { w, h, H } = P, L = this.lies[0], at = (i, j) => { i = Math.min(w - 1, Math.max(0, i)); j = Math.min(h - 1, Math.max(0, j)); return earth ? earth.seen(P, i, j) : H[j * w + i]; };
+    const { earth } = this.ground, { w, h, H } = P, L = this.lies[0], q = this.ground.atlas.peaks.indexOf(P), tall = this.tall[q], sunny = this.sunny[q], at = (i, j) => { i = Math.min(w - 1, Math.max(0, i)); j = Math.min(h - 1, Math.max(0, j)); return earth ? earth.seen(P, i, j) : H[j * w + i]; };
     for (let v = 0, o = 0; v < B; v++) for (let u = 0; u < B; u++, o++) {
-      const i = a * B + u, j = b * B + v, dx = at(i - 1, j) - at(i + 1, j), dz = at(i, j - 1) - at(i, j + 1), r = 0.5 / Math.hypot(dx, dz, 2 * CELL); this.flat[o] = at(i, j);
-      L[o * 4] = (dx * r + 0.5) * 255 + 0.5; L[o * 4 + 1] = (dz * r + 0.5) * 255 + 0.5; L[o * 4 + 2] = earth ? earth.bareness : 0; L[o * 4 + 3] = 255;
+      const i = a * B + u, j = b * B + v, dx = at(i - 1, j) - at(i + 1, j), dz = at(i, j - 1) - at(i, j + 1), r = 0.5 / Math.hypot(dx, dz, 2 * CELL), y = this.flat[o] = at(i, j), s = i < w && j < h ? j * w + i : -1; if (s >= 0) tall[s] = y;
+      L[o * 4] = (dx * r + 0.5) * 255 + 0.5; L[o * 4 + 1] = (dz * r + 0.5) * 255 + 0.5; L[o * 4 + 2] = Math.max(earth ? earth.bareness : 0, P.rock && s >= 0 ? P.rock[s] * 0.667 : 0); L[o * 4 + 3] = s >= 0 ? sunny[s] : 255;      // up to two thirds: rock that always lay open; all of it: cut
     }
     splitHeights(this.flat, this.high);
     for (let l = 1; l < LEVELS; l++) { const n = B >> l, A = this.lies[l - 1], D = this.lies[l]; for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) for (let c = 0; c < 4; c++) { const o = (v * 2 * n * 2 + u * 2) * 4 + c; D[(v * n + u) * 4 + c] = (A[o] + A[o + 4] + A[o + n * 8] + A[o + n * 8 + 4] + 2) >> 2; } }
   }
   // What a cut has changed is sent to the chip again.
   again(P) {
-    const q = this.ground.atlas.peaks.indexOf(P); for (const k of P.fresh) { const a = k >> 6, b = k & 63; if (a * B >= P.w || b * B >= P.h) continue; this.square(P, a, b); this.patch(this.peak, this.high, 0, a * B, this.rows[q] + b * B); for (let l = 0; l < LEVELS; l++) this.patch(this.ridge, this.lies[l], l, (a * B) >> l, (this.rows[q] + b * B) >> l); } this.measure(P, this.spans[q], P.fresh); P.fresh.clear();
+    const q = this.ground.atlas.peaks.indexOf(P); for (const k of P.fresh) { const a = k >> 6, b = k & 63; if (a * B >= P.w || b * B >= P.h) continue; this.square(P, a, b); this.keep(q, a, b); this.patch(this.peak, this.high, 0, a * B, this.rows[q] + b * B); for (let l = 0; l < LEVELS; l++) this.patch(this.ridge, this.lies[l], l, (a * B) >> l, (this.rows[q] + b * B) >> l); } this.measure(P, this.spans[q], P.fresh); P.fresh.clear(); this.dim.add(q);
   }
   patch(map, data, l, x, y) { const key = map.id * 8 + l, n = B >> l; let s = this.staging.get(key); if (!s) { s = new THREE.DataTexture(data, n, n, map.format, map.type); s.minFilter = s.magFilter = THREE.LinearFilter; this.staging.set(key, s); } s.needsUpdate = true; this.ground.stage.renderer.copyTextureToTexture(s, map, null, new THREE.Vector2(x, y), 0, l); }
   // How low and how high each square of it reaches, for every width of square.
@@ -57,7 +75,7 @@ export class Massifs {
     const { w, h, lo, hi } = S[0]; for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { if (fresh && ![0, 1].some((u) => [0, 1].some((v) => fresh.has(((a + u) >> 1) * 64 + ((b + v) >> 1))))) continue; let l = 1e9, t = -1e9; for (let j = b * SEG; j <= Math.min(P.h - 1, (b + 1) * SEG); j++) for (let i = a * SEG; i <= Math.min(P.w - 1, (a + 1) * SEG); i++) { const y = P.H[j * P.w + i]; if (y < l) l = y; if (y > t) t = y; } lo[b * w + a] = l - 1; hi[b * w + a] = t + 1; }
     for (let k = 1; k < S.length; k++) { const A = S[k - 1], D = S[k]; D.lo.fill(1e9); D.hi.fill(-1e9); for (let b = 0; b < A.h; b++) for (let a = 0; a < A.w; a++) { const o = (b >> 1) * D.w + (a >> 1); D.lo[o] = Math.min(D.lo[o], A.lo[b * A.w + a]); D.hi[o] = Math.max(D.hi[o], A.hi[b * A.w + a]); } } return S;
   }
-  close() { for (const s of this.staging.values()) s.dispose(); ranges.count = 0; }
+  close() { this.sky?.dispose(); for (const s of this.staging.values()) s.dispose(); ranges.count = 0; }
 }
 
 // --- drawing them ------------------------------------------------------------------

@@ -170,6 +170,7 @@ export class Stage {
       rays.maxDensity.value = 0.35;
       rgb = rgb.add(vec3(1.0, 0.72, 0.42).mul(rays.getTextureNode().r).mul(0.55));
     }
+    const raw = this.country ? rgb.toVar() : null;
 
     let bright = null, halo = null;                             // the shine round what is bright: at night it is laid on last, so lamps keep their gold
     if (this.glow) { halo = this.glow.at(uv()).mul(0.12).toVar(); rgb = rgb.add(halo.mul(this.moonlit.oneMinus())); }
@@ -193,6 +194,8 @@ export class Stage {
     rgb = rgb.mul(rgb.mul(2.51).add(0.03)).div(rgb.mul(rgb.mul(2.43).add(0.59)).add(0.14)).clamp(0, 1);
     const d = uv().sub(0.5).length();
     rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.2).oneMinus());
+    // A country of its own has its own film as well (see world/winter.js).
+    if (raw) rgb = mix(rgb, this.country.develop(raw.add((halo ?? vec3(0)).mul(1 / 0.12).mul(this.country.u.bloom)), this), this.country.here);
     // Less than one step of what the screen can show: skies come out without
     // bands, and nobody can see it.
     // On the scale the screen has, where a step in the dark is far smaller.

@@ -107,7 +107,7 @@ apart = np.minimum(np.maximum(np.maximum(wx(0) - 0, np.abs(X - (aut.DX - 64)) - 
 diff = fill(np.where(fixed, want - land, 0), fixed | rest, 40); land = np.where(fixed, want, land + diff * smooth(335, 250, apart) + 0 * diff); say('patches joined')
 
 # --- mountains ----------------------------------------------------------------------------------
-land, patches, trails, marks = P.raise_all(land, X, Z, dict(quick='--quick' in sys.argv, say=say, roads=roads, rivers=rivers, cache=CACHE, shore=shore)); say('mountains')
+np.save(os.path.join(CACHE, 'before.npy'), land); land, patches, trails, marks = P.raise_all(land, X, Z, dict(quick='--quick' in sys.argv, say=say, roads=roads, rivers=rivers, cache=CACHE, shore=shore)); say('mountains')
 OV = P.overlook_patch(land, look); patches.append(OV)
 
 # --- roads lie easier than the land -----------------------------------------------------------
@@ -130,6 +130,7 @@ parts = dict(cover=(cover8, 4), biomes=(biomes, 2), shore=((np.clip(-lake, -32, 
 for i, r in enumerate(rivers): parts[f'river{i}'] = (r.astype(np.float32), 4)
 lines = [r['line'] for r in walkways] + trails
 for i, r in enumerate(lines): parts[f'way{i}'] = (np.asarray(r)[:, :2].astype(np.float32), 2)
+for i, p in enumerate(patches): parts[f'rock{i}'] = ((np.clip(p['rock'] if 'rock' in p else np.zeros(p['H'].shape), 0, 1) * 255).astype(np.uint8), 1); o = p['H'][::2, ::2].shape; parts[f'open{i}'] = ((p.get('open', np.ones(o)) * 255).astype(np.uint8), 1)
 for i, p in enumerate(patches): heights[f'peak{i}'] = (p['H'], -50.0, 605.35)
 lent = {n: [{**o, 'x': o['x'] + aut.DX, 'z': o['z'] + aut.DZ, **({'y': o['y'] + aut.UP} if 'y' in o else {})} for o in aut.kit.m[n] if aut.lo <= o['x'] < aut.hi and aut.lo <= o['z'] < aut.hi] for n in ('houses', 'props', 'cliffs', 'hamlets')}
 parts['inset.h'] = (np.round((look.H - look.H.min()) / (look.H.max() - look.H.min()) * 65535).astype(np.uint16), 1); parts['inset.d'] = (look.D.astype(np.uint16), 1)

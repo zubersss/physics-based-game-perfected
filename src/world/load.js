@@ -55,7 +55,7 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   const { size, low, high, info } = layout, heights = (name, wide, rows, low, high, from = array) => unstep(from(`${name}.low`), from(`${name}.high`), wide, rows, low, high), n = Math.round(Math.sqrt(array('top.low').length)), height = heights('top', n, n, low, high);
   info.houses.forEach((h) => { h.solid ??= [[0, 0, h.size[0] / 2, h.size[1] / 2]]; });
   // Mountains, on a net of their own, in whole centimetres.
-  const peaks = layout.peaks?.map((p, q) => ({ ...p, rough: layout.relief ?? 1, H: heights(`peak${q}`, p.w, p.h, -50, 605.35) }));
+  const peaks = layout.peaks?.map((p, q) => ({ ...p, rough: layout.relief ?? 1, H: heights(`peak${q}`, p.w, p.h, -50, 605.35), ...(land?.index[`rock${q}`] ? { rock: array(`rock${q}`).slice(), open: array(`open${q}`).slice() } : {}) }));
   const plot = ({ trees, shrubs, rocks, eye }, from) => { const own = from('height'), height = new Float32Array(own.length); for (let i = 0; i < own.length; i++) height[i] = THREE.DataUtils.fromHalfFloat(own[i]); return { height, ground: from('ground').slice(), worn: from('worn').slice(), glow: from('home.glow').slice(), air: from('home.air').slice(), trees: trees.filter(vista(eye)), shrubs, rocks, eye }; };
   const home = layout.plot === false ? null : plot(layout, array), each = (name, count, from = array) => Array.from({ length: count }, (_, i) => from(name + i).slice());
   const shared = { info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2', 'houses'].map((q) => [q, info[q]])), fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } }, more = {};

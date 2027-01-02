@@ -70,10 +70,12 @@ SNOW = [
     line([(1596, 535), (1672, 550)], [(1596, 224), (1672, 220)]),
     line([(1151, 764), (1200, 775), (1300, 781), (1480, 772), (1672, 760)], [(1151, 137), (1300, 139), (1672, 148)]),
     line([(1151, 880), (1300, 884), (1672, 870)], [(1151, 116), (1300, 117), (1672, 118)]),
+    # below the picture: the wood runs on toward us, and the bluffs go down into the mist
+    line([(1153, 1060), (1220, 1010), (1672, 990)], [(1153, 93), (1300, 92), (1672, 92)]), line([(730, 1420), (1146, 1420)], [(730, 94), (1146, 94)]),
 ]
 
 
-def columns(picture=None, step=2, near=112.0, far=420.0, dd=0.5):
+def columns(picture=None, step=2, near=90.0, far=420.0, dd=0.5):
     """The mountain as the picture shows it: heights for every `step` points across and every `dd` metres away. With the picture given, the walls are folded as its light says."""
     xs = np.arange(0, WIDE + 1, step, float); ds = np.arange(near, far, dd); H = np.full((len(ds), len(xs)), np.nan); foldings = folds(picture, xs) if picture is not None else {}
     for c, x in enumerate(xs):
@@ -101,6 +103,15 @@ def folds(picture, xs):
         if on.sum() < 8: continue
         s = np.interp(np.arange(len(xs)), np.flatnonzero(on), s[on]); s = np.convolve(np.pad(s, 2, mode='edge'), np.ones(5) / 5, 'valid'); k = np.ones(31) / 31; slow = np.convolve(np.pad(s, 15, mode='edge'), k, 'valid'); g = -np.cumsum(s - slow); g -= np.convolve(np.pad(g, 15, mode='edge'), k, 'valid'); amp = np.percentile(np.abs(g[on]), 92) + 1e-6; h = float(np.nanmean(np.abs(t['y'](xs[on]) - b['y'](xs[on])))) / F * 250; out[name] = np.clip(g / amp, -1.3, 1.3) * min(3.2, 0.9 + h * 0.10) * np.clip(np.minimum(xs - t['x0'], t['x1'] - xs) / 24, 0, 1)
     return out
+
+
+def rocks(picture):
+    """Where the picture shows bare rock, 0 to 1. Rock is darker in blue than any snow, lit or not; what is dark outside the walls is a tree."""
+    from PIL import Image, ImageFilter
+    a = np.asarray(Image.fromarray(picture).filter(ImageFilter.GaussianBlur(1.2))).astype(float); dark = np.clip((172 - a[..., 2]) / 34, 0, 1); xs = np.arange(a.shape[1], dtype=float); y = np.arange(a.shape[0])[:, None]; wall = np.zeros(dark.shape); sure = np.zeros(dark.shape)
+    for t, b in CLIFFS.values():
+        on = (xs >= max(t['x0'], b['x0']) - 4) & (xs <= min(t['x1'], b['x1']) + 4); p, q = np.minimum(t['y'](xs), b['y'](xs)), np.maximum(t['y'](xs), b['y'](xs)); wall = np.maximum(wall, on * np.clip(1 - np.maximum(p - y, y - q) / 9, 0, 1)); sure = np.maximum(sure, on * np.clip(np.minimum(y - p, q - y) / 6, 0, 1))
+    mist = smooth(600, 760, y); return np.maximum(dark * np.clip(wall * 1.6, 0, 1), sure * (0.55 * smooth(0.12, 0.5, dark) + 0.75 * mist))
 
 
 # --- the whole mountain -----------------------------------------------------------------------
@@ -136,17 +147,21 @@ def mountain(east, south, picture=None):
     for line_ in (CREST, ARM, *BUTTRESS): q, h_, _ = along(wx, wz, line_); k = 1 / (q + 6) ** 3; top += h_ * k; sum_ += k; far = np.minimum(far, q)
     top /= sum_; t = np.clip(rim / (rim + far / 620 + 1e-6), 0, 1); body = (top + EYE) * t ** 1.12; body = body + (ridged(wx, wz, 190, 3, 7) - 0.55) * 84 * np.clip(t * (1 - t) * 4, 0, 1) * smooth(10, 110, far)
     # the gap of mist before the ledge, the gully and the basin in the east
-    gap = along(r, d, [(-95, 190, 0), (-50, 110, 0), (14, 66, 0), (120, 60, 0), (260, 10, 0)]); body = body - 110 * np.exp(-(gap[0] / 40) ** 2) * smooth(0, 60, gap[2] + 20)
+    gap = along(r, d, [(-95, 190, 0), (-50, 110, 0), (14, 66, 0), (60, 40, 0)]); body = body - 110 * np.exp(-(gap[0] / 40) ** 2) * smooth(0, 60, gap[2] + 20)
     q = along(east, south, [(a, b, 0) for a, b in RUNOUT]); body = body - 30 * np.exp(-(q[0] / 34) ** 2) * smooth(30, 120, q[2]); body = body + (20 - body) * 0.85 * np.exp(-(np.hypot(east - 483, south + 161) / 60) ** 2)
     body = np.maximum(body, 0); body = tiers(body - EYE, r, d, TIERS, 0.92 * smooth(0.12, 0.35, t) * smooth(-0.32, 0.18, fbm(r, d, 150, 2, 77))) + fbm(r, d, 22, 3, 31) * 2.0 * np.clip(t * 2.2, 0, 1)
-    # his ledge: a shelf of snow that comes round from the left, with a steep drop to its right
-    q, _, run = along(r, d, [(-26, 34, 0), (-12, 21, 0), (-7, 13, 0), (-3.9, 7, 0), (-1.8, 2, 0), (-1, -6, 0), (-5, -20, 0), (-18, -34, 0)]); right = (r > np.interp(d, [-34, -20, -6, 2, 7, 13, 21, 34], [-18, -5, -1, -1.8, -3.9, -7, -12, -26])); flat = -2.6 - 0.10 * np.maximum(d - 9, 0) - 0.06 * np.maximum(-d - 8, 0); k = np.exp(-(np.maximum(q - 2.3, 0) / 3.2) ** 2); body = body + (flat - body) * k; near = (d > -30) & (d < 60); body = np.where(near & right, np.minimum(body, flat - 1.15 * np.maximum(q - 2.6, 0) * smooth(-30, -8, d)), np.where(near & ~right, np.maximum(body, np.minimum(flat + 0.55 * np.maximum(q - 3, 0), 3.5 - 0.5 * np.maximum(q - 12, 0) - 0.12 * np.maximum(d - 14, 0))) * (q < 24) + body * (q >= 24), body))
+    # his ledge: a shelf of snow that comes round from behind a bluff on the left, with a steep drop to its right
+    q, wide, run = along(r, d, [(-30, 24, 1.8), (-17, 18.5, 1.6), (-10.5, 16.8, 1.3), (-6.9, 14.6, 1.1), (-5.3, 11.8, 1.1), (-4.2, 8.6, 1.6), (-2.7, 5, 2.2), (-1.9, 2, 2.3), (-1.3, -6, 2.3), (-5, -20, 2.3), (-20, -36, 2.3)]); edge = np.interp(d, [-36, -20, -6, 2, 5, 8.6, 11.8, 14.6, 16.8, 18.5, 24], [-20, -5, -1.3, -1.9, -2.7, -4.2, -5.3, -6.9, -10.5, -17, -30]); right = (r > edge) | (d > 19); flat = -2.75 - 0.05 * np.maximum(d - 9, 0) - 0.06 * np.maximum(-d - 8, 0); near = (d > -34) & (d < 44) & (r > -60)
+    bluff = np.minimum(flat + 3.2 * np.maximum(q - wide, 0), 1.9 + 1.0 * noise(r, d, 5, 61) - 0.9 * np.maximum(d - 13.5, 0) - 0.05 * np.maximum(-edge + r - 9, 0)) * smooth(6.5, 9.5, d) + (1 - smooth(6.5, 9.5, d)) * np.minimum(flat + 0.50 * np.maximum(q - wide, 0), 3.5 - 0.3 * np.maximum(q - 14, 0))
+    k = smooth(wide + 2.2, wide, q); drop = flat - 1.5 * np.maximum(q - wide, 0) * smooth(-34, -8, d); beside = np.where(right, np.minimum(body, drop), np.maximum(body * smooth(18, 40, q) + np.minimum(body, 0) * (1 - smooth(18, 40, q)), bluff) * smooth(40, 24, q) + body * smooth(24, 40, q)); body = np.where(near, beside + (flat - beside) * k, body)
     # the two are joined by spreading their difference over what the picture does not show
     hold = mine | (rho > 1.03); body = np.where(rho > 1.03, -EYE, body); h = body + fill(np.where(mine, seen - body, 0), hold, 40) * np.where(mine, 1, smooth(8, 60, d) * (1 - 0.0 * d))
     # nothing may stand in front of or behind what the picture shows
     off = np.maximum(np.maximum(300 - u, u - WIDE + 1), 0) / F; e = np.clip(u, 300, WIDE - 1); sky = (Y0 - np.interp(e, xs, [SKY['y'](x) for x in xs])) / F * d + off * d * 1.6; dsky = np.interp(e, xs, [SKY['d'](x) for x in xs]); past = d - dsky; h = np.where((d > 1) & (past > 0) & ~mine, np.minimum(h, sky - np.minimum(past * 0.55, 1.5 + past * 0.1)), h)
-    low = np.interp(u, [-400, 60, 170, 300, 430, 480, 540, 700, 1672, 2300], [200, 330, 425, 470, 540, 690, 860, 900, 880, 500]); h = np.where((d > 14) & (d < 330) & (u < 560) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(8, 40, d)), h); h = np.where((d > 10) & (d < 142) & (u >= 560) & (u < 2300) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(4, 22, d)), h)
-    return np.maximum(h + EYE, 0), mine, rho
+    low = np.interp(u, [-400, 40, 170, 200, 300, 430, 480, 540, 700, 1150, 1180, 1672, 2300], [200, 330, 430, 590, 610, 640, 700, 860, 960, 1000, 940, 930, 500]); h = np.where((d > 17) & (d < 330) & (u < 560) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(12, 24, d)), h); h = np.where((d > 12) & (d < 142) & (u >= 560) & (u < 2300) & ~mine, np.minimum(h, -(low - Y0) / F * d * smooth(8, 22, d)), h)
+    rock = np.zeros(h.shape)
+    if picture is not None: k = rocks(picture); rock = np.where(mine, take(k, np.clip(u, 0, WIDE - 1), np.clip(Y0 - h / np.maximum(d, 1) * F, 0, TALL - 1)), 0)
+    return np.maximum(h + EYE, 0), mine, rho, rock
 
 
 def trail(h, cell, x0, z0):

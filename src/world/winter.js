@@ -7,7 +7,7 @@
 // of this map into one of that scene, `outward` turns it back.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, uniform, uniformArray, vec2, vec3, vec4, float, int, uv, texture, mix, max, min, abs, dot, cross, normalize, smoothstep, clamp, sqrt, sin, cos, asin, acos, atan, exp, exp2, select, cameraPosition, dFdx, dFdy, sRGBTransferEOTF,
+  Fn, If, uniform, uniformArray, vec2, vec3, vec4, float, int, uv, texture, mix, max, min, abs, dot, pow, cross, normalize, smoothstep, clamp, sqrt, sin, cos, asin, acos, atan, exp, exp2, select, cameraPosition, dFdx, dFdy, sRGBTransferEOTF,
 } from 'three/tsl';
 import { lens, keen } from './light.js';
 
@@ -76,9 +76,9 @@ export class Winter {
   // A film curve: darks end in lavender, lights in cream. Sunlit snow lies high on the
   // curve, where everything is pressed together, and is drawn apart again.
   develop(v, { tone, wash }) {
-    const { u } = this, curve = (t) => { const a = t.mul(t), b = a.mul(a); return t.sub(b.mul(b).mul(t.oneMinus()).mul(DEEP)); };
+    const { u } = this; return Fn(() => { const curve = (t) => { const a = t.mul(t), b = a.mul(a); return t.sub(b.mul(b).mul(t.oneMinus()).mul(DEEP)); };
     const x = max(v.mul(EXPOSED), 1e-5).pow(u.contrast), t = curve(x.div(x.add(1))).toVar(), g = dot(t, vec3(0.3, 0.59, 0.11)).toVar(); t.assign(clamp(mix(vec3(g), t, u.sat), 0, 1)); t.assign(mix(vec3(dot(t, vec3(0.3, 0.59, 0.11))).mul(wash), t, tone));
-    const q = uv().sub(0.5); return sRGBTransferEOTF(mix(u.shadow, u.light, t).mul(float(1).sub(dot(q, q).mul(u.vignette))).clamp(0, 1));
+    const q = uv().sub(0.5); return sRGBTransferEOTF(mix(u.shadow, u.light, t).mul(float(1).sub(dot(q, q).mul(u.vignette))).clamp(0, 1)); })();
   }
 
   // --- the ground ------------------------------------------------------------------------
@@ -86,7 +86,7 @@ export class Winter {
   // trodden, `edge` how far from the water, `shade` how much bough hangs over it, `w` how
   // much winter there is, `cut` how much of it is rock that has been laid open.
   // Gives the colour in shade; `sun` is by how much sunlight warms it.
-  skin(V, { P, base, worn, edge, shade, w, cut, natural, off, pick, sheer }) {
+  skin(V, { P, base, worn, edge, shade, w, cut, natural, off, pick, known = null }) {
     const { ground_c: A, ground_n: N } = V.tex, { u } = this, fine = exp2(keen).mul(0.65), p = this.native(P).toVar(), b = this.inward(base).toVar(), gx = this.inward(dFdx(P)).toVar(), gy = this.inward(dFdy(P)).toVar(), means = uniformArray(MEANS.map((m) => new THREE.Vector3(...m)), 'vec3');
     // slow, wandering light and dark, as wind lays snow
     const drifts = (q) => sin(q.x.add(sin(q.y.mul(0.73).add(1.3)).mul(2.1))).mul(sin(q.y.mul(1.13).add(sin(q.x.mul(0.61)).mul(1.7)))).mul(0.5).add(0.5);
@@ -95,7 +95,7 @@ export class Winter {
     // --- rock: wherever it is steep or has been cut. Walls are split from top to foot, so the scan is
     // read once as it is and twice drawn out upright, from whichever side shows it best.
     const nx = abs(b.x), nz = abs(b.z), fromX = nx.greaterThan(nz), along = select(fromX, p.z, p.x), da = [gx, gy].map((d) => vec2(select(fromX, d.z, d.x), d.y.negate())), wall = (T, a, c, i) => at(T, vec2(along.add(sin(p.y.mul(0.11).add(along.mul(0.05))).mul(1.6)).div(a), p.y.negate().div(c)), i, da.map((d) => d.div(vec2(a, c))));
-    const tall = wall(N, 17, 71, int(SNOW + 5)).toVar(), mid = wall(N, 7.3, 19, int(SNOW + 5)).toVar(), lump = tall.a.mul(0.5).add(mid.a.mul(0.5)), steep = smoothstep(0.64, 0.47, b.y.add(mid.y.sub(0.5).mul(0.22)).add(n1.sub(0.5).mul(0.05)).sub(sheer)).mul(natural), rock = max(steep, cut).toVar();
+    const tall = wall(N, 17, 71, int(SNOW + 5)).toVar(), mid = wall(N, 7.3, 19, int(SNOW + 5)).toVar(), lump = tall.a.mul(0.5).add(mid.a.mul(0.5)), sheer = smoothstep(0.72, 0.56, b.y.add(mid.y.sub(0.5).mul(0.24)).add(n1.sub(0.5).mul(0.05))), steep = (known ? mix(sheer, max(sheer, smoothstep(0.40, 0.62, known.x.add(lump.sub(0.5).mul(0.45)).add(n2.sub(0.5).mul(0.12)))), known.y) : sheer).mul(natural), rock = max(steep, cut).toVar();
     // --- the other five grounds
     const trodden = smoothstep(0.10, 0.60, worn), wet = smoothstep(0.35, -0.10, edge).toVar(), thin = smoothstep(0.92, 0.45, w.add(n1.sub(0.5).mul(0.25))), patchy = max(smoothstep(0.35, 0.9, shade.add(n1.sub(0.5).mul(0.4))).mul(0.62), thin).mul(trodden.mul(0.6).oneMinus()), pebbles = smoothstep(0.55, 0.05, edge.add(n2.sub(0.5).mul(0.5)));
     const weights = [max(float(1).sub(patchy).sub(trodden).sub(pebbles).sub(rock), 0), patchy, trodden, float(0), pebbles, rock.mul(1.5)].map((x) => float(x).toVar()), i1 = int(0).toVar(), w1 = weights[0].toVar(), i2 = int(0).toVar(), w2 = float(-1).toVar();
@@ -127,7 +127,9 @@ export class Winter {
     const cool = mix(vec3(1.10, 1.12, 1.17), vec3(0.98, 1.20, 1.24), smoothstep(0.3, 0.8, n1).mul(smoothstep(30, 8, off))); col.mulAssign(mix(vec3(1), mix(vec3(0.93, 0.97, 1.03), vec3(1.02, 1.0, 0.985), n1.mul(0.6).add(n2.mul(0.4))).mul(cool), white)); col.mulAssign(mix(vec3(1), strokes(p), white.mul(smoothstep(45, 130, off)).mul(0.62)));
     col.mulAssign(mix(vec3(1), mix(vec3(0.64, 0.72, 0.92), vec3(1.05, 1.03, 1.0), smoothstep(0.22, 0.70, lies)), white.mul(smoothstep(75, 30, off)).mul(0.33)));
     col.mulAssign(mix(float(1), float(0.45), wet.mul(white.oneMinus()))); rough.assign(mix(rough, float(0.35), wet));
-    const L = this.inward(u.toSun); pick.sun.assign(mix(vec3(1), vec3(1.08, 1.04, 0.95).div(cool), white)); pick.open.assign(float(0.72).add(nn.y.mul(0.28)).add(dot(nn.xz.sub(b.xz.mul(0.5)), L.xz).mul(0.45)).max(0.2).mul(ao));
+    // High up the last light is redder, and a gully sees less of the sky than a field.
+    const glow = known ? mix(vec3(1), vec3(1.02, 0.86, 0.74), known.y) : vec3(1), sees = known ? mix(float(1), pow(known.z, 1.5), known.y) : float(1);
+    const L = this.inward(u.toSun); pick.sun.assign(mix(mix(vec3(1), vec3(0.42, 0.29, 0.22), rock), vec3(1.08, 1.04, 0.95).div(cool), white).mul(glow));      // rock is all clefts: low sun only catches its edges pick.open.assign(float(0.72).add(nn.y.mul(0.28)).add(dot(nn.xz.sub(b.xz.mul(0.5)), L.xz).mul(0.45)).max(0.2).mul(ao).mul(sees));
     return { colour: col, normal: this.outward(nn), rough, rock };
   }
 
@@ -140,7 +142,7 @@ export class Winter {
     set(u.tint, at('tint')); set(u.shadow, at('shadow')); set(u.light, at('light')); for (const [k, n] of [['glow', 'glow'], ['haze', 'haze'], ['far', 'far'], ['veil', 'veil'], ['calm', 'calm'], ['sat', 'sat'], ['contrast', 'contrast'], ['vignette', 'vignette'], ['bloom', 'bloom']]) u[k].value = at(n);
     // The sun sinks to nothing before the moon takes over.
     const side = t < 0.5 ? 0 : 1, f = side ? Math.min(1, (t - 0.5) * 2.6) : Math.max(0, 1 - t * 2.6), e = f * f * (3 - 2 * f), ours = this.suns[side], sun = this.skies[side].info.sun.map((v) => v * e), amb = at('ambient'), fill = [0.86, 1, 1.12].map((v) => v * at('fill')), up = at('up').map((v, i) => v * amb[i] + fill[i]), down = at('down').map((v, i) => v * amb[i] + fill[i] * 0.62);
-    set(u.toSun, ours); set(u.ground, up); set(u.above, up); set(u.below, down); this.to = ours; if (w <= 0) return;
+    set(u.toSun, ours); set(u.ground, up); set(u.above, up); set(u.below, down); this.to = ours;
     const fill0 = day.fill.value, lit = [day.skyLight, day.bounce, day.sun].map((q) => [q.value.r, q.value.g, q.value.b]); day.toSun.value.lerp(new THREE.Vector3(...ours), w).normalize(); lerp(day.sun.value, sun); day.fill.value = fill0 + (1 - fill0) * w; lerp(day.skyLight.value, up); lerp(day.bounce.value, down);
     // Past the baked ground: what the land, and the air above it, get here.
     const far = (q, a, b) => q.value.set(...a.map((x, i) => x + (b[i] - x) * w)); far(day.openGround, lit[0].map((x, i) => x * 0.62 + lit[2][i] * 0.02), up); far(day.openUp, lit[0].map((x) => x * 0.8), up); far(day.openDown, lit[1].map((x) => x * 0.7), down);

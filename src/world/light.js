@@ -31,6 +31,7 @@ export const day = {
   skyGain: uniform(0.92),
   skyTint: rgb(1, 1, 1),
   lamp: uniform(0.35),                      // how brightly windows glow
+  openGround: rgb(1, 1, 1), openUp: rgb(1, 1, 1), openDown: rgb(1, 1, 1),      // where a country has a light of its own: what land and air get past the baked ground
 };
 const PEAK = 6, DEPTH = 85;                       // the haze is a third as thick 85 m higher
 
@@ -50,6 +51,11 @@ const lampLight = Fn(([P, N]) => { const sum = vec3(0).toVar(); If(anyLamp.great
 // How finely pictures on things are read, against how the shader would have it:
 // sharper while the view is at rest and the rebuild has time to gather every
 // detail, softer while it swings by, when too fine a detail only sparkles.
+// A map may hold a country with a light and a sky of its own (see winter.js). `here`
+// is how far into it the eye has come; everything that asks for the sky or the haze
+// is given both, blended by that.
+let country = null;
+export const useCountry = (c) => { country = c; };
 export const keen = uniform(0), finer = (by) => keen.add(by);
 export const lightCentre = uniform(new THREE.Vector3());
 
@@ -82,10 +88,10 @@ export const onPeak = (P) => Fn(() => {
 const whole = (t) => t.r.add(t.g);
 const wideHeight = (P) => { const h = whole(texture(air.top, onMap(P)).level(0)); if (!air.peak) return h; const q = onPeak(P); return mix(h, whole(texture(air.peak, q.xy).level(0)), q.z); };
 export const groundHeight = (P) => mix(wideHeight(P), whole(texture(air.high, onWindow(P)).level(0)), inReach(P));
-export const groundLight = (P) => mix(day.skyLight.mul(0.62).add(day.sun.mul(0.02)), decode(texture(air.glow, onWindow(P)), tables.ground), inReach(P));
+export const groundLight = (P) => mix(country ? day.openGround : day.skyLight.mul(0.62).add(day.sun.mul(0.02)), decode(texture(air.glow, onWindow(P)), tables.ground), inReach(P));
 export const airLight = (P) => {
   const h = max(P.y.sub(whole(texture(air.high, onWindow(P)).level(0))), 0), at = vec3(onWindow(P), log2(h.add(2)).sub(1.17).div(0.7075).add(0.5).div(5)), off = inReach(P).oneMinus();
-  return { up: varying(mix(decode(texture3D(air.up, at).level(0), tables.air), day.skyLight.mul(0.8), off)), down: varying(mix(decode(texture3D(air.down, at).level(0), tables.air), day.bounce.mul(0.7), off)) };
+  return { up: varying(mix(decode(texture3D(air.up, at).level(0), tables.air), country ? day.openUp : day.skyLight.mul(0.8), off)), down: varying(mix(decode(texture3D(air.down, at).level(0), tables.air), country ? day.openDown : day.bounce.mul(0.7), off)) };
 };
 // Past the edge of the live shadow a map of where the sun gets through takes
 // over, and hills shade whatever lies behind them.
@@ -110,7 +116,7 @@ export const skyStep = uniform(0);                    // a sharper sky has this 
 export const skyAt = (sheet, dir, level = null) => {
   const uv = equirectUV(dir), t = texture(sheet, vec2(uv.x.add(day.skyTurn), clamp(uv.y.oneMinus().mul(2), 0.004, 0.985)));
   const s = (level === null ? t : t.level(level ? skyStep.add(level) : 0)).rgb;
-  return s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint);
+  const own = s.mul(s).mul(PEAK).mul(day.skyGain).mul(day.skyTint); return country ? mix(own, country.sky(dir), country.here) : own;
 };
 
 // Four looks into the shadow map, always at the same four places round a point.
@@ -158,7 +164,7 @@ export const hazeNode = Fn(() => {
   // The haze pools in the valleys and thins with height, so ridges stand clear.
   const low = cameraPosition.y.sub(day.floor).max(-14).div(DEPTH), rise = spot.y.sub(cameraPosition.y).div(DEPTH), k = select(abs(rise).lessThan(0.02), rise.mul(-0.5).add(1), exp(rise.mul(-1)).oneMinus().div(rise));
   const thick = float(1).sub(exp(max(far.sub(45), 0).mul(day.haze).mul(CLEAR).mul(exp(low.mul(-1)).mul(k)).mul(-1)));
-  return vec4(hazeColour(dir), thick.mul(0.93));
+  const own = vec4(hazeColour(dir), thick.mul(0.93)); return country ? mix(own, country.haze(spot), country.here) : own;
 });
 
 // One cheap surface answer for the whole valley: sun with soft shadow, light
@@ -166,11 +172,11 @@ export const hazeNode = Fn(() => {
 export class Surface extends THREE.LightingModel {
   constructor(o) { super(); this.o = o; }        // normal, ao, wrap, through, gloss, open, sky; `own` is how much sun its own leaves let through
   direct({ lightColor, reflectedLight }) {
-    if (this.o.own) lightColor = lightColor.mul(this.o.own);
+    if (this.o.own) lightColor = lightColor.mul(this.o.own); if (this.o.sunny) lightColor = lightColor.mul(this.o.sunny);
     if (this.o.small && suns.sun) {
       const at = varying(vec4(placeIn(suns.sun), this.o.farShade ? hillShade().mul(farShade(true)) : hillShade())); lightColor = lightColor.mul(at.w).mul(glance(suns.sun, at.xyz));
       if (!this.o.far) lightColor = lightColor.mul(glance(suns.small, varying(placeIn(suns.small))));
-    } else { lightColor = lightColor.mul(drift.z); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small)); }
+    } else { lightColor = lightColor.mul(this.o.hill ? mix(drift.z, this.o.hill.x, this.o.hill.y) : drift.z); if (movers.node) lightColor = lightColor.mul(movers.node); if (this.o.farShade) lightColor = lightColor.mul(farShade(this.o.small)); }
     const { normal, wrap = 0, through, gloss, rough = float(0.5), smooth } = this.o, L = day.toSun, d = dot(normal, L);
     // Bumps on a slope that faces away from the sun lie in its shade too.
     const lit = clamp(d.add(wrap).div(1 + wrap)).mul(smooth ? clamp(dot(smooth, L).mul(5)) : 1);
@@ -248,7 +254,8 @@ export function buildLight(stage, sheet) {
   const { scene } = stage;
   scene.backgroundNode = Fn(() => {
     const d = normalize(positionWorldDirection), low = smoothstep(0.02, 0.55, d.y).oneMinus();
-    return mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75));
+    if (!country) return mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75));
+    const both = vec3(0).toVar(); If(country.here.lessThan(0.999), () => { const c = country; country = null; both.assign(mix(skyAt(sheet, d, 0), day.skyLow, low.mul(0.75))); country = c; }); If(country.here.greaterThan(0.001), () => { both.assign(mix(both, country.dome(d), country.here)); }); return both;
   })();
   const h = hazeNode();
   scene.fogNode = fog(h.rgb, h.a);

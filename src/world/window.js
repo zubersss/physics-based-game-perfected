@@ -129,12 +129,12 @@ export class Ground {
     }
     lens.eye.value.copy(camera.position);
     const a = (x + this.ox) / TILE - SIDE / 2, b = (z + this.oz) / TILE - SIDE / 2; if (Math.abs(a - this.a) > 0.62 || Math.abs(b - this.b) > 0.62) this.want(x, z);
-    const t = this.arrived.shift(); if (t) this.accept(t); this.settle(x, z, dt);
+    const t = this.arrived.shift(); if (t) this.accept(t); else if (this.massifs?.dim.size) this.massifs.light(); this.settle(x, z, dt);
     return !!t;
   }
   // The sun has moved: work out afresh where it reaches, a tile at a time.
   relight(first = false) {
-    this.shadeHills(first ? -1 : 500);
+    this.shadeHills(first ? -1 : 500); this.massifs?.relight(first);
     for (const t of this.tiles.values()) this.crew.ask({ shade: [t.i, t.j], sun: this.sun }, 300).then(({ shade }) => {
       if (!this.tiles.has(t.i * 4096 + t.j)) return; const s = t.slope; for (let k = 0; k < shade.length; k++) s[k * 4 + 2] = shade[k];
       this.patch(this.maps.slope, s, mod(t.i, SIDE) * RES, mod(t.j, SIDE) * RES, RES);
