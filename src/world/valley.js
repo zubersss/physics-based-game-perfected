@@ -72,7 +72,7 @@ export async function buildValley(stage, { dir = 'maps/autumn/', kit, sheets } =
       sowing.until = performance.now() + (force ? 2500 : 5); for (const f of [grass.field, fallen.field]) { if (force) f.again(); f.fill(camera, e.y, e.x); if (force) f.round(x, z); }
       const way = 2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.dot(looked)))) + Math.hypot(x - from.x, z - from.z) * 0.06; looked.copy(camera.quaternion); from.set(x, 0, z);      // how fast the view goes by
       swing += (Math.min(1, Math.max(0, way * (1 / 30) / Math.max(dt, 1 / 120) - 0.002) / 0.03) - swing) * (1 - Math.exp(-dt * 12)); keen.value = Math.max(-0.5, Math.min(0.5, Math.log2(stage.renderScale / 0.65))) + swing * 0.7;
-      if (country) hours.enter(land.winter(x, z)); hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;
+      if (country) { const w = land.winter(x, z); hours.enter(w); bits.frost.value = w; bits.cold = land.winter; } hours.update(dt); hearths.update(dt, camera.position); light.follow(camera, force || fresh || hours.moved || it.shade); it.shade = hours.moved = false;
     },
     // What bodies bump into has changed.
     set late(v) { if (v) todo.add('solids'); },
