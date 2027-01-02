@@ -39,7 +39,7 @@ export class Magus {
   update(dt, input) {
     const { pos, vel, map } = this, { pose } = this.me; this.tYaw -= input.look.x * 0.0042; this.tPitch = clamp(this.tPitch - input.look.y * 0.0034, -1.15, 0.95); const k = ease(dt, 20); this.yaw += (this.tYaw - this.yaw) * k; this.pitch += (this.tPitch - this.pitch) * k;
     // --- walking -----------------------------------------------------------
-    const up = clamp(this.lift / 1.2, 0, 1), push = Math.min(1, Math.hypot(input.x, input.y)), want = up > 0.3 ? push * SOAR : push < 0.62 ? push / 0.62 * WALK : WALK + (push - 0.62) / 0.38 * (RUN - WALK), s = Math.sin(this.yaw), c = Math.cos(this.yaw), nx = push ? input.x / push : 0, ny = push ? input.y / push : 0, slow = this.slow ?? 1, wade = up > 0.3 ? 0 : clamp((map.land.level(pos.x, pos.z) - pos.y - 0.15) * 0.9, 0, 0.55), top = want * slow * (1 - wade);
+    const up = clamp(this.lift / 1.2, 0, 1), push = Math.min(1, Math.hypot(input.x, input.y)), want = up > 0.3 ? push * SOAR : push < 0.62 ? push / 0.62 * WALK : WALK + (push - 0.62) / 0.38 * (RUN - WALK), s = Math.sin(this.yaw), c = Math.cos(this.yaw), nx = push ? input.x / push : 0, ny = push ? input.y / push : 0, slow = (this.slow ?? 1) * (this.hurtPace ?? 1), wade = up > 0.3 ? 0 : clamp((map.land.level(pos.x, pos.z) - pos.y - 0.15) * 0.9, 0, 0.55), top = want * slow * (1 - wade);
     // --- which way he faces: where he is going; while casting, toward the spell,
     // his legs still going his way and his back turned between the two. Going
     // away from the spell he steps backward.

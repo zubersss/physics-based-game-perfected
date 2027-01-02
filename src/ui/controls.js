@@ -49,7 +49,7 @@ export class Controls {
   }
   // Some moves take the sliding thumb for themselves, and some are only there where the land allows it.
   own(i) { return !!DECK[prefs.power].buttons[i]?.own; }
-  press(i) { const q = DECK[prefs.power].buttons[i], P = this.game.powers(); if (!q || !P || (q.needs && !P[q.needs])) return; if (this.held >= 0) this.deeds[this.held].classList.remove('on'); this.held = i; this.deeds[i].classList.add('on'); this.game.buzz(8); P.press(q.id); }
+  press(i) { const q = DECK[prefs.power].buttons[i], P = this.game.powers(); if (!q || !P || this.game.able?.() === false || (q.needs && !P[q.needs])) return; if (this.held >= 0) this.deeds[this.held].classList.remove('on'); this.held = i; this.deeds[i].classList.add('on'); this.game.buzz(8); P.press(q.id); }
   lift(i) { if (this.held !== i) return; this.held = -1; this.deeds[i].classList.remove('on'); this.game.powers()?.unpress(); }
   wake() { this.quiet = 0; if (this.was.calm) { this.was.calm = false; this.root.classList.remove('calm'); } }
 

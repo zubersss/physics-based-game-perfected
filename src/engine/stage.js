@@ -58,7 +58,7 @@ export class Stage {
     this.shafts = false;
     this.pipelines = new Map();
     this.exposure = uniform(0.55);
-    this.tone = uniform(1); this.wash = uniform(new THREE.Vector3(1, 1, 1));
+    this.tone = uniform(1); this.hurt = uniform(0); this.flash = uniform(0); this.wash = uniform(new THREE.Vector3(1, 1, 1));
   }
 
   async init({ forceWebGL = false } = {}) {
@@ -196,6 +196,8 @@ export class Stage {
     rgb = rgb.mul(smoothstep(0.35, 0.95, d).mul(0.2).oneMinus());
     // A country of its own has its own film as well (see world/winter.js).
     if (raw) rgb = mix(rgb, this.country.develop(raw.add((halo ?? vec3(0)).mul(1 / 0.12).mul(this.country.u.bloom)), this), this.country.here);
+    // Wounded, he sees less colour, and the dark comes in from the edges.
+    rgb = mix(rgb, vec3(luminance(rgb)), this.hurt.mul(0.82)).mul(mix(vec3(1), vec3(0.22, 0.10, 0.10), smoothstep(0.04, 0.42, d.mul(d).add(this.flash.mul(0.05))).mul(max(this.hurt.mul(0.92), this.flash.mul(0.75)))));
     // Less than one step of what the screen can show: skies come out without
     // bands, and nobody can see it.
     // On the scale the screen has, where a step in the dark is far smaller.

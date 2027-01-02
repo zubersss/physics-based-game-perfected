@@ -59,6 +59,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #run-fill { display: block; height: 100%; width: 0; background: var(--ink); }
 #run-stop { grid-column: 2; grid-row: 1 / 3; min-height: 44px; padding: 0 20px; border-radius: 22px; background: rgb(29 26 18 / .7); }
 
+/* What he must know when the dead have hold of him, and how long he lasted. */
+#fate { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; pointer-events: none; background: rgb(18 15 9 / 0); transition: background 2.4s; } #fate.dark { background: rgb(18 15 9 / .95); }
+#tell { position: absolute; bottom: calc(var(--b) + 24%); margin: 0; padding: 6px 16px 7px; border-radius: 14px; background: rgb(24 21 14 / .6); font-size: 19px; text-align: center; opacity: 0; transition: opacity .25s; } #tell.on { opacity: 1; }
+#fallen { display: grid; gap: 10px; place-items: center; align-content: center; width: 100%; height: 100%; padding: 0 var(--r) 0 var(--l); background: none; pointer-events: auto; } #fallen b { font-size: 34px; line-height: 1.2; } #fallen span { color: var(--soft); font-size: 18px; } #fallen small { margin-top: 18px; font-size: 16px; color: var(--accent); }
+body.fallen :is(#hands, #card, #mark, #edge) { opacity: 0; pointer-events: none; }
 #veil { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--ground); font-size: 20px; }
 
 .page { position: fixed; inset: 0; overflow-y: auto; touch-action: pan-y; background: rgb(29 26 18 / .94); padding: var(--t) var(--r) var(--b) var(--l); }

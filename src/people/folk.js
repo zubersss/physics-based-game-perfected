@@ -15,17 +15,17 @@ export class Folk {
   ground = (x, z) => this.map.land.height(x, z);
   pace() { return 1; }                                                          // how fast time runs here, and how heavy things are
   weight() { return 1; }
-  get all() { const out = []; for (const t of this.towns.values()) for (const p of t.folk) if (!p.inside) out.push(p); return out; }
+  get all() { const out = []; for (const t of this.towns.values()) for (const p of t.folk) if (!p.inside) out.push(p); if (this.road) out.push(...this.road.folk); if (this.horde) for (const b of this.horde.all) if (b.state !== 'broken' && b.state !== 'buried') out.push(b); return out; }
   update(dt, me) {
     this.tick++; this.me = me; const { ground } = this.map, first = this.tick === 1; if (this.tick % 20 === 1) for (const h of this.plans) { const x = h.x - ground.ox, z = h.z - ground.oz, d = Math.hypot(x - me.x, z - me.z), t = this.towns.get(h.n), big = !!h.home.kind; if (!t && d < (big ? 120 : 190) && ground.has(x - HALF, z - HALF) && ground.has(x + HALF, z + HALF)) this.towns.set(h.n, new Quarter(this, h)); else if (t && d > (big ? 160 : 230)) { t.close(); this.towns.delete(h.n); } }
     let next = null, near = 1e9; for (const t of this.towns.values()) if (t.stage < 3) { if (first) while (!t.step(99)); else { const d = Math.hypot(t.lx - me.x, t.lz - me.z); if (d < near) { near = d; next = t; } } } if (next) next.step(14);
     const { camera } = this.stage, C = camera.position; for (const t of this.towns.values()) {
       if (t.stage < 3) continue; t.update(dt); for (const p of t.folk) { if (p.limbo) continue; const d = bend.away(C, p.x, p.y + 1, p.z), seen = this.map.frustum.intersectsSphere(p.it.ball), idle = !seen && d > 26 && !p.off && !p.duet; p.pose.light = d > 20 || !seen; if (idle) { p.nap = (p.nap ?? 0) + dt; if ((this.tick + Math.floor(p.seed)) % 3) continue; const n = p.nap; p.nap = 0; p.update(n, me, 2); } else { const n = dt + (p.nap ?? 0); p.nap = 0; p.update(n, me, d > 90 ? 4 : d > 55 ? 3 : d > 32 ? 2 : 0); } }
     }
-    this.words.update(dt, this.map.frustum);
+    this.road?.update(dt, me); this.horde?.update(dt, me); this.words.update(dt, this.map.frustum);
   }
   // Frightens everyone within reach of a place, and gives those beyond it something to stare at.
-  alarm(x, z, reach, power = 1) { for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo || p.inside) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); else if (d < reach * 2 + 14) p.marvel(x, z); } }
-  shift(dx, dz) { for (const t of this.towns.values()) t.shift(dx, dz); }
-  close() { for (const t of this.towns.values()) t.close(); this.towns.clear(); this.words.close(); }
+  alarm(x, z, reach, power = 1) { this.horde?.hear(x, z, reach, power); for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo || p.inside) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); else if (d < reach * 2 + 14) p.marvel(x, z); } }
+  shift(dx, dz) { for (const t of this.towns.values()) t.shift(dx, dz); this.road?.shift(dx, dz); this.horde?.shift(dx, dz); }
+  close() { this.road?.close(); this.horde?.close(); for (const t of this.towns.values()) t.close(); this.towns.clear(); this.words.close(); }
 }

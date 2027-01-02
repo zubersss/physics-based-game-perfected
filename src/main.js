@@ -8,6 +8,9 @@ import { Thumbs } from './input/thumbs.js';
 import { loadPeople } from './people/people.js';
 import { Magus } from './people/magus.js';
 import { Folk } from './people/folk.js';
+import { loadRecorded } from './people/recorded.js';
+import { Horde } from './people/horde.js';
+import { Fate } from './people/fate.js';
 import { Animals, loadAnimals } from './people/animals.js';
 import { Settings, prefs, savePrefs } from './ui/settings.js';
 import { Controls } from './ui/controls.js';
@@ -43,6 +46,8 @@ class Game {
     const map = MAPS.find((m) => m.id === id && m.ready) ?? MAPS.find((m) => m.id === START), { stage } = this; this.map = map;
     const [valley, people, beasts] = await Promise.all([buildValley(stage, map), this.people ?? loadPeople(stage), this.beasts ?? loadAnimals(stage)]); this.valley = valley; this.beasts = beasts; this.people = valley.people = people; people.enter(valley);
     this.walker = new Magus(stage, valley, people); const powers = this.powers = valley.powers = new Powers(stage, valley, this.walker); await powers.open(); powers.choose(prefs.power); const tools = { quat: () => new Quaternion(), tilt: new Quaternion(), axis: new Vector3(), pace: (x, z) => powers.pace(x, z), weight: (x, z, y) => powers.weight(x, z, y) }; this.folk = valley.folk = new Folk(stage, valley, people, tools); this.animals = valley.animals = new Animals(stage, valley, beasts, tools);
+    // Where the dead walk, he can be hurt, and lost.
+    if (valley.V.atlas.biomes) { const lib = this.recorded ??= await loadRecorded(), horde = this.folk.horde = new Horde(this.folk, lib); this.fate = horde.fate = new Fate({ stage, walker: this.walker, powers, map: valley, lib, horde, id: map.id, again: () => this.again?.() }); }
     valley.onShift.add((dx, dz) => { this.walker.shift(dx, dz); people.shift(dx, dz); this.folk.shift(dx, dz); this.animals.shift(dx, dz); powers.shift(dx, dz); }); valley.hours.set(prefs.hour); valley.update(0, true); this.live(1 / 30); this.send(); valley.simulate(1 / 30); valley.bits.settle(); powers.bodies.ready(this.walker.pos);
     const done = powers.rehearse(); await stage.prepare(); done();
     // Once more at the very end: by now the browser runs a faster version of the engine's code, which has its own first times.
@@ -51,8 +56,8 @@ class Game {
   // Everyone and everything that lives here.
   live(dt) { const { pos, vel } = this.walker, me = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vz: vel.z }; this.folk.update(dt, me); this.animals.update(dt, me); }
   send() { this.walker.send(); this.animals.send(this.stage.camera, this.valley.frustum); }
-  leave() { this.powers.close(); this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = this.powers = null; }
-  step(dt, input) { const { pieces } = this.valley.places; pieces.keep(); this.walker.update(dt, input); this.powers.update(dt); this.valley.update(dt); const { flow } = this.valley, n = Math.max(1, Math.ceil(flow - 0.01)); for (let i = 0; i < n; i++) this.live(dt * flow / n); pieces.flush(); bend.frame(); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
+  leave() { this.fate?.close(); this.fate = null; this.powers.close(); this.folk.close(); this.animals.close(); this.people.leave(); this.valley.close(); this.valley = this.walker = this.powers = null; }
+  step(dt, input) { const { pieces } = this.valley.places; pieces.keep(); const { fate } = this; if (fate) { input = fate.input(input); fate.move(dt); } this.walker.update(dt, input); fate?.update(dt); this.powers.update(dt); this.valley.update(dt); const { flow } = this.valley, n = Math.max(1, Math.ceil(flow - 0.01)); for (let i = 0; i < n; i++) this.live(dt * flow / n); pieces.flush(); bend.frame(); this.send(); this.valley.simulate(dt); this.valley.listen(this.sound, this.stage.camera, this.walker.yaw); }
 }
 
 async function boot() {
@@ -74,13 +79,15 @@ async function boot() {
   };
   // Somewhere else on this map: before the gate of a town, or home.
   const travel = async (q) => { const veil = $('veil'), w = game.walker, g = q.gates?.[0], at = q.arrive; veil.firstElementChild.textContent = `Travelling to ${q.name}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); game.powers.calmDown(); await stage.gpuDone(); if (at) await w.travel(...at); else if (g) { const far = q.r + 40, x = q.x + Math.sin(g[2]) * far, z = q.z + Math.cos(g[2]) * far; await w.travel(x, z, g[2]); } else { const h = game.valley.home; await w.travel(h.x, h.z, h.yaw ?? 0); } stage.cut(); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false; };
+  // After he has fallen: from the beginning, and nobody near.
+  game.again = async () => { const h = game.valley.home; await travel({ name: game.map.name, arrive: [h.x, h.z, h.yaw ?? 0, h.pitch ?? -0.05] }); game.folk.horde.clear_(); game.fate.reset(); };
   const settings = new Settings({
     finer, refine, fps: (n) => { pacer.fps = n; },
     has: (k) => !!game.powers?.[k], places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,
     current: () => game.map.id, change, hourNow: () => game.valley.hours.time, hour: (t) => { prefs.hour = t; savePrefs(); game.valley.hours.set(t); }, sound: (v) => { game.sound.volume = v; }, buzz: (on) => { game.sound.buzz = on; }, pause: (on) => { thumbs.enabled = !on; $('hands').hidden = on; }, test: () => { thumbs.enabled = true; panel.open(); },
   });
-  controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms), turn: (dx, dy) => thumbs.turn(dx, dy) });
-  thumbs.cast = Object.fromEntries(['tap', 'touch', 'steer', 'unpress', 'draw', 'undrawn'].map((k) => [k, (...a) => { if (!panel.busy) game.powers?.[k](...a); }])); thumbs.cast.inks = () => !panel.busy && !!game.powers?.inks;
+  controls = thumbs.controls = new Controls($('hands'), $('card'), $('mark'), { powers: () => (panel.busy ? null : game.powers), able: () => !game.fate?.bound, settings: () => settings.open(), buzz: (ms) => game.sound.shake(ms), turn: (dx, dy) => thumbs.turn(dx, dy) });
+  thumbs.cast = Object.fromEntries(['tap', 'touch', 'steer', 'unpress', 'draw', 'undrawn'].map((k) => [k, (...a) => { if (!panel.busy && !game.fate?.bound) game.powers?.[k](...a); }])); thumbs.cast.inks = () => !panel.busy && !!game.powers?.inks;
 
   // Out of picture memory, or the chip was taken away: start over with less.
   stage.device?.lost.then(({ reason }) => {
