@@ -130,12 +130,13 @@ parts = dict(cover=(cover8, 4), biomes=(biomes, 2), shore=((np.clip(-lake, -32, 
 for i, r in enumerate(rivers): parts[f'river{i}'] = (r.astype(np.float32), 4)
 lines = [r['line'] for r in walkways] + trails
 for i, r in enumerate(lines): parts[f'way{i}'] = (np.asarray(r)[:, :2].astype(np.float32), 2)
-for i, p in enumerate(patches): parts[f'rock{i}'] = ((np.clip(p['rock'] if 'rock' in p else np.zeros(p['H'].shape), 0, 1) * 255).astype(np.uint8), 1); o = p['H'][::2, ::2].shape; parts[f'open{i}'] = ((p.get('open', np.ones(o)) * 255).astype(np.uint8), 1)
+for i, p in enumerate(patches): parts[f'rock{i}'] = ((np.clip(p['rock'] if 'rock' in p else np.zeros(p['H'].shape), 0, 1) * 255).astype(np.uint8), 1); o = p['H'][::2, ::2].shape; parts[f'open{i}'] = ((np.stack([p.get('open', np.ones(o)), p.get('seen', np.zeros(o))], -1) * 255).astype(np.uint8), 2)
 for i, p in enumerate(patches): heights[f'peak{i}'] = (p['H'], -50.0, 605.35)
 lent = {n: [{**o, 'x': o['x'] + aut.DX, 'z': o['z'] + aut.DZ, **({'y': o['y'] + aut.UP} if 'y' in o else {})} for o in aut.kit.m[n] if aut.lo <= o['x'] < aut.hi and aut.lo <= o['z'] < aut.hi] for n in ('houses', 'props', 'cliffs', 'hamlets')}
 parts['inset.h'] = (np.round((look.H - look.H.min()) / (look.H.max() - look.H.min()) * 65535).astype(np.uint16), 1); parts['inset.d'] = (look.D.astype(np.uint16), 1)
 eye = mouth(-116.5, 5.2); hamlets = lent['hamlets'] + [dict(name=n, x=float(wx(x)), z=float(wz(y))) for n, (x, y) in PLAN['anchors'].items() if n != 'Rookhold']
 layout = dict(name='kingdom', size=SIZE, low=lo, high=hi, eye=[float(eye[0]), float(eye[1]), float(look.height(eye[0], eye[1])[0])], plot=False, relief=1, rivers=len(rivers), ways=len(lines), hamlets=hamlets, houses=lent['houses'], props=lent['props'], cliffs=lent['cliffs'], biomes=True, trees=[], shrubs=[], rocks=[], lakes=[dict(level=l['level'], ring=[[round(float(a), 1), round(float(b), 1)] for a, b in l['ring']]) for l in lakes], grid=P.GRID, peaks=[dict(i=p['i'], j=p['j'], w=p['H'].shape[1], h=p['H'].shape[0]) for p in patches], marks=marks,
               guest=dict(dx=aut.DX, dz=aut.DZ, up=aut.UP, tiles=aut.TILES), inset=dict(home=look.HOME, at=[float(wx(look.AT[0])), float(wz(look.AT[1]))], turn=(look.M).ravel().tolist(), up=look.UP, half=look.half, low=float(look.H.min()), high=float(look.H.max())))
+layout['portrait'] = next(p['portrait'] for p in patches if 'portrait' in p); from PIL import Image; import portrait; Image.fromarray(portrait.make(np.array(Image.open(P.PICTURE).convert('RGB'))), 'RGBA').save(os.path.join(OUT, layout['portrait']['file']), lossless=True, exact=True)
 size = pack(OUT, layout, parts, heights); say(f'{size / 1e6:.2f} MB, land from {lo} to {hi} m')
 np.savez(os.path.join(CACHE, 'land.npz'), land=land.astype(np.float32), shore=shore.astype(np.float32), road=road.astype(np.float32), biomes=biomes, cover=cover8, lake=lake.astype(np.float32))

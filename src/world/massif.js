@@ -33,8 +33,8 @@ export class Massifs {
     } });
     const edge = THREE.ClampToEdgeWrapping, make = (data, format, type) => { const t = new THREE.DataTexture(data, w, h, format, type); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = edge; t.needsUpdate = true; return t; };
     this.peak = make(H, THREE.RGFormat, THREE.HalfFloatType); this.ridge = make(R[0], THREE.RGBAFormat, THREE.UnsignedByteType); this.ridge.mipmaps = R.map((data, l) => ({ data, width: w >> l, height: h >> l })); this.ridge.minFilter = THREE.LinearMipmapLinearFilter; this.ridge.anisotropy = 4;
-    // How much of the sky each place sees, at half the fineness.
-    if (peaks.some((P) => P.open)) { const O = new Uint8Array((w >> 1) * (h >> 1)).fill(255); peaks.forEach((P, q) => { const n = (P.w + 1) >> 1; for (let j = 0; j < (P.h + 1) >> 1 && P.open; j++) O.set(P.open.subarray(j * n, (j + 1) * n), ((this.rows[q] >> 1) + j) * (w >> 1)); }); this.sky = make(O, THREE.RedFormat, THREE.UnsignedByteType); this.sky.image.width = w >> 1; this.sky.image.height = h >> 1; }
+    // How much of the sky each place sees, at half the fineness, and how well it is seen from where its portrait was made.
+    if (peaks.some((P) => P.open)) { const O = new Uint8Array((w >> 1) * (h >> 1) * 2).fill(255); peaks.forEach((P, q) => { const n = (P.w + 1) >> 1; for (let j = 0; j < (P.h + 1) >> 1 && P.open; j++) O.set(P.open.subarray(j * n * 2, (j + 1) * n * 2), ((this.rows[q] >> 1) + j) * (w >> 1) * 2); }); this.sky = make(O, THREE.RGFormat, THREE.UnsignedByteType); this.sky.image.width = w >> 1; this.sky.image.height = h >> 1; }
     ranges.count = peaks.length; ranges.size.value.set(w, h); peaks.forEach((P, q) => { ranges.edge.array[q].set(this.X(P.i), this.X(P.j), this.X(P.i + P.w - 1), this.X(P.j + P.h - 1)); ranges.row.array[q] = this.rows[q]; });
   }
   X(i) { return i * CELL - this.edge; }
@@ -53,7 +53,7 @@ export class Massifs {
   }
   // One mountain a picture, until all of them are lit anew. At the start: all at once.
   relight(all = false) { for (const q of this.tall.keys()) this.dim.add(q); if (all) while (this.dim.size) this.light(false); }
-  light(send = true) { const q = this.dim.values().next().value; if (q === undefined) return; this.dim.delete(q); this.shine(q, this.ground.sun); if (send || !this.dim.size) this.ridge.needsUpdate = true; }
+  light(send = true) { const q = this.dim.values().next().value; if (q === undefined) return; this.dim.delete(q); const { sun, stage } = this.ground; this.shine(q, stage.country?.dusk(sun) ?? sun); if (send || !this.dim.size) this.ridge.needsUpdate = true; }
   // One square of a mountain, for both pictures, with each of its smaller versions.
   square(P, a, b) {
     const { earth } = this.ground, { w, h, H } = P, L = this.lies[0], q = this.ground.atlas.peaks.indexOf(P), tall = this.tall[q], sunny = this.sunny[q], at = (i, j) => { i = Math.min(w - 1, Math.max(0, i)); j = Math.min(h - 1, Math.max(0, j)); return earth ? earth.seen(P, i, j) : H[j * w + i]; };
