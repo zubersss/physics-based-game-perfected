@@ -10,7 +10,7 @@ const RINGS = { town: [[0, 0, 36], ...[0, 1, 2, 3].map((i) => [Math.sin(i * 1.57
 export class Folk {
   constructor(stage, map, people, tools) {
     this.stage = stage; this.map = map; this.people = people; this.towns = new Map(); this.tick = 0; this.words = new Words(stage, map); this.me = { x: 0, y: 0, z: 0 }; Object.assign(this, tools);
-    this.plans = map.V.layout.hamlets.flatMap((h, i) => { const parts = (RINGS[h.kind] ?? [[0, 0, 16]]).map(([x, z, count], k) => ({ n: i * 10 + k, home: h, x: h.x + x, z: h.z + z, count })); return parts.map((p) => ({ ...p, others: parts.filter((o) => o.n !== p.n) })); });
+    this.plans = map.V.layout.hamlets.flatMap((h, i) => { const parts = h.parts ? h.parts.map(([x, z, count], k) => ({ n: 1000 + i * 200 + k, home: h, x, z, count })) : (RINGS[h.kind] ?? [[0, 0, 16]]).map(([x, z, count], k) => ({ n: i * 10 + k, home: h, x: h.x + x, z: h.z + z, count })); return parts.map((p) => ({ ...p, others: parts.filter((o) => o.n !== p.n && !(h.parts && Math.hypot(o.x - p.x, o.z - p.z) > 170)) })); });
   }
   ground = (x, z) => this.map.land.height(x, z);
   pace() { return 1; }                                                          // how fast time runs here, and how heavy things are

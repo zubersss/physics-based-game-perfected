@@ -8,7 +8,7 @@ import os, sys, time
 import numpy as np
 from plan import *
 from ground import noise, fbm, ridged, fill, blur, smooth, take, along, tread, way as footpath
-import peaks as P, firs, dress
+import peaks as P, firs, dress, towns
 
 OUT = os.path.join(ROOT, 'public/maps/kingdom'); CACHE = os.path.join(ROOT, '.cache/kingdom'); os.makedirs(CACHE, exist_ok=True)
 arg = lambda n, d: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else d
@@ -137,8 +137,9 @@ parts['planted'] = (np.concatenate([firs.overlook(folder, look.HOME, (float(wx(l
 spot = (look.HOME, (float(wx(look.AT[0])), float(wz(look.AT[1]))), look.M); before = next(p for p in patches if 'firs' in p); parts['planted'] = (np.concatenate([parts['planted'][0], dress.oak(folder, *spot), before['before'][1]]), 6)
 parts['laid'] = (np.concatenate([dress.overlook(folder, *spot, look.UP), before['before'][0]]), 7); parts['mist'] = (np.concatenate([dress.valley(lambda x, z: take(look.H, np.array([x + look.half]), np.array([z + look.half]))[0], *spot, look.UP), before['mist']]), 8)
 crag = before['before'][2]; lent['cliffs'].append(crag['at']); parts.update(crag['shapes']); parts['inset.h'] = (np.round((look.H - look.H.min()) / (look.H.max() - look.H.min()) * 65535).astype(np.uint16), 1); parts['inset.d'] = (look.D.astype(np.uint16), 1)
-eye = mouth(-116.5, 5.2); hamlets = lent['hamlets'] + [dict(name=n, x=float(wx(x)), z=float(wz(y))) for n, (x, y) in PLAN['anchors'].items() if n != 'Rookhold']
-layout = dict(name='kingdom', size=SIZE, low=lo, high=hi, eye=[float(eye[0]), float(eye[1]), float(look.height(eye[0], eye[1])[0])], plot=False, relief=1, rivers=len(rivers), ways=len(lines), hamlets=hamlets, houses=lent['houses'], props=lent['props'], cliffs=lent['cliffs'], biomes=True, trees=[], shrubs=[], rocks=[], lakes=[dict(level=l['level'], ring=[[round(float(a), 1), round(float(b), 1)] for a, b in l['ring']]) for l in lakes], grid=P.GRID, peaks=[dict(i=p['i'], j=p['j'], w=p['H'].shape[1], h=p['H'].shape[0]) for p in patches], marks=marks,
+eye = mouth(-116.5, 5.2); at = lambda A: lambda x, z: take(A, np.array([(x + SIZE / 2) / CELL - 0.5]), np.array([(z + SIZE / 2) / CELL - 0.5]))[0]; places, houses, things = towns.settle(at(land), lent); parts['homes'] = (houses, 6); parts['things'] = (things, 7); lone = towns.trees(places, at(soft['winter']), at(forest)); parts['lone'] = (lone, 4); say('towns;', len(lone), 'planted trees')
+hamlets = lent['hamlets'] + [t.q for t in places] + [dict(name='The Overlook', x=float(wx(448)), z=float(wz(771)))]
+layout = dict(name='kingdom', size=SIZE, low=lo, high=hi, eye=[float(eye[0]), float(eye[1]), float(look.height(eye[0], eye[1])[0])], plot=False, relief=1, rivers=len(rivers), ways=len(lines), hamlets=hamlets, houses=[], props=[], hedges=[[[round(float(v), 1) for v in p] for p in line(q)] for q in PLAN['fieldParcels']], wide=[towns.HALF[r['kind']] - 1.35 for r in walkways] + [0] * len(trails), cliffs=lent['cliffs'], biomes=True, trees=[], shrubs=[], rocks=[], lakes=[dict(level=l['level'], ring=[[round(float(a), 1), round(float(b), 1)] for a, b in l['ring']]) for l in lakes], grid=P.GRID, peaks=[dict(i=p['i'], j=p['j'], w=p['H'].shape[1], h=p['H'].shape[0]) for p in patches], marks=marks,
               guest=dict(dx=aut.DX, dz=aut.DZ, up=aut.UP, tiles=aut.TILES), inset=dict(home=look.HOME, at=[float(wx(look.AT[0])), float(wz(look.AT[1]))], turn=(look.M).ravel().tolist(), up=look.UP, half=look.half, low=float(look.H.min()), high=float(look.H.max())))
 layout['crags'] = [dict(name='bluff', size=crag['size'])]; layout['portrait'] = next(p['portrait'] for p in patches if 'portrait' in p); from PIL import Image; import portrait; Image.fromarray(portrait.make(np.array(Image.open(P.PICTURE).convert('RGB'))), 'RGB').save(os.path.join(OUT, layout['portrait']['file']), lossless=True, exact=True)
 size = pack(OUT, layout, parts, heights); say(f'{size / 1e6:.2f} MB, land from {lo} to {hi} m')

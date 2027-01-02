@@ -73,7 +73,7 @@ async function boot() {
     game.leave(); prefs.map = id; savePrefs(); await game.enter(id); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); refine(); veil.hidden = true; $('hands').hidden = false;
   };
   // Somewhere else on this map: before the gate of a town, or home.
-  const travel = async (q) => { const veil = $('veil'), w = game.walker, g = q.gates?.[0]; veil.firstElementChild.textContent = `Travelling to ${q.name}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); game.powers.calmDown(); await stage.gpuDone(); if (g) { const far = q.r + 40, x = q.x + Math.sin(g[2]) * far, z = q.z + Math.cos(g[2]) * far; await w.travel(x, z, g[2]); } else { const h = game.valley.home; await w.travel(h.x, h.z, h.yaw ?? 0); } stage.cut(); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false; };
+  const travel = async (q) => { const veil = $('veil'), w = game.walker, g = q.gates?.[0], at = q.arrive; veil.firstElementChild.textContent = `Travelling to ${q.name}`; veil.hidden = false; $('hands').hidden = true; pacer.stop(); game.powers.calmDown(); await stage.gpuDone(); if (at) await w.travel(...at); else if (g) { const far = q.r + 40, x = q.x + Math.sin(g[2]) * far, z = q.z + Math.cos(g[2]) * far; await w.travel(x, z, g[2]); } else { const h = game.valley.home; await w.travel(h.x, h.z, h.yaw ?? 0); } stage.cut(); stage.drawFrame({ dt: 0 }); await stage.gpuDone(); go(); veil.hidden = true; $('hands').hidden = false; };
   const settings = new Settings({
     finer, refine, fps: (n) => { pacer.fps = n; },
     has: (k) => !!game.powers?.[k], places: () => game.valley.V.layout.hamlets.filter((q) => q.kind), travel,

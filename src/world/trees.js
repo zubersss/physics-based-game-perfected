@@ -16,6 +16,7 @@ const TINT = [[1.55, 0.98, 0.42], [1.50, 0.98, 0.36], [1.25, 0.72, 0.28], [1.02,
 
 // Trees that share a slope turn together: here a stand still bright gold, there
 // one gone to copper, and no two in it quite alike. Brightness, then greenness.
+const budding = ([b, g], much) => [b * (1 - 0.52 * much), g * (1 + 1.55 * much)];      // new leaves near the gates of Rookhold
 const grove = (x, z, u, v) => { const n = 0.5 + 0.5 * Math.sin(x * 0.0231 + 1.7 * Math.sin(z * 0.0127)) * Math.sin(z * 0.0193 + 1.4 * Math.sin(x * 0.0151) + 2.1), k = n * 0.55 + v * 0.45; return [0.70 + u * 0.26 + k * 0.12, 0.72 + k * 0.32]; };
 
 const puff = [0, 0, 0], fr = new THREE.Frustum(), pv = new THREE.Matrix4();
@@ -85,7 +86,7 @@ export function buildTrees(stage, V, ground, wind) {
     const x = t.x - ground.ox, z = t.z - ground.oz, lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-Math.cos(t.to ?? 0), 0, -Math.sin(t.to ?? 0)), t.tilt ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, t.y, z), lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw)), new THREE.Vector3().setScalar(t.scale));
     const r = (k) => { const v = Math.sin((t.x * 1.7 + t.z * 3.1) * k + k) * 43758.5453; return v - Math.floor(v); };
-    const cold = t.tone !== undefined, base = TINT[t.a], [b, g] = cold ? [t.tone, 0] : grove(t.x, t.z, r(1.3), r(2.1)), tint = cold ? new THREE.Vector3(t.tone, 0, t.hill) : new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);      // of a winter tree: its tone, how much of its snow has gone, and whether it stands on a mountain
+    const cold = t.tone !== undefined, base = TINT[t.a], [b, g] = cold ? [t.tone, 0] : t.fresh ? budding(grove(t.x, t.z, r(1.3), r(2.1)), t.fresh) : grove(t.x, t.z, r(1.3), r(2.1)), tint = cold ? new THREE.Vector3(t.tone, 0, t.hill) : new THREE.Vector3(base[0] * b, base[1] * b * g, base[2] * b);      // of a winter tree: its tone, how much of its snow has gone, and whether it stands on a mountain
     const I = info[t.kind], ball = new THREE.Sphere(new THREE.Vector3(0, I.height * 0.55, 0).applyMatrix4(m), Math.hypot(I.reach, I.height * 0.5) * 1.05 * t.scale);
     return { t, x, y: t.y, z, tint, bright: b, green: g, matrix: m, ball, picture: cold || t.kind === 'maple' || t.kind === 'spread', near: false, mirror: false, level: 3, bare: 0, wet: 0, fire: 0, phase: r(3.7) * 6.283, lx: 0, lz: 0, ox: 0, oz: 0, vx: 0, vz: 0, stir: 0.2, stirred: 0.2, stiff: 5 + 60 / (I.height * t.scale + 3) };
   };
@@ -112,6 +113,8 @@ export function buildTrees(stage, V, ground, wind) {
     const far1 = (t, grow) => { const size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z); top = Math.max(top, y + size); low = Math.min(low, y); cold.push(t.x - i * S, y, t.z - j * S, size, woodland.code(t.kind) + (L + 1) * 8, t.yaw, t.tone, t.hill * 2); };
     // Those that were planted: each of them while they can be told apart, and then one for several.
     if (woodland) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 9 : 40; atlas.plantedIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, sure, k) => { if (k % one === 0 && (sure || atlas.water(t.x, t.z, W).d > W.half + 2.5)) far1(t, one ** 0.32); }); }
+    const warm = (t, grow) => { const k = t.kind === 'spread' ? 1 : 0, size = info[t.kind].span * t.scale * grow, y = atlas.coarse(t.x, t.z) - 0.02 * size, v = Math.abs(Math.sin(t.x * 7.7 + t.z) * 91.7) % 1, q = grove(t.x, t.z, v, v * 7 % 1); top = Math.max(top, y + size); low = Math.min(low, y); rows.push(t.x - i * S, y, t.z - j * S, size, k * 4 + t.a + (L + 1) * 8, t.yaw, ...(t.fresh ? budding(q, t.fresh) : q)); };
+    if (atlas.lone) { const one = w.cell < 30 ? 1 : w.cell < 60 ? 4 : 20; atlas.loneIn(i * S, j * S, (i + 1) * S, (j + 1) * S, (t, k) => { if (k % one === 0) (t.tone !== undefined ? far1 : warm)(t, one ** 0.3); }); }
     for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
       const t = atlas.tree(i * n + p, j * n + q, w.cell, L + 40); if (!t || (atlas.home && Math.max(Math.abs(t.x), Math.abs(t.z)) < 124)) continue; if (w.cell < 30 && atlas.water(t.x, t.z, W).d < W.half + 2.5) continue;
       if (t.tone !== undefined) { if (w.cell > 40 && !t.hill && level(t)) grove1(t); else far1(t, grown); continue; }

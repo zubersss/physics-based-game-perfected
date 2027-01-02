@@ -68,7 +68,7 @@ export class Winter {
   haze(spot) {
     const { u } = this, v = spot.sub(cameraPosition), dist = v.length(), eye = cameraPosition.y.sub(this.up), dy = v.y.mul(FALL), base = exp(eye.mul(-FALL)).min(4), flat = abs(dy).lessThan(0.01), h = select(flat, float(1), float(1).sub(exp(dy.negate())).div(select(flat, float(1), dy)));
     const past = max(dist.sub(START), 0), much = float(1).sub(exp(past.mul(u.haze).mul(smoothstep(250, 1500, past).mul(u.far).add(1)).mul(base).mul(h).negate()).mul(float(1).sub(u.veil.mul(float(1).sub(exp(past.div(-34)))))));
-    const d = normalize(this.inward(v)), L = u.low, soft = L[0].add(L[1].mul(d.x)).add(L[2].mul(d.z)), c = mix(this.look(normalize(vec3(d.x, 0.10, d.z))), soft, u.calm);
+    const d = normalize(this.inward(v)), L = u.low, soft = L[0].add(L[1].mul(d.x)).add(L[2].mul(d.z)), c = mix(this.look(normalize(vec3(d.x, 0.10, d.z))), soft, max(u.calm, smoothstep(600, 1500, dist)));      // that valley ends before a mile; past it single clouds would stand in the haze as posts
     return vec4(c.mul(u.tint).mul(mix(vec3(1), vec3(0.80, 0.92, 1.12), smoothstep(150, 1400, dist).mul(u.calm.oneMinus()))).mul(float(1).add(max(dot(d, this.inward(u.toSun)), 0).pow(5).mul(u.glow))), much);
   }
 
@@ -110,7 +110,9 @@ export class Winter {
     const nx = abs(b.x), nz = abs(b.z), fromX = nx.greaterThan(nz), along = select(fromX, p.z, p.x), da = [gx, gy].map((d) => vec2(select(fromX, d.z, d.x), d.y.negate())), wall = (T, a, c, i) => at(T, vec2(along.add(sin(p.y.mul(0.11).add(along.mul(0.05))).mul(1.6)).div(a), p.y.negate().div(c)), i, da.map((d) => d.div(vec2(a, c))));
     const tall = wall(N, 17, 71, int(SNOW + 5)).toVar(), mid = wall(N, 7.3, 19, int(SNOW + 5)).toVar(), lump = tall.a.mul(0.5).add(mid.a.mul(0.5)), sheer = smoothstep(0.72, 0.56, b.y.add(mid.y.sub(0.5).mul(0.24)).add(n1.sub(0.5).mul(0.05))), steep = (known ? mix(sheer, max(sheer, smoothstep(0.40, 0.62, known.x.add(lump.sub(0.5).mul(0.45)).add(n2.sub(0.5).mul(0.12)))), known.y) : sheer).mul(natural), rock = max(face ? mix(steep, face.rock, face.trust) : steep, cut).toVar(); if (face) face.ice = face.ice.mul(face.trust).toVar();
     // --- the other five grounds
-    const trodden = smoothstep(0.10, 0.60, worn), wet = smoothstep(0.35, -0.10, edge).toVar(), thin = smoothstep(0.92, 0.45, w.add(n1.sub(0.5).mul(0.25))), patchy = max(smoothstep(0.35, 0.9, shade.add(n1.sub(0.5).mul(0.4))).mul(0.62), thin).mul(trodden.mul(0.6).oneMinus()), pebbles = smoothstep(0.55, 0.05, edge.add(n2.sub(0.5).mul(0.5)));
+    // On the roads outside its own valley carts have gone: two lanes of earth and slush show through.
+    const carted = smoothstep(0.58, 0.95, worn.add(n2.sub(0.5).mul(0.35)).add(n1.sub(0.5).mul(0.25))).mul(smoothstep(170, 200, p.xz.length())).mul(smoothstep(0.22, 0.60, n2.mul(0.30).add(n1.mul(0.40)).add(drifts(p.xz.div(7.5)).mul(0.35)))).toVar();
+    const trodden = smoothstep(0.10, 0.60, worn).mul(carted.mul(0.8).oneMinus()), wet = smoothstep(0.35, -0.10, edge).toVar(), thin = smoothstep(0.92, 0.45, w.add(n1.sub(0.5).mul(0.25))), patchy = max(smoothstep(0.35, 0.9, shade.add(n1.sub(0.5).mul(0.4))).mul(0.62), thin).mul(trodden.mul(0.6).oneMinus()).max(carted.mul(0.92)), pebbles = smoothstep(0.55, 0.05, edge.add(n2.sub(0.5).mul(0.5)));
     const weights = [max(float(1).sub(patchy).sub(trodden).sub(pebbles).sub(rock), 0), patchy, trodden, float(0), pebbles, rock.mul(1.5)].map((x) => float(x).toVar()), i1 = int(0).toVar(), w1 = weights[0].toVar(), i2 = int(0).toVar(), w2 = float(-1).toVar();
     for (let i = 1; i < 6; i++) { if (i === 3) continue; If(weights[i].greaterThan(w1), () => { i2.assign(i1); w2.assign(w1); i1.assign(int(i)); w1.assign(weights[i]); }).ElseIf(weights[i].greaterThan(w2), () => { i2.assign(int(i)); w2.assign(weights[i]); }); }
     const big = vec3(0).toVar(); { const all = weights.reduce((s, x) => s.add(x), float(0)).max(0.01); big.assign(weights.reduce((s, x, i) => s.add(vec3(...MEANS[i]).mul(x)), vec3(0)).div(all)); }
@@ -123,12 +125,13 @@ export class Winter {
       col.assign(big.mul(mix(vec3(1), mix(c, max(c, vec3(0.86)), smoothstep(0.45, 0.70, big.b)), near.mul(0.72)))); high.assign(mix(float(0.5), mix(a1.a, a2.a, t), near)); ao.assign(mix(float(1), mix(n1s.a, n2s.a, t), near)); rough.assign(mix(float(0.92), mix(n1s.b, n2s.b, t), near));
       nn.assign(normalize(b.add(select(wallish, vec3(s.x.mul(0.7), s.y.mul(0.7), s.x.mul(0.7)), vec3(s.x, 0, s.y.negate())))));
     });
+    If(carted.greaterThan(0.01), () => { const m = at(A, flat.mul(0.8), int(2), [gx, gy].map((d) => d.xz.div(2.1 / 0.8))).toVar(), t = carted.mul(smoothstep(0.15, 0.65, m.a.oneMinus().mul(0.5).add(carted.mul(0.75)))).mul(0.86).toVar(); col.assign(mix(col, m.rgb.mul(vec3(0.50, 0.42, 0.40)).add(vec3(0.012, 0.012, 0.016)), t)); rough.mulAssign(t.mul(0.35).oneMinus()); });
     If(rock.greaterThan(0.01), () => {      // what makes a wall read from across the valley: pillars, clefts and ledges
       const f = wall(A, 29, 47, int(SNOW + 5)).toVar(), t = dot(f.rgb, vec3(0.3, 0.5, 0.2)).div(0.254), lean = tall.xy.mul(2).sub(1).mul(1.25).add(mid.xy.mul(2).sub(1).mul(0.9)).mul(rock).toVar(); nn.assign(normalize(nn.add(select(fromX, vec3(0, lean.y.mul(0.7), lean.x), vec3(lean.x, lean.y.mul(0.7), 0)))));
       col.mulAssign(mix(vec3(1), mix(vec3(0.66, 0.70, 0.80), vec3(1.22, 1.10, 1.0), smoothstep(0.55, 1.35, t)).mul(mix(float(0.55), float(1.12), smoothstep(0.35, 0.95, lump))), rock)); ao.mulAssign(mix(float(1), smoothstep(0.1, 0.9, lump).mul(0.5).add(0.5), rock));
     });
     // what is not snow keeps a dusting on whatever stands up
-    const bare = smoothstep(0.62, 0.30, col.b), f = bare.mul(smoothstep(0.45, 0.95, high.add(n1.mul(0.2).add(0.15)).add(b.y.sub(0.8).mul(0.6)).add(rock.mul(nn.y.sub(b.y)).mul(1.1)))).mul(0.55).mul(u.frost).mul(cut.oneMinus()).toVar(); col.assign(mix(col, RIME, f));
+    const bare = smoothstep(0.62, 0.30, col.b), f = bare.mul(smoothstep(0.45, 0.95, high.add(n1.mul(0.2).add(0.15)).add(b.y.sub(0.8).mul(0.6)).add(rock.mul(nn.y.sub(b.y)).mul(1.1)))).mul(0.55).mul(u.frost).mul(cut.oneMinus()).mul(carted.mul(0.85).oneMinus()).toVar(); col.assign(mix(col, RIME, f));
     const white = smoothstep(0.45, 0.70, col.b).toVar(), calm = white.mul(0.62), lies = float(0.5).toVar(); rough.assign(mix(rough, float(0.62), white)); nn.assign(normalize(mix(nn, b, calm))); ao.assign(mix(ao, float(1), calm.mul(0.8)));
     If(white.greaterThan(0.02), () => {      // the relief the wind has laid, at three sizes: long backs seen from far, ridges and noses, crust at his feet
       const wave = (size, a) => { const c = Math.cos(a), s = Math.sin(a), q = (v) => vec2(v.x.mul(c).add(v.z.mul(s)), v.z.mul(c).sub(v.x.mul(s))).div(size), t = at(N, q(p), int(DRIFT), [q(gx), q(gy)]).toVar(), k = t.xy.sub(0.5).mul(1.25); return { s: vec2(k.x.mul(c).sub(k.y.mul(s)), k.x.mul(s).add(k.y.mul(c))), h: t.b }; };

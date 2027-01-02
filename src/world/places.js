@@ -11,6 +11,7 @@ import { surface, bump, shaped, placed, airLight, day, groundHeight, finer } fro
 import { bend } from './bend.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { coldWall } from './dressing.js';
+import { SNOW, SUNNY } from './woodland.js';
 import { detail } from '../engine/detail.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
@@ -60,7 +61,7 @@ class Street {
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, ROW); g.setAttribute('site', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0)); g.setAttribute('way', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4)); g.instanceCount = 0;
     if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); } const m = this.mesh = new THREE.Mesh(g, this.material); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = this.casts; m.name = this.name; m.visible = false; if (this.casts) m.layers.set(SHADOW_LAYER); this.group.add(m);
   }
-  add(h) { if (this.count >= this.room) this.grow(this.room * 2); const d = this.data; let o = this.count++ * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o] = h.hue; }
+  add(h) { if (this.count >= this.room) this.grow(this.room * 2); const d = this.data; let o = this.count++ * ROW; d[o++] = h.lx; d[o++] = h.y; d[o++] = h.lz; d[o++] = h.seed; d[o++] = h.cos; d[o++] = h.sin; d[o++] = h.hue; d[o] = h.data.cold; }
   done() { this.mesh.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0; if (this.count) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.count * ROW); this.buffer.needsUpdate = true; } this.count = 0; }
 }
 
@@ -71,6 +72,8 @@ export function buildPlaces(stage, V, ground) {
   // --- what houses are made of ---------------------------------------------
   const who = attribute('who', 'vec2'), n4 = attribute('norm', 'vec4'), uv = varying(attribute('uv', 'vec2')), sheet = varying(who.y), ly = int(sheet.add(0.5)), site = attribute('site', 'vec4'), way = attribute('way', 'vec4');
   const state = uniform(new THREE.Vector4(0, -1)).onObjectUpdate(({ object }, self) => { const d = object.userData; self.value.set(d.base ?? 0, d.slot ?? -1, d.seed ?? 0, d.hue ?? 0); });       // where this plan starts in the table, its broken pieces' slot, its own luck and its colour
+  // On a map that has a winter country: how deep in it this house or this lot of things stands.
+  const cold = layout.biomes ? uniform(0).onObjectUpdate(({ object }, self) => { self.value = object.userData.cold ?? 0; }) : null, winter = (x, z) => (layout.biomes ? ground.atlas.region(x, z, 0) : 0);
   const load = (t, j) => textureLoad(t, ivec2(j.mod(WIDE), j.div(WIDE)));
   const carry = (t) => { const j = int(state.y.max(0).mul(PER).add(who.x)).mul(2), off = load(t, j), q = load(t, j.add(1)), mid = load(pieces.mids, int(state.x.add(who.x))).xyz, v = positionGeometry.sub(mid).mul(off.w), k = cross(q.xyz, v).mul(2); return select(state.y.lessThan(0), positionGeometry, v.add(k.mul(q.w)).add(cross(q.xyz, k)).add(mid).add(off.xyz)); };
   const turned = (() => { const q = load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2).add(1)), k = cross(q.xyz, n4.xyz).mul(2); return select(state.y.lessThan(0), n4.xyz, n4.xyz.add(k.mul(q.w)).add(cross(q.xyz, k))); })();
@@ -91,7 +94,9 @@ export function buildPlaces(stage, V, ground) {
     const ruddy = props ? is(0).mul(0.88) : float(0);                                            // the scanned barrels were painted red
     const fired = props ? is(19).add(is(18)).min(1) : null, dust = props ? mix(vec3(1.25), mix(vec3(0.74, 0.42, 0.25), vec3(0.50, 0.47, 0.42), is(18)), fired).mul(id.mul(0.3).add(0.85)) : look.xyz, base = mix(mix(mix(props ? c.rgb.mul(dust) : mix(c.rgb.mul(dust), weave, cloth), vec3(dot(c.rgb, vec3(0.5, 0.3, 0.2))).mul(vec3(1.25, 0.86, 0.52)), ruddy), wash.mul(id.mul(0.1).add(0.95)), lime).mul(damp.oneMinus()), vec3(0.20, 0.13, 0.05), pane);
     const nor = normalize(mix(bump(N, uv, d.xy, float(props ? 0.8 : 1.0)), N, pane)), moved = props || many ? float(0) : varying(select(state.y.lessThan(0), 0, load(pieces.now, int(state.y.max(0).mul(PER).add(who.x)).mul(2)).xyz.length().mul(4).min(1))), soot = max(open.mul(1.25).min(1), moved.mul(0.75)).mul(0.78).add(0.22), ao = mix(soot, smoothstep(-0.2, 1.7, up).mul(0.14).add(0.74).add(soot.mul(0.05)), lime);      // big limewashed panels carry their shade too coarsely: it would show as creases
-    const m = surface({ colour: vec4(base, 1), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(many ? varying(about(n4.xyz)).mul(1.3) : modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
+    // Snow lies on roofs, sills and heaps against the foot of the walls; less under the eaves.
+    const snowy = cold ? smoothstep(0.22, 0.52, nor.y.add(d.x.sub(0.5).mul(0.35))).mul(smoothstep(0.12, 0.45, open)).max(smoothstep(0.42, 0.04, up.add(d.y.sub(0.5).mul(0.3))).mul(props ? 0 : 0.8)).mul(smoothstep(0.35, 0.65, many ? varying(way.w) : cold)).mul(pane.oneMinus()) : null;
+    const m = surface({ colour: vec4(snowy ? mix(base, SNOW, snowy) : base, 1), ...(snowy && { sunny: mix(vec3(1), SUNNY, snowy) }), normal: nor, smooth: N, ao, open: ao, wrap: 0.05, gloss: pane.mul(0.8).add(0.06), rough: mix(d.z, 0.25, pane), sky: tex.sky, air: airLight(props ? positionWorld : positionWorld.add(many ? varying(about(n4.xyz)).mul(1.3) : modelWorldMatrix.mul(vec4(n4.xyz, 0)).xyz.mul(1.3))), farShade: true, glow: props ? null : vec3(2.6, 1.25, 0.36).mul(pane).mul(day.lamp) });
     m.positionNode = many ? placed(about(positionGeometry).add(site.xyz)) : shaped(carry(pieces.now), carry(pieces.before)); if (!props) m.foot = () => (many ? site.xyz : modelWorldMatrix.element(3).xyz); return m;
   };
   const houseMat = build(false), propMat = build(true), wholeMat = build(false, true), at = new THREE.Vector3();
@@ -118,9 +123,9 @@ export function buildPlaces(stage, V, ground) {
   };
   const planShape = (k, L) => (plans[k].levels[L] ??= close(join([{ ...raw(`house${k}_${L}`), m: zero, q: still }]), plans[k], [0.010, 0.014, 0.020, 0.030, 0.040][L]));
   // `solid` is what stands in a body's way, in the house's own axes; `reach` how far it extends from its middle.
-  const painted = new Set(layout.hamlets.filter((g) => g.kind).map((g) => g.name)), homes = layout.houses.map((h) => {
+  const painted = new Set(layout.hamlets.filter((g) => g.kind && g.kind !== 'village').map((g) => g.name)), homes = layout.houses.map((h) => {
     const I = plans[h.plan], [w, d] = I.size, tall = h.plan > BRIDGE ? I.size[2] : 5.2, luck = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1, seed = (h.x * 0.377) % 1, hue = painted.has(h.hamlet) ? Math.floor(luck * 5) : 0, reach = Math.max(...I.solid.map(([u, v, a, b]) => Math.hypot(Math.abs(u) + a, Math.abs(v) + b)));
-    return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
+    return { ...h, q: spin(h.yaw), cos: Math.cos(h.yaw), sin: Math.sin(h.yaw), I, tall, reach, seed, hue, near: h.plan > BRIDGE ? TIGHT : NEAR, data: { base: I.base, slot: -1, seed, hue, cold: winter(h.x, h.z) }, ball: new THREE.Sphere(new THREE.Vector3(), Math.hypot(reach + 1.5, tall / 2 + 1)), lift: new THREE.Vector3(0, tall / 2, 0), broken: false, level: -1, city: painted.has(h.hamlet), w, d };
   });
   const single = (h) => { if (!h.eye) { Object.assign(h, show(h.plan === BRIDGE ? 'bridge' : 'house', houseMat, h.data)); place(h); } return h; };
   // The things that stand about in one place, at one distance.
@@ -128,7 +133,7 @@ export function buildPlaces(stage, V, ground) {
   const streets = new Map(), row = (k, L, casts) => { const key = k * 16 + L * 2 + (casts ? 1 : 0); let s = streets.get(key); if (!s) { if (L === 4 && !plans[k].far) L = 3; streets.set(key, s = new Street(group, planShape(k, L), wholeMat, 'houses', casts)); } return s; };
   // Things belong to the hamlet they lie in and are drawn with it in one go.
   // A town's are gathered by quarter, so that only those near by are drawn.
-  const QUARTER = 30, stand = (g, x, z, r) => ({ ...g, x, y: 0, z, q: still, list: [], levels: [], ...show('things', propMat, { base: 0, slot: -1 }), r, ball: new THREE.Sphere(new THREE.Vector3(), r), lift: new THREE.Vector3(0, g.y ?? 1.1, 0), level: -1, broken: false }), stands = layout.hamlets.filter((g) => !g.kind).map((g) => stand(g, g.x, g.z, 32)), quarters = new Map();
+  const QUARTER = 30, stand = (g, x, z, r) => ({ ...g, x, y: 0, z, q: still, list: [], levels: [], ...show('things', propMat, { base: 0, slot: -1, cold: winter(x, z) }), r, ball: new THREE.Sphere(new THREE.Vector3(), r), lift: new THREE.Vector3(0, g.y ?? 1.1, 0), level: -1, broken: false }), stands = layout.hamlets.filter((g) => !g.kind).map((g) => stand(g, g.x, g.z, 32)), quarters = new Map();
   for (const o of layout.props) {
     const g = layout.hamlets.reduce((a, b) => (Math.hypot(a.x - o.x, a.z - o.z) < Math.hypot(b.x - o.x, b.z - o.z) ? a : b)); let s;
     if (g.kind) { const a = Math.round((o.x - g.x) / QUARTER), b = Math.round((o.z - g.z) / QUARTER), key = `${g.name} ${a} ${b}`; s = quarters.get(key); if (!s) { quarters.set(key, s = stand(g, g.x + a * QUARTER, g.z + b * QUARTER, 23)); stands.push(s); } } else s = stands.find((q) => q.name === g.name);
