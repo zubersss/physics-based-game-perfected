@@ -20,7 +20,7 @@ const TRIM = [
 export function buildGrass(stage, V, land, wind, ground) {
   const field = new Scatter(stage, { rows: 3, reach: 78, most: 26000, room: RICHEST.grass[1], tries: 380, large: 4, ground, sow(r, x, z, put) {
     const a = r(), b = r(), d = r(), e = r();
-    const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5) return;
+    const edge = land.edge(x, z); if (edge < a * 0.3 - 0.03 || a < land.crag(x, z) * 0.9 || land.worn(x, z) > 0.12 + b * b * 0.5 || a < land.winter(x, z) * 1.02) return;
     const litter = land.litter(x, z); if (d < litter * 1.05) return;    // leaf litter keeps the grass thin
     const meadow = land.meadow(x, z), shade = land.canopy(x, z), lush = Math.min(1, edge / 6) * 0.35 + 0.65;
     const kind = b < 0.24 ? 0 : b < 0.44 ? 1 : b < 0.60 ? 2 : b < 0.74 ? 3 : b < 0.955 ? 5 : b < 0.985 ? (shade > 0.4 ? 7 : 6) : 4;
@@ -62,7 +62,7 @@ const stand = (b, t) => A.xyz.add(across.mul(q.x.mul(size))).add(stem(vec3(0, 1,
 // Fallen leaves, lying where the wind has not yet been.
 export function buildFallen(stage, V, land, wind, ground) {
   const field = new Scatter(stage, { reach: 46, most: 9000, room: RICHEST.fallen[1], full: 9, fall: 1.5, swell: 0.42, seed: 77, tries: 420, large: 0.15, ground, sow(r, x, z, put) {
-    const a = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35 || (land.mountains && land.crag(x, z) > d)) return;
+    const a = r(), c = r(), d = r(), edge = land.edge(x, z), wet = edge < 0; if (edge < -0.35 || (land.mountains && (land.crag(x, z) > d || land.winter(x, z) > c))) return;
     if (a > (wet ? 0.3 : 0.07 + Math.max(land.litter(x, z), land.worn(x, z) * 0.55) * 0.7 + land.canopy(x, z) * 0.24)) return;
     put(x, wet ? land.level(x, z) + 0.012 : land.height(x, z) + 0.015 + c * c * 0.13, z, r(), 0.085 + d * 0.06, Math.floor(c * 97) % 16, wet ? 0.04 : 0.24 + d * 0.76, r());
   } });

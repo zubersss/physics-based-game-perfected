@@ -39,7 +39,7 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   tex.sky.wrapT = THREE.ClampToEdgeWrapping;
   const format = Object.entries({ ASTC_4x4: THREE.RGBA_ASTC_4x4_Format, BC7: THREE.RGBA_BPTC_Format, ETC2: THREE.RGBA_ETC2_EAC_Format, raw: THREE.RGBAFormat }).find(([, f]) => f === tex.rock_c.format)?.[0] ?? String(tex.rock_c.format);
 
-  const array = (name) => { const mine = land?.index[name], [at, n, , kind] = mine ?? basic.index[name]; return new KINDS[kind](mine ? ground : blob, at, n); };
+  const array = (name) => { const mine = land?.index[name], [at, n, , kind] = mine ?? basic.index[name]; return new KINDS[kind](mine ? ground : blob, at, n); }, lent = (name) => { const [at, n, , kind] = basic.index[name]; return new KINDS[kind](blob, at, n); };
   const attr = (name, Kind = THREE.BufferAttribute) => new Kind(array(name), layout.index[name][2], /^[iu]8$/.test(layout.index[name][3]) && !name.endsWith('.y'));
   const shape = (name) => {
     const g = new THREE.BufferGeometry();
@@ -52,14 +52,19 @@ export async function loadMap(stage, base, { kit = base, sheets = {} } = {}) {
   };
   // What the ground workers need to know: the whole map, coarsely, and the
   // hand-made plot in the middle of it.
-  const { size, low, high, info } = layout, heights = (name, wide, rows, low, high) => unstep(array(`${name}.low`), array(`${name}.high`), wide, rows, low, high), n = Math.round(Math.sqrt(array('top.low').length)), height = heights('top', n, n, low, high);
+  const { size, low, high, info } = layout, heights = (name, wide, rows, low, high, from = array) => unstep(from(`${name}.low`), from(`${name}.high`), wide, rows, low, high), n = Math.round(Math.sqrt(array('top.low').length)), height = heights('top', n, n, low, high);
   info.houses.forEach((h) => { h.solid ??= [[0, 0, h.size[0] / 2, h.size[1] / 2]]; });
   // Mountains, on a net of their own, in whole centimetres.
   const peaks = layout.peaks?.map((p, q) => ({ ...p, rough: layout.relief ?? 1, H: heights(`peak${q}`, p.w, p.h, -50, 605.35) }));
-  const own = layout.plot === false ? [] : array('height'), home = layout.plot === false ? null : { height: new Float32Array(own.length), ground: array('ground').slice(), worn: array('worn').slice(), glow: array('home.glow').slice(), air: array('home.air').slice(), trees: layout.trees.filter(vista(layout.eye)), shrubs: layout.shrubs, rocks: layout.rocks, eye: layout.eye };
-  for (let i = 0; i < own.length; i++) home.height[i] = THREE.DataUtils.fromHalfFloat(own[i]);
-  const each = (name, count) => Array.from({ length: count }, (_, i) => array(name + i).slice());
-  const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2', 'houses'].map((q) => [q, info[q]])), home, ...(peaks ? { peaks, grid: layout.grid, relief: layout.relief ?? 1 } : {}), fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } };
+  const plot = ({ trees, shrubs, rocks, eye }, from) => { const own = from('height'), height = new Float32Array(own.length); for (let i = 0; i < own.length; i++) height[i] = THREE.DataUtils.fromHalfFloat(own[i]); return { height, ground: from('ground').slice(), worn: from('worn').slice(), glow: from('home.glow').slice(), air: from('home.air').slice(), trees: trees.filter(vista(eye)), shrubs, rocks, eye }; };
+  const home = layout.plot === false ? null : plot(layout, array), each = (name, count, from = array) => Array.from({ length: count }, (_, i) => from(name + i).slice());
+  const shared = { info: Object.fromEntries(['maple', 'spread', 'shrub', 'shrub2', 'houses'].map((q) => [q, info[q]])), fit: { ground: array('fit.ground').slice(), air: array('fit.air').slice() } }, more = {};
+  // A map of several countries: where each of them lies, its lakes, and the two
+  // pieces of land it has taken over as they stand (see tools/maps/kingdom.py).
+  if (layout.biomes) more.biomes = array('biomes').slice(); if (layout.lakes) Object.assign(more, { lakes: layout.lakes, shore: array('shore').slice() });
+  if (layout.inset) { const { low: a, high: b } = layout.inset, H = Float32Array.from(array('inset.h'), (v) => a + v * (b - a) / 65535), D = Float32Array.from(array('inset.d'), (v) => (v - 16000) / 1000); more.inset = { ...layout.inset, H, D, n: Math.round(Math.sqrt(H.length)) }; }
+  if (layout.guest) { const k = Math.round(Math.sqrt(lent('top.low').length)); more.guest = { ...layout.guest, land: { ...shared, size: basic.size, height: heights('top', k, k, basic.low, basic.high, lent), covers: lent('cover').slice(), rough: lent('rough').slice(), rivers: each('river', basic.rivers, lent), ways: each('way', basic.ways, lent), hamlets: basic.hamlets, houses: basic.houses, cliffs: basic.cliffs, home: plot(basic, lent) } }; }
+  const atlas = { size, height, covers: array('cover').slice(), rough: array('rough').slice(), rivers: each('river', layout.rivers), ways: each('way', layout.ways), hamlets: layout.hamlets, houses: layout.houses, cliffs: layout.cliffs, ...shared, home, ...(peaks ? { peaks, grid: layout.grid, relief: layout.relief ?? 1 } : {}), ...more };
   const rocks = info.rockLayer.map((_, q) => [0, 1, 2, 3].map((L) => Object.fromEntries(['p', 'n', 'u', 'i'].map((a) => [a, array(`rock${q}_${L}.${a}`).slice()]))));
   return { layout, tex, format, array, attr, shape, atlas, rocks, dispose() { for (const t of Object.values(tex)) t.dispose(); } };
 }

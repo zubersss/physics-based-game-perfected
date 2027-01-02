@@ -122,6 +122,7 @@ export function buildLand(stage, V, ground) {
       const { atlas } = ground, X = x + ground.ox, Z = z + ground.oz, c = atlas.cover(X, Z, 3), high = mountains && atlas.peak(X, Z) !== null; if (c <= 0.02 && !high) return 0;
       const l = Math.hypot(ground.height(x + 1, z) - ground.height(x - 1, z), ground.height(x, z + 1) - ground.height(x, z - 1)), own = c > 0.02 ? c * Math.min(1, l * 0.9) : 0; return high ? Math.min(1, Math.max(own, (l - 1) / 0.7, ground.earth?.bareAt(X, Z) ?? 0)) * 1.12 : own;
     },
+    winter: (x, z) => ground.atlas.region(x + ground.ox, z + ground.oz, 0), pall: (x, z) => ground.atlas.region(x + ground.ox, z + ground.oz, 1),
     level: (() => { const W = { d: 0, half: 0, level: 0, drop: 0 }; return (x, z) => ground.atlas.water(x + ground.ox, z + ground.oz, W).level; })(),
     show(camera) {
       mountains?.show(camera); camera.getWorldDirection(fwd); const flat = Math.hypot(fwd.x, fwd.z), yaw = Math.atan2(fwd.x, fwd.z), half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) / Math.max(flat, 0.3) + Math.PI / SLICES + 0.12;

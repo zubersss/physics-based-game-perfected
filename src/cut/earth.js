@@ -131,7 +131,7 @@ export class Earth {
   }
   // A new tile has been made: lay down on it all that has happened there.
   arrive(t) {
-    const key = TILES.join(t.i, t.j), e = this.tiles.get(key); for (let k = 0; k < RES * RES; k++) t.ground[k * 4 + 3] = e ? e.f[k] : 0; if (!e) return; const { y, f } = e, H = t.height; e.h0 = H.slice(); e.was = t.slope.slice();
+    const key = TILES.join(t.i, t.j), e = this.tiles.get(key); for (let k = 0; k < RES * RES; k++) { const o = k * 4 + 3; t.ground[o] = (e && e.f[k]) || Math.min(240, t.ground[o]); } if (!e) return;      // the shade of leaves stays below what bare rock counts for const { y, f } = e, H = t.height; e.h0 = H.slice(); e.was = t.slope.slice();
     for (let k = 0; k < y.length; k++) if (y[k] === y[k]) H[k] = y[k];
     for (const w of e.wait) {
       const put = (k, h, g) => { w.rec?.cells.push(key, k, H[k], f[k], y[k] === y[k] ? 0 : 1); H[k] = h; y[k] = H[k]; f[k] = g; };

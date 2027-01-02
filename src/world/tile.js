@@ -6,7 +6,7 @@
 // tools, or on the page itself if workers are not allowed. All places are in
 // the map's own metres. The hand-made plot, where a map has one, is in the middle.
 export const TILE = 128, RES = 256, STEP = TILE / RES, HOME = 128, LIGHT = 128, AIR = 32, HEIGHTS = [0.25, 1.6, 4, 8, 14];
-const BRIDGE = 5, LAID = 0.8;                               // plan 5 is the footbridge; worn earth fills the scale up to LAID, and paving the rest of it
+const BRIDGE = 5, LAID = 0.8, LAKE = 24;                               // plan 5 is the footbridge; worn earth fills the scale up to LAID, and paving the rest of it
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
 
@@ -27,6 +27,7 @@ export class Atlas {
       return map;
     };
     this.riverBins = bins(m.rivers, 4); this.wayBins = bins(m.ways, 2);
+    for (const l of this.lakes ?? []) { const x = l.ring.map((q) => q[0]), z = l.ring.map((q) => q[1]); l.box = [Math.min(...x) - 60, Math.min(...z) - 60, Math.max(...x) + 60, Math.max(...z) + 60]; }
     this.wayHeights = m.ways.map((w) => { const h = new Float32Array(w.length / 2); for (let i = 0; i < h.length; i++) h[i] = this.coarse(w[i * 2], w[i * 2 + 1]); return h; });
   }
   // Mountains are kept on a finer net than the rest, so that a cut through one
@@ -47,16 +48,31 @@ export class Atlas {
   // 0 woods, 1 meadow tone, 2 red groves, 3 bare rock
   cover(x, z, c) { const { m, covers: C } = this, u = clamp((x / this.size + 0.5) * m - 0.5, 0, m - 1.001), v = clamp((z / this.size + 0.5) * m - 0.5, 0, m - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, o = (j * m + i) * 4 + c, w = m * 4; return mix(mix(C[o], C[o + 4], a), mix(C[o + w], C[o + w + 4], a), b) / 255; }
   // Rough ground in the small, taken from real high country. Mean 0, spread 1.
-  noise(x, z, size, seed) { const { k, rough: R } = this; let u = x / size + 61.7 * seed, v = z / size + 97.3 * seed; const i0 = Math.floor(u), j0 = Math.floor(v), a = u - i0, b = v - j0, w = k - 1, i = i0 & w, j = (j0 & w) * k, p = (i0 + 1) & w, q = ((j0 + 1) & w) * k; return mix(mix(R[j + i], R[j + p], a), mix(R[q + i], R[q + p], a), b) / 40; }
+  noise(x, z, size, seed) { const { k, rough: R, guest: g } = this; if (g) { x -= g.dx; z -= g.dz; } let u = x / size + 61.7 * seed, v = z / size + 97.3 * seed; const i0 = Math.floor(u), j0 = Math.floor(v), a = u - i0, b = v - j0, w = k - 1, i = i0 & w, j = (j0 & w) * k, p = (i0 + 1) & w, q = ((j0 + 1) & w) * k; return mix(mix(R[j + i], R[j + p], a), mix(R[q + i], R[q + p], a), b) / 40; }
   // The nearest water: how far to its middle, half its width, its level, and how fast it falls there.
   water(x, z, out) {
-    out.d = 1e4; const c = this.riverBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
+    out.d = 1e4; const c = this.riverBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return this.lakes ? this.lake(x, z, out) : out;
     for (let k = 0; k < c.length; k += 2) {
       const L = this.rivers[c[k]], o = c[k + 1] * 4, ax = L[o], az = L[o + 1], bx = L[o + 4] - ax, bz = L[o + 5] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)), dx = x - ax - bx * t, dz = z - az - bz * t, d = Math.sqrt(dx * dx + dz * dz);
       if (d < out.d) { out.d = d; out.half = mix(L[o + 2], L[o + 6], t); out.level = mix(L[o + 3], L[o + 7], t); out.drop = L[o + 3] - L[o + 7]; }
     }
+    return this.lakes ? this.lake(x, z, out) : out;
+  }
+  // Lakes, on maps that have any. `shore` holds how many quarter metres each 8 m of
+  // the map lies outside one. They answer as a river of their own would.
+  lake(x, z, out) {
+    for (const { box: b, level } of this.lakes) {
+      if (x < b[0] || z < b[1] || x > b[2] || z > b[3]) continue; const { shore: S } = this, n = Math.round(Math.sqrt(S.length)), u = clamp((x / this.size + 0.5) * n - 0.5, 0, n - 1.001), v = clamp((z / this.size + 0.5) * n - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, a = u - i, o = j * n + i, e = mix(mix(S[o], S[o + 1], a), mix(S[o + n], S[o + n + 1], a), v - j) / 4 - 32;
+      if (e < 31 && e < out.d - (out.d < 900 ? out.half : 0)) { out.half = LAKE; out.d = e + LAKE; out.level = level; out.drop = 0; }
+    }
     return out;
   }
+  // How much of a place belongs to the winter of The Overlook (0) and to the Pall (1).
+  region(x, z, c) { const C = this.biomes; if (!C) return 0; const m = Math.round(Math.sqrt(C.length / 2)), u = clamp((x / this.size + 0.5) * m - 0.5, 0, m - 1.001), v = clamp((z / this.size + 0.5) * m - 0.5, 0, m - 1.001), i = u | 0, j = v | 0, a = u - i, o = (j * m + i) * 2 + c, w = m * 2; return mix(mix(C[o], C[o + 2], a), mix(C[o + w], C[o + w + 2], a), v - j) / 255; }
+  // A place in the metres of The Overlook's own scene, which lies turned in this map, and how deep inside its square it is.
+  // Its heights and how far its river is are its own, read as they were measured.
+  native(A, out) { const { n, half: R } = this.inset, u = clamp(out.x + R, 0, n - 1.001), v = clamp(out.z + R, 0, n - 1.001), i = u | 0, j = v | 0, a = u - i, o = j * n + i; return mix(mix(A[o], A[o + 1], a), mix(A[o + n], A[o + n + 1], a), v - j); }
+  into(x, z, out) { const { at, turn: T, home, half } = this.inset, e = x - at[0], s = z - at[1]; out.x = T[0] * e + T[2] * s + home[0]; out.z = T[1] * e + T[3] * s + home[1]; out.deep = half - Math.max(Math.abs(out.x), Math.abs(out.z)); return out; }
   way(x, z, out) {
     out.d = 1e4; const c = this.wayBins.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)); if (!c) return out;
     for (let k = 0; k < c.length; k += 2) {
@@ -76,6 +92,7 @@ export class Atlas {
   tree(ci, cj, cell, salt = 0) {
     const r = chance(ci, cj, salt), x = (ci + 0.14 + r() * 0.72) * cell, z = (cj + 0.14 + r() * 0.72) * cell, a = r(), b = r(), c = r(), d = r(), e = r(), f = r();
     if (Math.abs(x) > this.size / 2 - 4 || Math.abs(z) > this.size / 2 - 4 || a > this.cover(x, z, 0) * 1.04) return null;
+    if (this.biomes && this.region(x, z, 0) > c) return null;
     const hue = this.cover(x, z, 2) + (b - 0.5) * 0.62, spread = c < 0.14, tone = f < 0.055 ? 3 : hue < 0.43 ? 0 : hue < 0.72 ? 1 : 2;
     return { kind: spread ? 'spread' : 'maple', x, z, scale: spread ? 0.42 + d * 0.2 : 1.9 + d * 1.2, yaw: e * 6.283, a: tone, b: tone === 0 ? 1 : tone === 2 ? 1 : f < 0.5 ? 0 : 2, mix: 0.35, wide: 0.86 + b * 0.25, tilt: (d * 7 % 1) * 0.07, to: e * 19 };
   }
@@ -85,10 +102,18 @@ export class Atlas {
 const boxFar = (x, z, h, plans) => { const c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.x, dz = z - h.z, a = dx * c - dz * s, b = dx * s + dz * c; let d = 1e9; for (const [mu, mv, hu, hv] of plans[h.plan].solid) { const u = Math.max(Math.abs(a - mu) - hu, 0), v = Math.max(Math.abs(b - mv) - hv, 0); d = Math.min(d, u * u + v * v); } return Math.sqrt(d); };
 
 export class TileMaker {
-  constructor(atlas) { this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; this.R = { d: 0, paved: 0 }; this.far = (x, z, h) => boxFar(x, z, h, atlas.info.houses); }
+  constructor(atlas) { const g = atlas.guest; if (g) this.guest = { ...g, i: g.dx / TILE, j: g.dz / TILE, made: new TileMaker(new Atlas(g.land)) }; if (atlas.inset) this.N = { x: 0, z: 0, deep: -1 }; this.atlas = atlas; this.woods = new Map(); this.W = { d: 0, half: 0, level: 0, drop: 0 }; this.Y = { d: 0, y: 0 }; this.R = { d: 0, paved: 0 }; this.far = (x, z, h) => boxFar(x, z, h, atlas.info.houses); }
   towns(x0, z0, pad) { return this.atlas.hamlets.filter((g) => { const r = pad + (g.kind ? g.r : 0); return g.x > x0 - r && g.x < x0 + TILE + r && g.z > z0 - r && g.z < z0 + TILE + r; }); }
   near(list, x0, z0, pad) { return list.filter((o) => o.x > x0 - pad && o.x < x0 + TILE + pad && o.z > z0 - pad && o.z < z0 + TILE + pad); }
-  edge(x, z) { const W = this.atlas.water(x, z, this.W); return W.d > 900 ? 90 : W.d - W.half - 0.28 * this.atlas.noise(x, z, 2.2, 1) * clamp(W.half / 3, 0.4, 1); }
+  edge(x, z) { const A = this.atlas, { N } = this; if (N && A.into(x, z, N).deep > 4) { this.W.level = A.inset.up; this.W.half = 8; return clamp(A.native(A.inset.D, N), -8, 90); } const W = A.water(x, z, this.W); return W.d > 900 ? 90 : W.d - W.half - 0.28 * this.atlas.noise(x, z, 2.2, 1) * clamp(W.half / 3, 0.4, 1); }
+
+  // A patch of another map, taken over as it stands: which of its tiles this one is, or null.
+  hosts(i, j) { const g = this.guest, [a, b] = g?.tiles ?? [0, 0], u = i - (g?.i ?? 0), v = j - (g?.j ?? 0); return g && u >= a && u < b && v >= a && v < b ? [u, v] : null; }
+  lent(i, j) {
+    const g = this.guest, t = g.made.make(...this.hosts(i, j)), { dx, dz, up } = g; t.i = i; t.j = j; for (let k = 0; k < t.height.length; k++) t.height[k] += up;
+    t.plants = t.plants.map((p) => this.moved(p)); for (const s of t.stones) { s.x += dx; s.z += dz; s.y += up; } return t;
+  }
+  moved(p) { const { dx, dz, up } = this.guest; return { ...p, x: p.x + dx, z: p.z + dz, ...(p.y !== undefined && { y: p.y + up }), seed: [p.x, p.z] }; }
 
   // Height at any point, from first principles.
   ground(x, z, e, W, Y, village) {
@@ -97,7 +122,7 @@ export class TileMaker {
     h += (0.24 * A.noise(x, z, 17, 2) + 0.035 * A.noise(x, z, 5, 3) + crag * (0.55 * A.noise(x, z, 9, 5) + 0.16 * A.noise(x, z, 2.7, 6))) * calm;
     if (Y.d < 3.6 && e > 2) h = mix(h, Y.y - 0.07, smooth(3.6, 0.9, Y.d) * smooth(2, 6, e));
     if (e < 30) {
-      const near = e < 0 ? W.level - 0.12 - 0.42 * smooth(0, 1.5, -e) + 0.14 * smooth(0.35, 0, -e) : W.level + 0.02 + 0.44 * smooth(-0.05, 0.62, e) + 0.32 * smooth(0.4, 7, e) + 0.55 * smooth(5, 40, e) + smooth(1, 9, e) * 0.14 * A.noise(x, z, 17, 2);
+      const near = e < 0 ? W.level - 0.12 - 0.42 * smooth(0, 1.5, -e) + 0.14 * smooth(0.35, 0, -e) - (W.half > 6 ? 0.13 * W.half * smooth(1, W.half * 0.8, -e) : 0) : W.level + 0.02 + 0.44 * smooth(-0.05, 0.62, e) + 0.32 * smooth(0.4, 7, e) + 0.55 * smooth(5, 40, e) + smooth(1, 9, e) * 0.14 * A.noise(x, z, 17, 2);
       h = mix(near, h, smooth(4, 26, e));
     }
     return h;
@@ -106,7 +131,7 @@ export class TileMaker {
   // The trees of one tile, without their exact height. Kept, because the light
   // on a tile needs its neighbours' trees too.
   trees(i, j) {
-    const key = i * 4096 + j; let list = this.woods.get(key); if (list) return list;
+    const key = i * 4096 + j; let list = this.woods.get(key); if (list) return list; const own = this.hosts(i, j); if (own) { list = this.guest.made.trees(...own).map((p) => this.moved(p)); this.woods.set(key, list); return list; }
     const A = this.atlas, x0 = i * TILE, z0 = j * TILE, C = 8, n = TILE / C, houses = this.near(A.houses, x0, z0, 16), cliffs = this.near(A.cliffs, x0, z0, 40), greens = this.towns(x0, z0, 20), Y = { d: 0, y: 0 }; list = [];
     const clear = (x, z, room) => this.edge(x, z) > 1.0 + room && A.way(x, z, Y).d > 1.4 + room && greens.every((g) => g.home || (g.kind ? A.street(g, x, z, this.R).d > 0.8 + room : Math.hypot(g.x - x, g.z - z) > 11 + room)) && houses.every((h) => this.far(x, z, h) > (h.plan > 5 ? 2.6 : 2) + room) && cliffs.every((c) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, u = Math.abs(dx * cs - dz * sn), v = dx * sn + dz * cs; return u > (c.kind ? 4.6 : 10.5) * c.scale || v < -4.2 * c.scale || v > 7 + c.scale * 2; });
     if (A.home && Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME) for (const t of [...A.home.trees, ...A.home.shrubs]) { if (t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE) list.push(t); }
@@ -123,7 +148,7 @@ export class TileMaker {
   }
 
   make(i, j) {
-    const A = this.atlas, x0 = i * TILE, z0 = j * TILE, P = RES + 2, H = new Float32Array(P * P), E = new Float32Array(RES * RES), ground = new Uint8Array(RES * RES * 4), slope = new Uint8Array(RES * RES * 4), W = this.W, Y = this.Y;
+    if (this.hosts(i, j)) return this.lent(i, j); const A = this.atlas, x0 = i * TILE, z0 = j * TILE, P = RES + 2, H = new Float32Array(P * P), E = new Float32Array(RES * RES), ground = new Uint8Array(RES * RES * 4), slope = new Uint8Array(RES * RES * 4), W = this.W, Y = this.Y, N = A.inset && this.N;
     const houses = this.near(A.houses, x0, z0, 6), greens = this.towns(x0, z0, 60).filter((g) => !g.home), home = !!A.home && Math.abs(x0 + 64) < HOME && Math.abs(z0 + 64) < HOME, near9 = [];
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const t of this.trees(i + a, j + b)) if (t.x > x0 - 30 && t.x < x0 + TILE + 30 && t.z > z0 - 30 && t.z < z0 + TILE + 30) near9.push(t);
     const canopy = this.canopy(near9, x0, z0, RES, STEP, 0);
@@ -135,7 +160,7 @@ export class TileMaker {
       let h = 0, e = 0, way = 1e3, village = 0;
       if (own < 1) {
         e = this.edge(x, z); A.way(x, z, Y); way = Y.d; for (const g of greens) village = Math.max(village, g.kind ? smooth(g.r + 24, g.r - 4, Math.hypot(g.x - x, g.z - z)) : smooth(46, 27, Math.hypot(g.x - x, g.z - z)));
-        h = this.ground(x, z, e, W, Y, village);
+        h = this.ground(x, z, e, W, Y, village); if (N && A.into(x, z, N).deep > 0) { const k = smooth(0, 9, N.deep); h = mix(h, A.native(A.inset.H, N) + A.inset.up, k); e = mix(e, clamp(A.native(A.inset.D, N), -8, 90), k); }
       }
       if (own > 0) h = mix(h, A.home.height[ho], own);
       H[o] = h; if (!inner) continue;
@@ -152,6 +177,7 @@ export class TileMaker {
         }
         litter = clamp(shade * 1.12 + 0.30 * A.noise(x, z, 5, 6) + 0.14 * A.noise(x, z, 1.5, 7) - 0.24) * smooth(0.3, 1.6, e) * (1 - crag * 0.6) * (1 - 0.55 * laid);
         meadow = clamp(0.5 + (A.cover(x, z, 1) - 0.5) * 0.9 + 0.26 * A.noise(x, z, 11, 8) + 0.16 * A.noise(x, z, 3.5, 9));
+        if (A.biomes) litter *= 1 - A.region(x, z, 0);
       }
       if (own > 0) { const G = A.home.ground, p = ho * 4; e = mix(clamp(e, -4, 4), (G[p] / 255 - 0.5) * 8, own); litter = mix(litter, G[p + 1] / 255, own); meadow = mix(meadow, G[p + 2] / 255, own); worn = mix(worn, A.home.worn[ho] / 255, own); }
       E[k] = e; ground[q] = clamp(e / 8 + 0.5) * 255 + 0.5; ground[q + 1] = litter * 255 + 0.5; ground[q + 2] = meadow * 255 + 0.5; ground[q + 3] = shade * 255 + 0.5; slope[q + 3] = (laid > 0 ? mix(worn * LAID, 1, laid) : worn * LAID) * 255 + 0.5;
@@ -175,7 +201,7 @@ export class TileMaker {
   }
 
   stones(i, j, E, at, home) {
-    const A = this.atlas, inTown = (x, z) => A.hamlets.some((g) => g.kind && Math.hypot(g.x - x, g.z - z) < g.r + 4), x0 = i * TILE, z0 = j * TILE, out = [], add = (r, x, z, m, sink) => out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
+    const A = this.atlas, inTown = (x, z) => A.hamlets.some((g) => g.kind && Math.hypot(g.x - x, g.z - z) < g.r + 4), x0 = i * TILE, z0 = j * TILE, out = [], N = A.inset && this.N, add = (r, x, z, m, sink) => (!N || A.into(x, z, N).deep < 0) && out.push({ kind: Math.floor(r() * 13), x, z, y: at(x, z) - m * sink, scale: m, yaw: r() * 6.283 });
     if (home) for (const s of A.home.rocks) if (s.x >= x0 && s.x < x0 + TILE && s.z >= z0 && s.z < z0 + TILE) out.push(s);
     const inHome = (x, z) => A.home && Math.abs(x) < 125 && Math.abs(z) < 125;
     const r = chance(i, j, 21);                         // one long draw for the tile

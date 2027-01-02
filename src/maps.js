@@ -6,6 +6,7 @@
 const KIT = { kit: 'maps/autumn/', sheets: { ground_c: 'maps/kingdom/', ground_n: 'maps/kingdom/' } };
 export const MAPS = [
   { id: 'autumn', name: 'Autumn valley', note: '10.2 km across. Eleven hamlets, 86 km of streams.', dir: 'maps/autumn/', ready: true },
+  { id: 'kingdom', name: 'The kingdom', note: 'Five miles square. Autumn, the winter of the Overlook and the Pall, all in one.', dir: 'maps/kingdom/', ...KIT, ready: true },
   { id: 'snow', name: 'Snow woods' },
   { id: 'canyon', name: 'Red canyon' },
   { id: 'coast', name: 'Sea coast' },
