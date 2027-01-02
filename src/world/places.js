@@ -13,6 +13,7 @@ import { SHADOW_LAYER } from './shadows.js';
 import { coldWall } from './dressing.js';
 import { SNOW, SUNNY } from './woodland.js';
 import { detail } from '../engine/detail.js';
+import { lendCart } from './cart.js';
 
 const WIDE = 512, PER = 1024, SLOTS = 16, NEAR = [13, 30, 62, 230], TIGHT = [10, 24, 56, 170], BRIDGE = 5, ROW = 8;      // where a house changes to a plainer shape; tall ones, which stand close together, sooner
 
@@ -66,7 +67,7 @@ class Street {
 }
 
 export function buildPlaces(stage, V, ground) {
-  const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
+  if (V.layout.routes) lendCart(V); const { scene } = stage, { layout, tex } = V, pieces = new Pieces(), info = layout.info, group = new THREE.Group(); group.name = 'places'; scene.add(group);
   const raw = (n) => ({ p: V.array(`${n}.p`), n: V.array(`${n}.n`), u: V.array(`${n}.u`), i: V.array(`${n}.i`), w: layout.index[`${n}.w`] ? V.array(`${n}.w`) : null }), zero = new THREE.Vector3(), still = new THREE.Quaternion();
 
   // --- what houses are made of ---------------------------------------------
@@ -129,7 +130,7 @@ export function buildPlaces(stage, V, ground) {
   });
   const single = (h) => { if (!h.eye) { Object.assign(h, show(h.plan === BRIDGE ? 'bridge' : 'house', houseMat, h.data)); place(h); } return h; };
   // The things that stand about in one place, at one distance.
-  const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, lot = (s, l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.kind }))));
+  const less = (o) => { const big = Math.max(...o.half) * 2; return big < 0.16 ? 2 : big < 0.34 ? 1 : 0; }, lot = (s, l) => (s.levels[l] ??= join(s.list.map((o) => ({ ...raw(`props${o.kind}_${Math.min(3, l + less(o))}`), m: o.m, q: o.q, scale: o.scale, piece: o.piece, sheet: o.sheet ?? o.kind }))));
   const streets = new Map(), row = (k, L, casts) => { const key = k * 16 + L * 2 + (casts ? 1 : 0); let s = streets.get(key); if (!s) { if (L === 4 && !plans[k].far) L = 3; streets.set(key, s = new Street(group, planShape(k, L), wholeMat, 'houses', casts)); } return s; };
   // Things belong to the hamlet they lie in and are drawn with it in one go.
   // A town's are gathered by quarter, so that only those near by are drawn.
@@ -157,8 +158,14 @@ export function buildPlaces(stage, V, ground) {
   // How far off a thing is, or will be once the land has been folded.
   const away = (o, x, z) => { const m = bend.moved(o.lx, o.lz); return Math.hypot(o.lx - x - bend.fx * m, o.lz - z - bend.fz * m); };
   let live = [], whole = [];
+  // Things brought onto the map while it is played on: a lot of their own, which may stand anywhere, turned any way, and move.
+  // Their places in the table of pieces are used again, sixteen to a lot.
+  const spare = [], lay = (items, sizes, sheet) => {
+    const list = items.map((o, piece) => { const scale = o.scale ?? 1, z = (sizes[o.kind] ?? info.props[o.kind].size).map((k) => k * scale / 2), made = !!sizes[o.kind], q = spin(o.yaw ?? 0, o.lean ?? 0); if (o.roll) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), o.roll)); const m = new THREE.Vector3(o.x, o.y, o.z), box = made ? new THREE.Box3().setFromArray(V.array(`props${o.kind}_3.p`)) : null, mid = box ? box.getCenter(new THREE.Vector3()).add(m) : new THREE.Vector3(0, z[2], 0).applyQuaternion(q).add(m), half = box ? box.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray() : [z[0], z[2], z[1]]; return { kind: o.kind, scale, q, m, mid, half, stuff: o.kind === 13 || o.kind === 14 || o.kind === 19 ? 3 : 0, piece, sheet: made ? sheet : o.kind }; });
+    const base = spare.pop() ?? pieces.plan(new Float32Array(48)), d = pieces.mids.image.data; list.forEach((o, i) => d.set([...o.mid.toArray(), 1], (base + i) * 4)); pieces.mids.needsUpdate = true; const data = { base, slot: -1, cold: 0 }, s = { loose: true, name: '', x: 0, y: 0, z: 0, q: new THREE.Quaternion(), list, levels: [], ...show('things', propMat, data), r: 1.6, ball: new THREE.Sphere(new THREE.Vector3(), 2.2), lift: new THREE.Vector3(0, 0.8, 0), level: -1, broken: false }; stands.push(s); all.push(s); return s;
+  }, put = (s) => { place(s); s.data.cold = winter(s.x, s.z); }, lift = (s) => { for (const m of [s.eye, s.shade]) group.remove(m); for (const g of s.levels) g?.dispose(); spare.push(s.data.base); for (const l of [stands, all, live]) { const i = l.indexOf(s); if (i >= 0) l.splice(i, 1); } };
   return {
-    pieces, homes, stands, cliffs, plans, group, houseMat, propMat, planShape,
+    lay, put, lift, pieces, homes, stands, cliffs, plans, group, houseMat, propMat, planShape,
     shift() { for (const o of all) place(o); },
     // Every house at every distance, put together while loading: the largest take
     // long enough to be felt when one first comes into view.

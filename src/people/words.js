@@ -12,6 +12,8 @@ const SAY = {
   magus: ['The green one! Look!', 'Good day, Magus.', 'Will you make it rain, Magus?', 'My gran says you are older than the oak.', 'Mind the thatch this time, if you please.', 'Bless you for the wind on washing day.', 'Do the leaves! Do the leaves!'],
   awe: ['Did you see that?', 'Oh…', 'By the old oak!', 'Stand back, all of you!', 'He did that with his hands!'],
   fright: ['Run!', 'Get inside!', 'Mercy!', 'Take the children!', 'Not the house!'],
+  road: ['Is it far to Rookhold?', 'Keep walking. Don’t look back.', 'They came out of the woods.', 'Mother wouldn’t leave the house.', 'Stay close to me.', 'They will let us in. They must.', 'I left the door open. Why did I leave it open?', 'My feet are done.'],
+  usher: ['Inside, all of you!', 'Keep to the lane!', 'Straight on to the market!', 'Move along, don’t stop here!', 'Leave the cart if you must!'], guard: ['Hold the line!', 'Stay behind me!', 'Here they come!', 'Down with you!'],
   fire: ['Fire! Bring water!', 'To the well! Quick!', 'The thatch is burning!', 'Buckets! Buckets!'], saved: ['It’s out! It’s out!', 'That was the last of it.', 'We saved the roof!'],
   after: ['Is everyone whole?', 'I thought the sky was coming down.', 'My knees are still shaking.', 'Somebody should have words with him.', 'Never seen the like.'],
   loss: ['Forty years that stood.', 'My mother was born in that room.', 'Everything we had…'],

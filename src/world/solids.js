@@ -3,7 +3,7 @@
 export const SLIM = 0.6;                                                        // a trunk thinner than this can be looked past
 
 export class Solids {
-  constructor(map) { this.map = map; this.posts = []; this.boxes = []; }
+  constructor(map) { this.map = map; this.posts = []; this.boxes = []; this.moving = new Set(); }      // moving: carts and the like, each keeping its own box where it is
   // more: how many times farther than for the magus himself.
   gather(x, z, more = 1) {
     const { trees, places, stones, ground, dressing } = this.map, posts = this.posts = [], boxes = this.boxes = []; dressing?.posts(x, z, posts);
@@ -17,7 +17,7 @@ export class Solids {
   // Moves a body out of whatever it has walked into.
   push(p, r) {
     for (const o of this.posts) { if (p.y > o.y1 - 0.25 || p.y < o.y0) continue; const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), R = o.r + r; if (d < R && d > 1e-4) { p.x += dx / d * (R - d); p.z += dz / d * (R - d); } }
-    for (const b of this.boxes) { if (p.y > b.y1 || p.y < b.y0) continue; const [u, v] = this.local(b, p.x, p.z), a = b.hx + r - Math.abs(u), c = b.hz + r - Math.abs(v); if (a <= 0 || c <= 0) continue; const du = a < c ? Math.sign(u) * a : 0, dv = a < c ? 0 : Math.sign(v) * c; p.x += du * b.c + dv * b.s; p.z += -du * b.s + dv * b.c; }
+    for (const b of this.moving.size ? [...this.boxes, ...this.moving] : this.boxes) { if (p.y > b.y1 || p.y < b.y0) continue; const [u, v] = this.local(b, p.x, p.z), a = b.hx + r - Math.abs(u), c = b.hz + r - Math.abs(v); if (a <= 0 || c <= 0) continue; const du = a < c ? Math.sign(u) * a : 0, dv = a < c ? 0 : Math.sign(v) * c; p.x += du * b.c + dv * b.s; p.z += -du * b.s + dv * b.c; }
   }
   // What a ball touches; only things as wide as a wall if `big`.
   hit(x, y, z, r, big = false) {

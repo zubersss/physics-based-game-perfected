@@ -4,6 +4,7 @@ import { bend } from '../world/bend.js';
 import { HALF } from './paths.js';
 import { Quarter } from './town.js';
 import { Words } from './words.js';
+import { Road } from './road.js';
 
 const RINGS = { town: [[0, 0, 36], ...[0, 1, 2, 3].map((i) => [Math.sin(i * 1.571 + 0.6) * 46, Math.cos(i * 1.571 + 0.6) * 46, 13])], city: [[0, 0, 56], ...[0, 1, 2, 3, 4, 5].map((i) => [Math.sin(i * 1.0472) * 66, Math.cos(i * 1.0472) * 66, 15])] };
 
@@ -12,6 +13,8 @@ export class Folk {
     this.stage = stage; this.map = map; this.people = people; this.towns = new Map(); this.tick = 0; this.words = new Words(stage, map); this.me = { x: 0, y: 0, z: 0 }; Object.assign(this, tools);
     this.plans = map.V.layout.hamlets.flatMap((h, i) => { const parts = h.parts ? h.parts.map(([x, z, count], k) => ({ n: 1000 + i * 200 + k, home: h, x, z, count })) : (RINGS[h.kind] ?? [[0, 0, 16]]).map(([x, z, count], k) => ({ n: i * 10 + k, home: h, x: h.x + x, z: h.z + z, count })); return parts.map((p) => ({ ...p, others: parts.filter((o) => o.n !== p.n && !(h.parts && Math.hypot(o.x - p.x, o.z - p.z) > 170)) })); });
   }
+  // On a map where the dead walk: they, and everybody who flees from them.
+  haunt(horde) { this.horde = horde; this.road = new Road(this); }
   ground = (x, z) => this.map.land.height(x, z);
   pace() { return 1; }                                                          // how fast time runs here, and how heavy things are
   weight() { return 1; }
@@ -25,7 +28,7 @@ export class Folk {
     this.road?.update(dt, me); this.horde?.update(dt, me); this.words.update(dt, this.map.frustum);
   }
   // Frightens everyone within reach of a place, and gives those beyond it something to stare at.
-  alarm(x, z, reach, power = 1) { this.horde?.hear(x, z, reach, power); for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo || p.inside) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); else if (d < reach * 2 + 14) p.marvel(x, z); } }
+  alarm(x, z, reach, power = 1) { this.horde?.hear(x, z, reach, power); this.road?.alarm(x, z, reach, power); for (const t of this.towns.values()) for (const p of t.folk) { if (p.limbo || p.inside) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < reach) p.scare(x, z, power * (1.2 - d / reach)); else if (d < reach * 2 + 14) p.marvel(x, z); } }
   shift(dx, dz) { for (const t of this.towns.values()) t.shift(dx, dz); this.road?.shift(dx, dz); this.horde?.shift(dx, dz); }
   close() { this.road?.close(); this.horde?.close(); for (const t of this.towns.values()) t.close(); this.towns.clear(); this.words.close(); }
 }

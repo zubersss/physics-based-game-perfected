@@ -8,6 +8,7 @@ import { KTX2Loader } from '../engine/ktx2.js';
 import { surface, bump, shaped, airLight, day, MOVING_LAYER as MOVING, finer } from '../world/light.js';
 import { Build, Pose, UPPER } from './pose.js';
 import { bend, atHim } from '../world/bend.js';
+import { spear } from '../world/cart.js';
 import { detail } from '../engine/detail.js';
 
 const TURNS = 192, WIDE = 196, ROOM = 220, NEAR = [4.2, 11, 26], KINDS = { f32: Float32Array, u16: Uint16Array, i16: Int16Array, i8: Int8Array, u8: Uint8Array };
@@ -20,7 +21,7 @@ export async function loadPeople(stage, base = 'people/') {
   for (const t of [c, n]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; } c.colorSpace = THREE.SRGBColorSpace; n.colorSpace = THREE.NoColorSpace;
   const { moves } = head, clips = {}; for (const [k, m] of Object.entries(moves.clips)) { const q = array(`${k}.q`), h = array(`${k}.h`), Qf = new Float32Array(q.length), H = new Float32Array(h.length); for (let i = 0; i < q.length; i++) Qf[i] = q[i] / 32767; for (let i = 0; i < h.length; i++) H[i] = i % 5 < 3 ? h[i] / 16000 : h[i]; clips[k] = { ...m, name: k, q: Qf, h: H }; }
   const M = { clips, gaits: ['stroll', 'walk', 'jog', 'run'].map((k) => clips[k]), upper: moves.bones.map((b) => UPPER.get(b) ?? 0), other: moves.bones.map((b) => moves.bones.indexOf(/[LR]$/.test(b) ? b.slice(0, -1) + (b.endsWith('L') ? 'R' : 'L') : b)) }, most = Math.max(...Object.values(head.people).map((q) => q.bones.length)); if (most * 3 > TURNS * 2) throw new Error(`no room for ${most} bones`); const builds = Object.fromEntries(Object.entries(head.people).map(([k, i]) => [k, new Build(i)])), shapes = {};
-  const shape = (who, L) => (shapes[`${who}${L}`] ??= (() => { const g = new THREE.BufferGeometry(), set = (k, name, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(array(`${who}_${L}.${k}`), size, norm)); set('p', 'position', 3, false); set('n', 'norm', 4, true); set('u', 'uv', 2, false); set('t', 'kind', 4, true); set('j', 'bone', 4, true); set('w', 'tie', 4, true); g.setIndex(new THREE.BufferAttribute(array(`${who}_${L}.i`), 1)); return g; })());
+  const shape = (who, L) => (shapes[`${who}${L}`] ??= who === 'spear' ? spear(L) : (() => { const g = new THREE.BufferGeometry(), set = (k, name, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(array(`${who}_${L}.${k}`), size, norm)); set('p', 'position', 3, false); set('n', 'norm', 4, true); set('u', 'uv', 2, false); set('t', 'kind', 4, true); set('j', 'bone', 4, true); set('w', 'tie', 4, true); g.setIndex(new THREE.BufferAttribute(array(`${who}_${L}.i`), 1)); return g; })());
   return new People(stage, { head, c, n, M, builds, shape });
 }
 
@@ -72,7 +73,7 @@ export class People {
   // Puts tools into somebody's hands, or takes them away.
   give(it, ...names) {
     names = names.filter(Boolean); if (it.tools.length === names.length && it.tools.every((t, i) => t.name === names[i])) return; for (const t of it.tools) this.free.push(t.row); it.tools = [];
-    for (const name of names) { if (!this.free.length) return; const row = this.free.shift(); this.dyes.image.data.set([1.15, 1.12, 1.05, 1], row * 64); this.dyes.needsUpdate = true; it.tools.push({ name, row, q: new THREE.Quaternion(), p: new THREE.Vector3(), first: true }); }
+    for (const name of names) { if (!this.free.length) return; const row = this.free.shift(); this.dyes.image.data.set([1.15, 1.12, 1.05, 1], row * 64); this.dyes.needsUpdate = true; it.tools.push({ name, row, level: 0, q: new THREE.Quaternion(), p: new THREE.Vector3(), first: true }); }
   }
   // Where a tool is: along both hands, in one of them, or hanging from it.
   wield(it, t) {
@@ -84,6 +85,8 @@ export class People {
       case 'bowl': t.q.setFromAxisAngle(up, pose.yaw); t.p.copy(b); t.p.y -= 0.005; break;
       case 'hammer': t.q.copy(turned(R)).multiply(q2.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2)); t.p.copy(a); by(0, 0.07, 0); break;
       case 'saw': t.q.copy(turned(R)).multiply(SAW); t.p.copy(a); by(0, 0.085, -0.25); break;
+      // Upright at his side; levelled at whoever comes near.
+      case 'spear': { const k = t.level ?? 0, s = Math.sin(pose.yaw), c = Math.cos(pose.yaw); v3.set(s * k + c * -0.05 * (1 - k), 1 - k * 1.02, c * k + s * 0.05 * (1 - k)).normalize(); t.q.setFromUnitVectors(up, v3); t.p.copy(a).addScaledVector(v3, -0.93 + 0.13 * k); break; }
       case 'axe': v3.set(0, 0, 1).applyQuaternion(turned(R)); t.q.setFromUnitVectors(up, v3.normalize()); t.p.copy(a).addScaledVector(v3, -0.12); q2.setFromAxisAngle(up, pose.yaw); t.q.multiply(q2); break;
       // Under the chin, its neck in the left hand; the bow in the right, across the strings.
       case 'fiddle': case 'rod': {

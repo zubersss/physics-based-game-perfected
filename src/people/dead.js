@@ -90,9 +90,9 @@ export class Dead {
     switch (this.state) {
       case 'still': if (knows && this.t > 0.8) this.set('notice'); else if (this.t > (this.patience ??= range(5, 16))) { this.patience = null; if (d > 9) { const a = to + range(-0.9, 0.9) * (1 + drowsy), q = Math.min(Math.max(4, d - 4), range(8, 20)); this.goalX = this.x + Math.sin(a) * q; this.goalZ = this.z + Math.cos(a) * q; this.set('roam'); } } else if (d < 26) look = 1; break;
       case 'sleep': if (knows && this.t > 0.5) this.wake(); else if (drowsy < 0.5 && this.t > (this.patience ??= range(14, 60))) { this.patience = null; this.set(this.lies ? 'rise' : 'still'); } break;
-      case 'home': this.go(...this.lair, dt, 1.4); if (len(this.lair[0] - this.x, this.lair[1] - this.z) < 1.1 || this.t > 14) this.set('sleep'); break;
+      case 'home': if (this.march) { [this.goalX, this.goalZ] = this.lair; this.set('roam'); break; } this.go(...this.lair, dt, 1.4); if (len(this.lair[0] - this.x, this.lair[1] - this.z) < 1.1 || this.t > 14) this.set('sleep'); break;
       case 'flee': { const q = this.dark ?? this.lair; this.go(q[0], q[1], dt, 4); rec.twitch = 1; if (horde.sunlit(this.x, this.z) < 0.12 && this.t > 0.6) { this.lair = [this.x, this.z]; this.set('sleep'); } else if (len(q[0] - this.x, q[1] - this.z) < 0.8) this.dark = horde.shade(this.x, this.z); break; }
-      case 'roam': this.go(this.goalX, this.goalZ, dt, 0.9); if (knows) this.set('notice'); else if (len(this.goalX - this.x, this.goalZ - this.z) < 1.6 || this.t > 26) this.set('still'); break;
+      case 'roam': this.go(this.goalX, this.goalZ, dt, 0.9); if (knows) this.set('notice'); else if (len(this.goalX - this.x, this.goalZ - this.z) < 1.6 || this.t > (this.march ? 90 : 26)) this.set('still'); break;
       case 'notice': look = 1; this.yaw = turn(this.yaw + off * Math.min(1, dt * 1.6)); if (this.t > (this.kind === 'runner' ? 0.55 : 0.9)) this.set('hunt'); break;
       case 'hunt': this.hunt(dt, T, F, d, off, to); look = 1; break;
       case 'blow': {

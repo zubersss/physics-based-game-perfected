@@ -99,7 +99,7 @@ export class Pose {
     this.plant(dt, ground, go, duty);
     // --- he leans into his turns and his starts --------------------------------
     if (this.lean || this.pitch) { Q.axis(tmp, 0, 1, 0, 0, this.pitch); Q.axis(tmp, 4, 0, 0, 1, this.lean); Q.mul(tmp, 8, tmp, 0, tmp, 4); Q.mul(tmp, 0, tmp, 8, L, 0); Q.axis(tmp, 4, 0, 1, 0, this.yaw); Q.mul(g, 0, tmp, 4, tmp, 0); const out = -this.lean * 0.45, on = this.pitch * 0.35; p[0] += c * out + s * on; p[2] += c * on - s * out; }
-    p[1] -= this.sink; this.chain(1); R?.grasp(this); for (const S of ['L', 'R']) this.hand(S, dt); this.legs(ground); if (this.light) this.still(); else { if (this.stiff && this.cloth) { this.cloth.fresh = true; this.stiff = false; } this.cloth?.update(dt, ground, wind); } this.fresh = false; this.write();
+    p[1] -= this.sink; this.chain(1); (this.recorded?.free ? this.recorded : R)?.grasp(this); for (const S of ['L', 'R']) this.hand(S, dt); this.legs(ground); if (this.light) this.still(); else { if (this.stiff && this.cloth) { this.cloth.fresh = true; this.stiff = false; } this.cloth?.update(dt, ground, wind); } this.fresh = false; this.write();
   }
   // Far off nobody sees a hem swing: loose cloth goes with the bone it hangs from.
   still() { if (!this.cloth) return; this.stiff = true; const { B, g } = this; for (let i = 22; i < B.n; i++) if (B.loose.has(i)) { const u = B.parent[i] * 4; for (let k = 0; k < 4; k++) g[i * 4 + k] = g[u + k]; this.hang(i); } }

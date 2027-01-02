@@ -34,7 +34,8 @@ export class Hours {
     }
     const L = this.V.layout.light, bright = Math.min(1, (sun[0] + sun[1]) / 9), gd = g * (0.3 + 0.7 * bright), T = [1 - 0.80 * gd + w * 1.1, 1 - 0.73 * gd + w * 1.3, 1 - 0.60 * gd + w * 1.8]; for (const o of ['ground', 'air']) tables[o].array.forEach((v, q) => { const x = L[o][a][q], y = L[o][b][q]; v.set(mix(x[0], y[0], k) * T[0], mix(x[1], y[1], k) * T[1], mix(x[2], y[2], k) * T[2], 0); });
     // In a country with a light of its own, as much of that as the eye has come into it.
-    if (this.country) { this.country.apply({ day, tables, night: this.stage.moonlit.value, fit: this.fit ??= this.measure() }); const { x, y, z } = day.toSun.value; to = [x, y, z]; }
+    // Halfway there the light is neither as strong as here nor as there, and each film is given the light it was made for.
+    if (this.country) { const strong = () => { const q = (v) => v.r * 0.3 + v.g * 0.59 + v.b * 0.11; return q(day.sun.value) * 0.55 + q(day.skyLight.value) + 1e-3; }, was = strong(), { here, even } = this.country; this.country.apply({ day, tables, night: this.stage.moonlit.value, fit: this.fit ??= this.measure() }); const { x, y, z } = day.toSun.value, w = here.value, now = strong(), there = w > 0.01 ? Math.max(1e-3, was + (now - was) / w) : now; even.value.set(was / now, there / now); to = [x, y, z]; }
     // The far shade is worked out again only when the sun has moved a little way.
     if (!this.last || this.last[0] * to[0] + this.last[1] * to[1] + this.last[2] * to[2] < 0.9996) { this.last = to; this.ground.sun = to; this.moved = true; if (this.ground.tiles.size) this.ground.relight(); }
   }

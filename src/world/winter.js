@@ -24,6 +24,7 @@ export const RIME = vec3(0.74, 0.775, 0.84);
 
 export class Winter {
   here = uniform(0);                                        // how far into this country the eye has come
+  even = uniform(new THREE.Vector2(1, 1));                 // on the border: how much light the film of either side is given (see hours.js)
   static async open(stage, V, dir = 'winter/') {
     const sky = async (n) => {                              // two sizes, then one point (colour and a shared exponent) to four bytes
       const [info, buf] = await Promise.all([fetch(`${dir}sky/${n}.json`).then((r) => r.json()), fetch(`${dir}sky/${n}.bin`).then((r) => r.arrayBuffer())]), [w, h] = new Uint32Array(buf, 0, 2), s = new Uint8Array(buf, 8), d = new Uint16Array(w * h * 4), one = THREE.DataUtils.toHalfFloat(1), size = Array.from({ length: 256 }, (_, k) => 2 ** (k - 128) / 255);
